@@ -1341,3 +1341,53 @@ def test_links_to_app_stores_and_common_platforms_are_not_a_domain_mismatch():
     assert engine._benign_link_domain("itunes.apple.com")
     assert engine._benign_link_domain("linkedin.com")
     assert not engine._benign_link_domain("gtbank-verify-login.example")
+
+
+# --- file and malware checks ---
+
+def test_link_that_says_pdf_but_downloads_html_is_held():
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["From"] = "Laural Sey <lauralsey@gmail.com>"
+    msg["Subject"] = "Fwd:"
+    msg["Message-ID"] = "<offer@mail.gmail.com>"
+    msg.set_content("Please find the completed offer letter attached below. Letter of Offer to Purchase .pdf https://f005.backblazeb2.com/file/112lll/Adobe_Installer.html")
+    msg.add_alternative('<p>Please find the completed offer letter attached below.</p><a href="https://f005.backblazeb2.com/file/112lll/Adobe_Installer.html">Letter of Offer to Purchase .pdf</a>', subtype="html")
+    result = analyze(msg.as_bytes(), online=False, filename="offer.eml")
+    assert result["verdict"] == "HOLD"
+    assert any(f["code"] == "file_link_mismatch" and f["severity"] == "high" for f in result["findings"])
+
+
+def test_pdf_with_javascript_is_held_and_clean_pdf_is_ok():
+    from hold.filescan import scan_attachment
+    bad = scan_attachment("Offer.pdf", "application/pdf", b"%PDF-1.4\n1 0 obj << /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>\n%%EOF")
+    assert not bad["safe"]
+    assert any(f["code"] == "pdf_active_content" and f["severity"] == "high" for f in bad["findings"])
+    good = scan_attachment("Offer.pdf", "application/pdf", b"%PDF-1.4\n1 0 obj << /Type /Catalog >>\n%%EOF")
+    assert good["safe"] and not good["findings"]
+
+
+def test_fake_pdf_and_archive_with_exe_are_held(tmp_path):
+    from io import BytesIO
+    import zipfile
+    from hold.filescan import scan_attachment
+    fake = scan_attachment("Offer.pdf", "application/pdf", b"<html><script>alert(1)</script></html>")
+    assert any(f["code"] == "fake_pdf" and f["severity"] == "high" for f in fake["findings"])
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("invoice.pdf.exe", b"MZ")
+    archive = scan_attachment("documents.zip", "application/zip", buf.getvalue())
+    assert any(f["code"] == "archive_payload" and f["severity"] == "high" for f in archive["findings"])
+
+
+def test_email_with_pdf_attachment_records_file_scan(tmp_path):
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["From"] = "Sender <sender@example.com>"
+    msg["Subject"] = "Offer letter"
+    msg.set_content("Please read the offer letter.")
+    msg.add_attachment(b"%PDF-1.4\n1 0 obj << /OpenAction << /S /JavaScript /JS (app.alert(1)) >> >>\n%%EOF", maintype="application", subtype="pdf", filename="Offer.pdf")
+    result = analyze(msg.as_bytes(), online=False, filename="with-pdf.eml")
+    assert result["verdict"] == "HOLD"
+    assert result["files"][0]["name"] == "Offer.pdf"
+    assert any(f["code"] == "pdf_active_content" for f in result["findings"])

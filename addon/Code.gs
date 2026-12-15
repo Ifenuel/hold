@@ -10,25 +10,53 @@ function onGmailMessage(e) {
   try {
     var message = getMessage(e);
     var subject = message.getSubject() || "(no subject)";
-    return buildCard(subject, null, "Click Check with Hold below. Hold reads this email, its headers and any QR image inside, then shows the verdict and the reasons.", message.getId());
+    var cached = getCachedResult(message.getId());
+    if (cached) {
+      return buildCard(subject, cached, (cached.summary || []).join(" "), message.getId());
+    }
+    return buildCard(subject, null, "Click Check with Hold below. Hold reads this email, its headers and any file inside, then shows the verdict and the reasons.", message.getId());
   } catch (err) {
     return buildCard("Hold", null, "Hold could not read this email. Close the add-on and open it again.", "");
   }
 }
 
+function cacheKey(messageId) {
+  return "hold_result_" + String(messageId || "").slice(-80);
+}
+
+function getCachedResult(messageId) {
+  if (!messageId) return null;
+  try {
+    var raw = CacheService.getUserCache().get(cacheKey(messageId));
+    return raw ? JSON.parse(raw) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
+function putCachedResult(messageId, result) {
+  if (!messageId || !result) return;
+  try {
+    CacheService.getUserCache().put(cacheKey(messageId), JSON.stringify(result), 1800);
+  } catch (err) {}
+}
+
 function onCheckPress(e) {
+  Logger.log("Hold onCheckPress started");
   var message;
   try {
     message = getMessage(e);
   } catch (err) {
+    Logger.log("Hold onCheckPress getMessage error: " + err);
     return buildCard("Hold", null, "Hold could not read this email. Close the add-on and open it again.", "");
   }
+  var messageId = message.getId();
   var subject = message.getSubject() || "(no subject)";
   var props = PropertiesService.getScriptProperties();
   var url = props.getProperty("HOLD_URL");
   var key = props.getProperty("HOLD_API_KEY");
   if (!url || !key) {
-    return buildCard(subject, null, "Set HOLD_URL and HOLD_API_KEY in Script properties first.", message.getId());
+    return buildCard(subject, null, "Set HOLD_URL and HOLD_API_KEY in Script properties first.", messageId);
   }
   var raw = message.getRawContent();
   var response;
@@ -41,22 +69,28 @@ function onCheckPress(e) {
       muteHttpExceptions: true
     });
   } catch (err) {
-    return buildCard(subject, null, "Hold did not answer. Tap Check with Hold again.", message.getId());
+    Logger.log("Hold onCheckPress fetch error: " + err);
+    return buildCard(subject, null, "Hold did not answer. Tap Check with Hold again.", messageId);
   }
   var body;
   try {
     body = JSON.parse(response.getContentText());
   } catch (err) {
-    return buildCard(subject, null, "Hold did not answer. Tap Check with Hold again.", message.getId());
+    Logger.log("Hold onCheckPress parse error: " + err);
+    return buildCard(subject, null, "Hold did not answer. Tap Check with Hold again.", messageId);
   }
   if (response.getResponseCode() !== 200) {
-    return buildCard(subject, null, body.detail || "Hold refused the request. Tap Check with Hold again.", message.getId());
+    Logger.log("Hold onCheckPress status " + response.getResponseCode() + " " + response.getContentText().slice(0, 200));
+    return buildCard(subject, null, body.detail || "Hold refused the request. Tap Check with Hold again.", messageId);
   }
-  return buildCard(subject, body, (body.summary || []).join(" "), message.getId());
+  Logger.log("Hold onCheckPress verdict=" + body.verdict + " score=" + body.score + " case=" + body.case_id);
+  putCachedResult(messageId, body);
+  return buildCard(subject, body, (body.summary || []).join(" "), messageId);
 }
 
 function getMessage(e) {
   var messageId = (e.parameters && e.parameters.messageId) || (e.gmail && e.gmail.messageId);
+  if (Array.isArray(messageId)) messageId = messageId[0];
   if (e.gmail && e.gmail.accessToken) {
     GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
   }

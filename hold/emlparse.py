@@ -47,6 +47,8 @@ class EmailDoc:
     body_text: str = ""
     urls: list[Link] = field(default_factory=list)
     attachment_names: list[str] = field(default_factory=list)
+    attachments: list[dict] = field(default_factory=list)
+    list_unsubscribe: bool = False
     images: list[dict] = field(default_factory=list)
     has_html: bool = False
     from_parse_failed: bool = False
@@ -139,6 +141,7 @@ def parse_email(raw: bytes) -> EmailDoc:
     doc.auth_results = " | ".join(str(h or "") for h in (msg.get_all("Authentication-Results") or []))
     doc.received = [str(h or "") for h in (msg.get_all("Received") or [])]
     doc.dkim_headers = [str(h or "") for h in (msg.get_all("DKIM-Signature") or [])]
+    doc.list_unsubscribe = bool(msg.get("List-Unsubscribe") or str(msg.get("Precedence", "")).lower() in ("bulk", "list", "junk"))
 
     # Sender IP. Prefer the receiving server's own statement, else the first public IP in Received.
     ip = _ip_from_auth_results(doc.auth_results)
@@ -173,6 +176,12 @@ def parse_email(raw: bytes) -> EmailDoc:
                     doc.images.append({"name": fname or cid or "inline-image", "content_type": ctype, "data": payload})
             if fname:
                 doc.attachment_names.append(fname)
+                try:
+                    payload = part.get_payload(decode=True) or b""
+                    if payload and len(payload) <= 5_000_000 and len(doc.attachments) < 10:
+                        doc.attachments.append({"name": fname, "content_type": ctype, "data": payload})
+                except Exception:
+                    pass
                 continue
             if ctype == "text/plain" and disp != "attachment":
                 payload = part.get_payload(decode=True) or b""

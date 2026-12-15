@@ -9,6 +9,7 @@ from .domains import registrable_domain, same_org
 from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
+from .filescan import scan_attachment
 from .qr import decode_qr_images, summarize_qr
 from .payments import (
     find_accounts,
@@ -27,6 +28,38 @@ RISKY_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".ln
 
 # Common platforms that legitimate senders link to for help, apps, social pages and
 # file sharing. A link to one of these is not a domain mismatch by itself.
+_FILE_HOST_DOMAINS = (
+    "backblazeb2.com", "b2cdn.com", "amazonaws.com", "digitaloceanspaces.com",
+    "storage.googleapis.com", "blob.core.windows.net", "r2.dev", "firebasestorage.googleapis.com",
+    "supabase.co", "transfer.sh", "file.io", "sendspace.com", "mediafire.com", "mega.nz", "4shared.com",
+)
+
+_FILE_EXTS = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".zip", ".rar", ".7z", ".exe",
+              ".scr", ".js", ".vbs", ".bat", ".cmd", ".html", ".htm", ".iso", ".img", ".msi", ".jar", ".docm", ".xlsm")
+
+
+def _is_file_host(domain: str) -> bool:
+    d = (domain or "").lower().strip(".")
+    return any(d == b or d.endswith("." + b) for b in _FILE_HOST_DOMAINS)
+
+
+def _url_file_ext(url: str) -> str:
+    path = re.sub(r"[?#].*$", "", url or "").lower()
+    name = path.rsplit("/", 1)[-1]
+    for ext in _FILE_EXTS:
+        if name.endswith(ext):
+            return ext
+    return ""
+
+
+def _text_file_ext(text: str) -> str:
+    t = (text or "").lower().strip()
+    for ext in _FILE_EXTS:
+        if t.endswith(ext):
+            return ext
+    return ""
+
+
 _BENIGN_LINK_DOMAINS = (
     "google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "youtu.be",
     "apple.com", "microsoft.com", "live.com", "office.com", "linkedin.com",
@@ -77,7 +110,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         if q.get("account") and len(q["account"]) == 10 and all(a["account"] != q["account"] for a in accounts):
             accounts.append({"account": q["account"], "bank": q.get("bank", ""), "context": "QR code payment: " + q.get("text", "")[:80]})
     text_all = (doc.from_name + " " + doc.subject + " " + doc.body_text + " " + " ".join(q.get("text", "") for q in qr_facts)).lower()
-    is_payment = bool(pw or change or accounts or amounts or qr_payments)
+    is_payment = bool(pw or change or accounts or qr_payments)
 
     # Who claims to be sending this.
     matched_supplier = None
@@ -271,26 +304,65 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     for ln in doc.urls[:30]:
         dom = ln.domain
         mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain) and not _benign_link_domain(dom))
-        links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch, "source": "email"})
+        links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch,
+                          "source": "email", "url_ext": _url_file_ext(ln.url), "text_ext": _text_file_ext(ln.text),
+                          "file_host": _is_file_host(dom)})
     for q in qr_links:
         dom = q.get("domain", "")
         mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain) and not _benign_link_domain(dom))
         links_out.append({"url": q.get("url", "")[:300], "domain": dom, "text": "QR code in " + q.get("source", "image"),
-                          "mismatch": mismatch, "source": "qr code"})
+                          "mismatch": mismatch, "source": "qr code", "url_ext": _url_file_ext(q.get("url", "")),
+                          "text_ext": "", "file_host": _is_file_host(dom)})
     if qr_links and any(l["mismatch"] for l in links_out if l["source"] == "qr code"):
         bad_qr = sorted({l["domain"] for l in links_out if l["source"] == "qr code" and l["mismatch"]})
         findings.append(_finding("qr_link_mismatch", "medium", "A QR code opens a different domain",
                                  "The email says it is from %s but a QR code in it opens %s." % (doc.from_domain, ", ".join(bad_qr[:4])),
                                  "Do not scan the code. Open the site by typing its address yourself."))
-    if any(l["mismatch"] for l in links_out):
-        bad = sorted({l["domain"] for l in links_out if l["mismatch"]})
-        findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
-                                 "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
-                                 "Do not click. Open the site by typing its address yourself."))
 
-    # Attachments.
+    local_from = (doc.from_addr or "").split("@")[0].lower()
+    is_bulk = bool(doc.list_unsubscribe or re.search(r"(newsletter|newsletters|marketing|digest|updates|notifications?|bulletin)", local_from))
+    bad_links = [l for l in links_out if l["mismatch"]]
+    if bad_links:
+        # A file link can lie about what it downloads. This is the common malware route.
+        for l in bad_links:
+            uext, text_ext = l["url_ext"], l["text_ext"]
+            if text_ext and uext and text_ext != uext and (uext in RISKY_EXT or l["file_host"]):
+                art = "an" if uext.lstrip(".")[:1].lower() in "aeiou" else "a"
+                findings.append(_finding("file_link_mismatch", "high",
+                                         "The link says it is a %s but downloads %s %s file" % (text_ext.lstrip(".").upper(), art, uext.lstrip(".").upper()),
+                                         "The link text says %s, but the link goes to %s." % (l["text"] or text_ext, l["url"]),
+                                         "Do not click or open the file. Keep the email as evidence and report it."))
+                break
+            if uext in RISKY_EXT and uext not in (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"):
+                findings.append(_finding("dangerous_link", "high", "The link downloads a file that can run code or open a web page",
+                                         "The link opens %s (%s)." % (l["domain"], uext),
+                                         "Do not click. Keep the email as evidence and report it."))
+                break
+            if l["file_host"] and uext:
+                findings.append(_finding("file_host_link", "medium", "The link downloads a file from a file-sharing host",
+                                         "The email says it is from %s but the file link opens %s." % (doc.from_domain, l["domain"]),
+                                         "Do not click. Ask the sender to send the file through a channel you already trust."))
+                break
+            if l["file_host"]:
+                findings.append(_finding("file_host_link", "medium", "The link opens a file-sharing account",
+                                         "The email says it is from %s but the link opens %s." % (doc.from_domain, l["domain"]),
+                                         "Do not click. Confirm with the sender on a channel you already trust."))
+                break
+        if not (auth_all_pass and is_bulk and not is_payment):
+            bad = sorted({l["domain"] for l in bad_links})
+            findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
+                                     "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
+                                     "Do not click. Open the site by typing its address yourself."))
+
+    # Attachments: read the bytes as data and look for active content, wrong types and hidden programs.
     risky = [n for n in doc.attachment_names if n.lower().endswith(RISKY_EXT)]
-    if risky:
+    scans = []
+    for att in doc.attachments:
+        sc = scan_attachment(att.get("name", "attachment"), att.get("content_type", ""), att.get("data", b""))
+        scans.append(sc)
+        for f in sc.get("findings", []):
+            findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
+    if risky and not any(f["code"] in ("dangerous_attachment", "web_attachment") for f in findings):
         findings.append(_finding("risky_attachment", "high", "The email carries a file that can run code or hide files",
                                  "Attachment: %s." % ", ".join(risky),
                                  "Do not open it. Keep the email as evidence and report it."))
@@ -388,7 +460,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         "bank_check": bank_check,
     }
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
-                                         "attachments": doc.attachment_names, "qr_codes": qr_facts},
+                                         "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts},
                    filename=filename, online=online)
 
 
@@ -411,6 +483,7 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
     links = (extra or {}).get("links", [])
     attachments = (extra or {}).get("attachments", [])
     qr_codes = (extra or {}).get("qr_codes", [])
+    files = (extra or {}).get("files", [])
 
     issues = len(findings)
     summary = []
@@ -449,6 +522,7 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
         "payments": payments,
         "links": links,
         "attachments": attachments,
+        "files": files,
         "qr_codes": qr_codes,
         "body_excerpt": (doc.body_text or "")[:1500],
     }
