@@ -85,6 +85,20 @@ def main(argv=None) -> int:
     ks.add_argument("path")
     ks.add_argument("--out", default="kit-out")
 
+    sg = sub.add_parser("gateway", help="run Hold as an SMTP mail gateway that blocks risky mail before delivery")
+    sg.add_argument("--host", default="0.0.0.0")
+    sg.add_argument("--port", type=int, default=2525)
+    sg.add_argument("--upstream", default="", help="host:port of the real mail server to forward clean mail to")
+    sg.add_argument("--block-check", action="store_true", help="also block CHECK messages, not only HOLD")
+    sg.add_argument("--data-dir", default=None)
+
+    su = sub.add_parser("guard", help="check a hospital or clinic server for weak spots")
+    su.add_argument("--json", action="store_true")
+    su.add_argument("--out", default="", help="write report to a .json or .pdf file")
+    su.add_argument("--data-dir", default=None)
+    su.add_argument("--backup-dir", action="append", default=[])
+    su.add_argument("--assume-firewall", action="store_true", help="skip the firewall check when you know it is on")
+
     sv = sub.add_parser("serve", help="run the local web app")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
@@ -171,6 +185,23 @@ def main(argv=None) -> int:
             return 2 if rep["verdict"] == "HOLD" else (1 if rep["verdict"] == "CHECK" else 0)
         print("Use: hold kit scan PATH --out OUTDIR")
         return 0
+    if args.cmd == "gateway":
+        from .gateway import HoldGateway
+
+        up_host, up_port = "", 25
+        if args.upstream:
+            if ":" in args.upstream:
+                up_host, port_text = args.upstream.rsplit(":", 1)
+                up_port = int(port_text)
+            else:
+                up_host = args.upstream
+        gw = HoldGateway(Hold(args.data_dir), upstream_host=up_host, upstream_port=up_port, block_check=args.block_check)
+        gw.run(args.host, args.port)
+        return 0
+    if args.cmd == "guard":
+        from . import guard
+
+        return guard.main_cli(args)
     if args.cmd == "vault":
         import getpass
 

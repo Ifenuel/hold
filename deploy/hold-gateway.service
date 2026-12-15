@@ -1,0 +1,13 @@
+[Unit]
+Description=Hold SMTP mail gateway (blocks phishing before delivery)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/hold
+EnvironmentFile=-/opt/hold/.env
+ExecStart=/opt/hold/.venv/bin/python -m hold.cli gateway --host 0.0.0.0 --port 2525 --upstream 127.0.0.1:25 --data-dir /var/lib/hold
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

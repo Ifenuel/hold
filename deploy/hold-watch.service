@@ -1,0 +1,9 @@
+[Unit]
+Description=Hold mailbox watcher
+After=network.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hold
+EnvironmentFile=-/opt/hold/.env
+ExecStart=/opt/hold/.venv/bin/python -m hold.cli watch --once --data-dir /var/lib/hold

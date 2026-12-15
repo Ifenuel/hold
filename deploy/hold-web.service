@@ -1,0 +1,14 @@
+[Unit]
+Description=Hold web app, clinic vault and supplier checks
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/hold
+EnvironmentFile=-/opt/hold/.env
+ExecStart=/opt/hold/.venv/bin/python -m hold.cli serve --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=3
+User=www-data
+
+[Install]
+WantedBy=multi-user.target
