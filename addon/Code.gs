@@ -3,13 +3,13 @@
  * Set the script properties HOLD_URL and HOLD_API_KEY in Apps Script.
  */
 function onHomepage(e) {
-  return buildCard("Hold", null, "Open an email and press Check with Hold.");
+  return buildCard("Hold", null, "Open any email in Gmail. Click the Hold H icon on the right side. Then click Check with Hold. Hold will show HOLD, CHECK or OK and the reasons.");
 }
 
 function onGmailMessage(e) {
   var message = getMessage(e);
   var subject = message.getSubject() || "(no subject)";
-  return buildCard(subject, null, "Press Check with Hold to run the email through Hold.");
+  return buildCard(subject, null, "Click Check with Hold below. Hold reads this email, its headers and any QR image inside, then shows the verdict and the reasons.");
 }
 
 function onCheckPress(e) {
@@ -54,7 +54,7 @@ function buildCard(subject, result, line) {
     result.findings.forEach(function (f) {
       section.addWidget(CardService.newTextParagraph().setText("[" + f.severity.toUpperCase() + "] " + f.title + " - " + f.detail));
     });
-    section.addWidget(CardService.newTextButton().setText("Open evidence pack")
+    section.addWidget(CardService.newTextButton().setText("Open case and PDFs")
       .setOpenLink(CardService.newOpenLink().setUrl("https://hold-woad.vercel.app/case/" + result.case_id)));
   }
   var action = CardService.newAction().setFunctionName("onCheckPress");

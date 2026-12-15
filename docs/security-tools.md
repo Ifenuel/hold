@@ -14,7 +14,7 @@ QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached or inline imag
 `sh tools/security_scan.sh` runs three things:
 
 - **bandit** reads my Python for risky calls: shell use, weak hashing, hard-coded secrets,
-  bind-all sockets. Current result: 0 high, 3 medium, 16 low. The 3 medium findings are the
+  bind-all sockets. Current result: 0 high, 3 medium, 19 low. The 3 medium findings are the
   SMTP gateway binding to `0.0.0.0` so a clinic mail server can reach it; the server guard
   and the install guide tell the clinic to close every port except the mail port with the
   firewall.
