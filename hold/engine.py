@@ -23,6 +23,7 @@ from .payments import (
 SEVERITY_WEIGHT = {"high": 40, "medium": 15, "low": 5}
 
 RISKY_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".iso", ".img", ".zip", ".rar", ".7z", ".html", ".htm")
+DANGEROUS_LINK_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".iso", ".img", ".msi", ".jar", ".docm", ".xlsm", ".html", ".htm")
 
 
 
@@ -67,6 +68,9 @@ _BENIGN_LINK_DOMAINS = (
     "github.com", "githubusercontent.com", "zoom.us", "dropbox.com", "box.com",
     "adobe.com", "paypal.com", "stripe.com", "paystack.com", "flutterwave.com",
     "mailchimp.com", "brevo.com", "sendgrid.net", "w3.org",
+    "docusign.com", "docusign.net", "adobesign.com", "hellosign.com", "hubspot.com",
+    "sharepoint.com", "icloud.com", "egnyte.com", "sharefile.com", "salesforce.com",
+    "calendly.com", "notion.so", "slack.com", "amazon.com",
 )
 
 
@@ -322,9 +326,11 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     local_from = (doc.from_addr or "").split("@")[0].lower()
     is_bulk = bool(doc.list_unsubscribe or re.search(r"(newsletter|newsletters|marketing|digest|updates|notifications?|bulletin)", local_from))
     bad_links = [l for l in links_out if l["mismatch"]]
-    if bad_links:
-        # A file link can lie about what it downloads. This is the common malware route.
-        for l in bad_links:
+    # File checks look at every link outside the sender domain, including common
+    # platforms. A fake PDF hosted on a normally safe site is still a fake PDF.
+    external_links = [l for l in links_out if l["domain"] and doc.from_domain and not same_org(l["domain"], doc.from_domain)]
+    if external_links:
+        for l in external_links:
             uext, text_ext = l["url_ext"], l["text_ext"]
             if text_ext and uext and text_ext != uext and (uext in RISKY_EXT or l["file_host"]):
                 art = "an" if uext.lstrip(".")[:1].lower() in "aeiou" else "a"
@@ -333,26 +339,26 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                          "The link text says %s, but the link goes to %s." % (l["text"] or text_ext, l["url"]),
                                          "Do not click or open the file. Keep the email as evidence and report it."))
                 break
-            if uext in RISKY_EXT and uext not in (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"):
+            if uext in DANGEROUS_LINK_EXT and not (uext in (".html", ".htm") and not l["file_host"]):
                 findings.append(_finding("dangerous_link", "high", "The link downloads a file that can run code or open a web page",
                                          "The link opens %s (%s)." % (l["domain"], uext),
                                          "Do not click. Keep the email as evidence and report it."))
                 break
-            if l["file_host"] and uext:
+            if l["file_host"] and (uext in DANGEROUS_LINK_EXT or not auth_all_pass):
                 findings.append(_finding("file_host_link", "medium", "The link downloads a file from a file-sharing host",
                                          "The email says it is from %s but the file link opens %s." % (doc.from_domain, l["domain"]),
                                          "Do not click. Ask the sender to send the file through a channel you already trust."))
                 break
-            if l["file_host"]:
+            if l["file_host"] and not uext and not auth_all_pass:
                 findings.append(_finding("file_host_link", "medium", "The link opens a file-sharing account",
                                          "The email says it is from %s but the link opens %s." % (doc.from_domain, l["domain"]),
                                          "Do not click. Confirm with the sender on a channel you already trust."))
                 break
-        if not (auth_all_pass and is_bulk and not is_payment):
-            bad = sorted({l["domain"] for l in bad_links})
-            findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
-                                     "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
-                                     "Do not click. Open the site by typing its address yourself."))
+    if bad_links and not (auth_all_pass and is_bulk and not is_payment):
+        bad = sorted({l["domain"] for l in bad_links})
+        findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
+                                 "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
+                                 "Do not click. Open the site by typing its address yourself."))
 
     # Attachments: read the bytes as data and look for active content, wrong types and hidden programs.
     risky = [n for n in doc.attachment_names if n.lower().endswith(RISKY_EXT)]

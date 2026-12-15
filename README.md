@@ -81,6 +81,7 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | dkimpy and cryptography | DKIM signature checks against the key in DNS. |
 | RDAP (rdap.org) and WHOIS | Real registry data for domain date and registrar. No API key. |
 | ReportLab | The PDF evidence pack, recall letter, call sheet and reports. |
+| pypdf | Reads the PDF object tree to find JavaScript, launch actions and embedded files without false flags from normal font names. |
 | zxing-cpp 3.2.2 and Pillow | Reads QR codes in attached and inline email images and extracts the payment details. |
 | SQLite and PostgreSQL | Stores suppliers, calls and cases locally, or in Postgres on a hosted server. |
 | hashlib and HMAC | SHA-256 for the email, record versions and the custody chain; signed vault session cookies. |
@@ -91,7 +92,7 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | OWASP ZAP 2.17.1 | Active scan of the local app. Result: 0 high, 0 medium, 1 low. |
 | bandit | Python code scan. Result: 0 high, 3 medium, 19 low; the medium findings are the mail gateway binding to all interfaces so a mail server can reach it. |
 | OSV | Vulnerability database check for the pinned dependency. Result: 0 advisories. |
-| pytest | 64 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, a signed message that fails after one character changes, and lost temp-file recovery. |
+| pytest | 70 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, real legitimate PDF files, a signed message that fails after one character changes, and lost temp-file recovery. |
 
 The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md).
 

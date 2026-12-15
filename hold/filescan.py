@@ -6,6 +6,7 @@ content, wrong file types, macro code and hidden executables.
 from __future__ import annotations
 
 import io
+import re
 import zipfile
 
 DANGEROUS_EXT = {
@@ -18,8 +19,87 @@ MACRO_EXT = {".docm", ".xlsm", ".pptm", ".xlam", ".xla", ".dotm", ".potm", ".ppa
 WEB_EXT = {".html", ".htm", ".xhtml", ".mht", ".mhtml", ".svg"}
 OFFICE_OLD_EXT = {".doc", ".xls", ".ppt", ".dot", ".xlt", ".pot"}
 
-PDF_STRONG = (b"/JavaScript", b"/JS", b"/Launch", b"/EmbeddedFile", b"/EmbeddedFiles")
-PDF_MEDIUM = (b"/OpenAction", b"/AA", b"/GoToR", b"/SubmitForm", b"/RichMedia", b"/XFA")
+PDF_STRONG = ("/JavaScript", "/JS", "/Launch", "/EmbeddedFile", "/EmbeddedFiles")
+# Markers that appear in normal PDFs from Word, Google Docs and form tools.
+# Hold does not flag these alone. Only active code, launch actions or embedded files do.
+PDF_WEAK = ("/OpenAction", "/AA", "/GoToR", "/SubmitForm", "/RichMedia", "/XFA")
+
+
+def _pdf_findings(data: bytes) -> tuple[list[str], str, bool]:
+    """Read the PDF object tree. Return (active markers, note, could_inspect).
+
+    The old byte search matched /AA inside font names like /AAAAAA+Arial.
+    pypdf reads the real object keys, so normal PDFs are not flagged.
+    """
+    try:
+        from pypdf import PdfReader
+        from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+    except Exception:
+        return _pdf_regex_fallback(data)
+    try:
+        reader = PdfReader(io.BytesIO(data), strict=False)
+        if reader.is_encrypted:
+            try:
+                opened = reader.decrypt("")
+            except Exception:
+                opened = 0
+            if not opened:
+                return [], "PDF is password-protected. Hold did not read its content.", False
+        found: set[str] = set()
+        seen: set[int] = set()
+        steps = [0]
+
+        def walk(obj, depth: int = 0) -> None:
+            steps[0] += 1
+            if steps[0] > 60000 or depth > 30 or obj is None:
+                return
+            if isinstance(obj, IndirectObject):
+                key = obj.idnum
+                if key in seen:
+                    return
+                seen.add(key)
+                try:
+                    walk(obj.get_object(), depth + 1)
+                except Exception:
+                    return
+                return
+            if isinstance(obj, (DictionaryObject,)) or hasattr(obj, "keys"):
+                key = id(obj)
+                if key in seen:
+                    return
+                seen.add(key)
+                try:
+                    keys = list(obj.keys())
+                except Exception:
+                    return
+                for k in keys:
+                    if k in PDF_STRONG:
+                        found.add(str(k))
+                for k in keys:
+                    try:
+                        walk(obj[k], depth + 1)
+                    except Exception:
+                        continue
+            elif isinstance(obj, (list, tuple, ArrayObject)):
+                key = id(obj)
+                if key in seen:
+                    return
+                seen.add(key)
+                for item in obj[:200]:
+                    walk(item, depth + 1)
+
+        walk(reader.trailer)
+        return sorted(found), "", True
+    except Exception:
+        return _pdf_regex_fallback(data)
+
+
+def _pdf_regex_fallback(data: bytes) -> tuple[list[str], str, bool]:
+    found = []
+    for marker in PDF_STRONG:
+        if re.search(re.escape(marker.encode()) + rb"(?![A-Za-z0-9])", data):
+            found.append(marker)
+    return sorted(found), "", True
 
 
 def _ext(name: str) -> str:
@@ -116,22 +196,15 @@ def scan_attachment(name: str, content_type: str, data: bytes) -> dict:
                                      "Do not open it. Keep the email as evidence and report it."))
             kind = "unknown"
         else:
-            strong = [t.decode() for t in PDF_STRONG if t in data]
-            medium = [t.decode() for t in PDF_MEDIUM if t in data]
+            strong, note, inspected = _pdf_findings(data)
             if strong:
                 findings.append(_finding("high", "pdf_active_content", "The PDF contains active code",
-                                         "%s has %s. A normal offer letter or invoice does not need JavaScript or embedded files." % (name, ", ".join(strong)),
+                                         "%s has %s. A normal offer letter or invoice does not need JavaScript, launch actions or embedded files." % (name, ", ".join(strong)),
                                          "Do not open it. Keep the email as evidence."))
-            elif medium:
-                findings.append(_finding("medium", "pdf_active_action", "The PDF has an automatic action",
-                                         "%s has %s. It can open a link or send data when the file is opened." % (name, ", ".join(medium)),
-                                         "Do not open it unless you trust the sender. Use a PDF viewer that asks before actions."))
-            if b"/Encrypt" in data:
-                findings.append(_finding("medium", "pdf_encrypted", "The PDF is password-protected or locked",
-                                         "%s is encrypted, so Hold cannot read its content." % name,
-                                         "Do not enter a password from the email. Ask the sender to send it another way."))
+            elif note:
+                detail_bits.append(note)
             if not findings:
-                detail_bits.append("PDF checked: no scripts, embedded files or automatic actions found")
+                detail_bits.append("PDF checked: no scripts, launch actions or embedded files found")
     else:
         kind = "document_or_other"
 
