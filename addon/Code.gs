@@ -84,3 +84,91 @@ function buildCard(subject, result, line, messageId) {
   section.addWidget(CardService.newTextButton().setText("Check with Hold").setOnClickAction(action));
   return CardService.newCardBuilder().setHeader(header).addSection(section).build();
 }
+
+/**
+ * Inbox watch: check new unread Gmail messages every minute and send an
+ * alert email when Hold returns HOLD or CHECK.
+ * Run installInboxWatch() once from the Apps Script editor.
+ */
+function installInboxWatch() {
+  var triggers = ScriptApp.getProjectTriggers();
+  triggers.forEach(function (t) {
+    if (t.getHandlerFunction() === "scanInbox") ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("scanInbox").timeBased().everyMinutes(1).create();
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty("HOLD_INBOX_LAST_SCAN", String(Date.now()));
+  props.deleteProperty("HOLD_INBOX_SEEN_IDS");
+  return "Hold inbox watch is active. It runs every minute.";
+}
+
+function stopInboxWatch() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "scanInbox") ScriptApp.deleteTrigger(t);
+  });
+  return "Hold inbox watch stopped.";
+}
+
+function inboxWatchStatus() {
+  var n = 0;
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === "scanInbox") n++;
+  });
+  return n > 0 ? "Hold inbox watch is active." : "Hold inbox watch is not active.";
+}
+
+function scanInbox() {
+  var props = PropertiesService.getScriptProperties();
+  var url = props.getProperty("HOLD_URL");
+  var key = props.getProperty("HOLD_API_KEY");
+  if (!url || !key) return;
+  var now = Date.now();
+  var last = parseInt(props.getProperty("HOLD_INBOX_LAST_SCAN") || String(now - 60000), 10);
+  var cutoff = last - 60000;
+  var seen = {};
+  try {
+    JSON.parse(props.getProperty("HOLD_INBOX_SEEN_IDS") || "[]").forEach(function (id) { seen[id] = true; });
+  } catch (err) {}
+  var myEmail = Session.getActiveUser().getEmail();
+  var threads = GmailApp.search("is:unread newer_than:2d -in:chats", 0, 25);
+  threads.forEach(function (thread) {
+    thread.getMessages().forEach(function (msg) {
+      var id = msg.getId();
+      if (seen[id]) return;
+      if (msg.getDate().getTime() < cutoff) return;
+      seen[id] = true;
+      var from = msg.getFrom() || "";
+      var subject = msg.getSubject() || "(no subject)";
+      if (from.indexOf(myEmail) >= 0 || from.toLowerCase().indexOf("brevosend.com") >= 0 || subject.indexOf("[Hold]") === 0) return;
+      var raw = msg.getRawContent();
+      var body = null;
+      try {
+        var resp = UrlFetchApp.fetch(url.replace(/\/$/, "") + "/api/v1/check", {
+          method: "post",
+          contentType: "application/json",
+          headers: { "X-Api-Key": key, "Accept": "application/json" },
+          payload: JSON.stringify({ raw: raw, filename: "gmail-inbox.eml" }),
+          muteHttpExceptions: true
+        });
+        body = JSON.parse(resp.getContentText());
+      } catch (err) { body = null; }
+      if (body && body.verdict && (body.verdict === "HOLD" || body.verdict === "CHECK")) {
+        var summary = (body.summary || []).join(" ");
+        var link = "https://hold-woad.vercel.app/case/" + body.case_id;
+        var html = "<p><b>" + escapeHoldHtml(body.verdict) + "</b> - score " + escapeHoldHtml(String(body.score || "")) + "/100</p>" +
+          "<p>" + escapeHoldHtml(summary) + "</p>" +
+          "<p>From: " + escapeHoldHtml(from) + "</p>" +
+          "<p><a href=\"" + escapeHoldHtml(link) + "\">Open case and PDFs</a></p>";
+        MailApp.sendEmail(myEmail, "[Hold] " + body.verdict + ": " + subject, summary + "\n\nOpen: " + link, { htmlBody: html });
+      }
+    });
+  });
+  var all = Object.keys(seen);
+  if (all.length > 250) all = all.slice(all.length - 250);
+  props.setProperty("HOLD_INBOX_SEEN_IDS", JSON.stringify(all));
+  props.setProperty("HOLD_INBOX_LAST_SCAN", String(now));
+}
+
+function escapeHoldHtml(value) {
+  return String(value || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
