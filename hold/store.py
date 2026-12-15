@@ -48,6 +48,12 @@ CREATE TABLE IF NOT EXISTS trusted_senders (
     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(scope, email, domain)
 );
+CREATE TABLE IF NOT EXISTS daily_checks (
+    subject TEXT NOT NULL,
+    day TEXT NOT NULL,
+    used INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (subject, day)
+);
 """
 
 
@@ -55,7 +61,7 @@ def _pg_url() -> str:
     return (os.environ.get("HOLD_DB_URL", "") or os.environ.get("HOLD_VAULT_DB_URL", "")).strip()
 
 
-_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders"
+_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders|daily_checks"
 _APP_TABLE_RE = re.compile(r"\b(FROM|INTO|UPDATE|JOIN)\s+(" + _APP_TABLES + r")\b", re.I)
 
 
@@ -119,6 +125,11 @@ def _pg():
             id SERIAL PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'public', email TEXT NOT NULL DEFAULT '',
             domain TEXT NOT NULL DEFAULT '', created_by TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now(),
             UNIQUE(scope, email, domain))"""
+    )
+    cur.execute(
+        """CREATE TABLE IF NOT EXISTS daily_checks (
+            subject TEXT NOT NULL, day TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (subject, day))"""
     )
     con.commit()
     cur.close()
@@ -441,3 +452,46 @@ def list_trusted_senders(db_path: Path, scope: str) -> list[dict]:
     rows = con.execute("SELECT * FROM trusted_senders WHERE scope=? ORDER BY id DESC", (scope,)).fetchall()
     con.close()
     return [dict(r) for r in rows]
+
+
+def consume_daily_check(db_path: Path, subject: str, limit: int, day: str | None = None) -> tuple[bool, int]:
+    """Count one check for a subject today. Returns (allowed, used_after)."""
+    import time
+
+    day = day or time.strftime("%Y-%m-%d", time.gmtime())
+    subject = str(subject or "local")[:200]
+    limit = max(1, int(limit))
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        try:
+            cur.execute(
+                "INSERT INTO daily_checks (subject, day, used) VALUES (%s,%s,0) "
+                "ON CONFLICT (subject, day) DO NOTHING", (subject, day))
+            cur.execute(
+                "UPDATE daily_checks SET used=used+1 WHERE subject=%s AND day=%s AND used < %s RETURNING used",
+                (subject, day, limit))
+            row = cur.fetchone()
+            if row:
+                con.commit()
+                return True, int(row[0])
+            con.commit()
+            cur.execute("SELECT used FROM daily_checks WHERE subject=%s AND day=%s", (subject, day))
+            row = cur.fetchone()
+            return False, int(row[0]) if row else limit
+        finally:
+            cur.close()
+            con.close()
+    con = connect(db_path)
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("INSERT OR IGNORE INTO daily_checks (subject, day, used) VALUES (?,?,0)", (subject, day))
+        cur = con.execute(
+            "UPDATE daily_checks SET used=used+1 WHERE subject=? AND day=? AND used < ?",
+            (subject, day, limit))
+        row = con.execute("SELECT used FROM daily_checks WHERE subject=? AND day=?", (subject, day)).fetchone()
+        used = int(row[0]) if row else limit
+        con.commit()
+        return bool(cur.rowcount), used if cur.rowcount else used
+    finally:
+        con.close()

@@ -5,7 +5,7 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 81 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 85 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
 chain, the supplier call sheet, the patient vault, the mail gateway, the server guard,
 attachment checks, external link checks and locked PDFs.
@@ -22,6 +22,11 @@ For up to three external links in an email, Hold fetches the destination as data
 (up to 2 MB each, up to four redirects). It never runs a page or a file and blocks private
 network addresses. It does not upload the email or attachments to VirusTotal or another
 outside malware checker.
+
+The free test is 25 checks a day for each visitor, workspace or installed copy. A local
+copy can take a signed Ed25519 licence key to raise the daily limit after payment; the
+private signing key stays out of the repo. `tools/issue_licence.py` issues a key when the
+private key is supplied from the environment or a file outside the repo.
 
 `sh tools/security_scan.sh` runs three things:
 
@@ -57,7 +62,7 @@ minutes and writes an HTML report.
 I also checked every live path by hand after deploy: email check, evidence PDF and JSON,
 case page, supplier add, call sheet PDF, call log, recall letter PDF, patient vault login,
 visit note, lab result, appointment, export PDF and JSON, audit chain, mail gateway 550
-block and clean forward, server guard report, and the Gmail add-on card in Gmail.
+block and clean forward and the server guard report.
 
 ## What I check by hand before a release
 

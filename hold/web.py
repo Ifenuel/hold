@@ -20,7 +20,7 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 
 from . import config, mailer
-from .service import Hold
+from .service import Hold, DailyLimitError
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import Team, TeamError, PLANS
 
@@ -104,6 +104,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         return actor["org_id"] if actor else ""
 
+    def _public_check_subject(request: Request) -> str:
+        if not (os.environ.get("HOLD_DB_URL", "") or os.environ.get("HOLD_VAULT_DB_URL", "")).strip():
+            return "local"
+        ip = (request.headers.get("x-forwarded-for", "") or "").split(",")[0].strip()
+        if not ip:
+            ip = (request.headers.get("x-real-ip", "") or "").strip()
+        if not ip and request.client:
+            ip = request.client.host or ""
+        salt = os.environ.get("HOLD_API_KEY", "") or "hold-public"
+        return "public:" + hashlib.sha256((salt + ":" + ip).encode("utf-8")).hexdigest()[:24]
+
     def _team_ctx(request: Request, actor: dict, **kw):
         org = team.get_org(actor["org_id"])
         usage = team.usage(actor["org_id"])
@@ -162,7 +173,21 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/?error=That+file+is+too+big.+Keep+it+under+2+MB", status_code=303)
         if b"From:" not in data[:20000] and b"from:" not in data[:20000]:
             return RedirectResponse("/?error=That+does+not+look+like+a+full+email+with+headers.+Download+the+original+.eml", status_code=303)
-        report = hold.check(data, name)
+        actor = _team_actor(request)
+        org_id = ""
+        subject = ""
+        if actor:
+            try:
+                team.consume_check(actor["org_id"])
+            except TeamError as exc:
+                return RedirectResponse("/?error=" + quote_plus(str(exc)) + "#check", status_code=303)
+            org_id = actor["org_id"]
+        else:
+            subject = _public_check_subject(request)
+        try:
+            report = hold.check(data, name, org_id=org_id, subject=subject)
+        except DailyLimitError as exc:
+            return RedirectResponse("/?error=" + quote_plus(str(exc)) + "#check", status_code=303)
         return RedirectResponse("/case/" + report["case_id"], status_code=303)
 
     @app.get("/demo/{key}")
@@ -172,7 +197,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 p = DEMO_DIR / d["file"]
                 if not p.exists():
                     raise HTTPException(404, "Demo file missing")
-                report = hold.check(p.read_bytes(), d["file"])
+                report = hold.check(p.read_bytes(), d["file"], subject="")
                 return RedirectResponse("/case/" + report["case_id"], status_code=303)
         raise HTTPException(404, "Unknown demo")
 
@@ -312,7 +337,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 team.consume_check(org["id"])
             except TeamError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=SECURITY_HEADERS)
-        report = hold.check(data, name, org_id=org["id"] if org else "", extra_suppliers=extra)
+        report = hold.check(data, name, org_id=org["id"] if org else "", extra_suppliers=extra, subject="")
         if org and report["verdict"] in ("HOLD", "CHECK"):
             subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
             sender = (report.get("email") or {}).get("from_addr", "") or "unknown sender"
@@ -435,7 +460,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             except TeamError as exc:
                 return RedirectResponse("/suppliers?msg=" + str(exc).replace(" ", "+"), status_code=303)
             if len(hold.suppliers(org_id)) >= team.usage(org_id)["suppliers_limit"]:
-                return RedirectResponse("/pricing", status_code=303)
+                return RedirectResponse("/limits", status_code=303)
         base = "/team/suppliers" if actor else "/suppliers"
         if name.strip():
             hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
@@ -507,7 +532,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                                               _team_ctx(request, actor, cases=cases, msg=msg, err=err))
         plan_note = ""
         if plan in ("team", "bank"):
-            plan_note = "Create a free workspace first. To test the %s plan, use the Email me button on Pricing for an invoice." % ("Team" if plan == "team" else "Bank")
+            plan_note = "Create a free workspace first. Need a higher daily limit? Use the Email me link on the site."
         return templates.TemplateResponse(request, "team_login.html",
                                           _ctx(request, msg=msg, err=err, plan_note=plan_note))
 
@@ -585,7 +610,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.consume_check(actor["org_id"])
         except TeamError as exc:
             return RedirectResponse("/team?err=" + quote_plus(str(exc)), status_code=303)
-        report = hold.check(data, name, org_id=actor["org_id"])
+        report = hold.check(data, name, org_id=actor["org_id"], subject="")
         if report["verdict"] in ("HOLD", "CHECK"):
             subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
             sender = (report.get("email") or {}).get("from_addr", "") or "unknown sender"
@@ -594,11 +619,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                            "%s — from %s. Score %s. Case %s." % (subject, sender, report["score"], report["case_id"]))
         return RedirectResponse("/case/" + report["case_id"], status_code=303)
 
-    @app.get("/pricing", response_class=HTMLResponse)
-    def pricing(request: Request):
+    @app.get("/limits", response_class=HTMLResponse)
+    def limits_page(request: Request, err: str = "", msg: str = ""):
         actor = _team_actor(request)
-        return templates.TemplateResponse(request, "pricing.html",
-                                          _team_ctx(request, actor, tab="pricing") if actor else _ctx(request, tab="pricing"))
+        return templates.TemplateResponse(request, "limits.html",
+                                          _team_ctx(request, actor, tab="", err=err, msg=msg) if actor else _ctx(request, tab="", err=err, msg=msg))
+
+    @app.get("/pricing")
+    def pricing_moved():
+        return RedirectResponse("/limits", status_code=303)
 
     @app.get("/team/watches", response_class=HTMLResponse)
     @app.get("/app/watches", response_class=HTMLResponse)

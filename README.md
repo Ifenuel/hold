@@ -27,6 +27,7 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also r
 - **Finds lookalike domains.** The radar builds variants of my domain and checks which ones are registered.
 - **Works offline after an incident.** The first-response kit scans a folder or mounted drive for ransomware notes, ransom file endings, plain-text patient files and recent changes, hashes every file and writes a custody log and PDF report.
 - **Checks hospital-specific attacks.** Hold flags patient-record extortion, ransom and crypto demands, staff password lures and supplier invoice fraud.
+- **Keeps the free test fair.** Each visitor, workspace or installed copy gets 25 checks a day. The count resets the next day. After the limit, wait until tomorrow or use the Email me link. A self-installed copy can take a signed licence key to raise the daily limit after payment.
 
 ## What it brings to a business
 
@@ -42,13 +43,9 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also r
 
 **A safer server and mail path.** The gateway blocks risky mail before delivery. The guard shows the weak places on the server and how to fix them. The watcher gives a small team labels in Gmail without a mail administrator.
 
-**A shared cloud workspace with clear plans.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches.
+**A shared cloud workspace.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches.
 
-- **Free:** $0, 25 checks a month, 2 members, 3 suppliers, 1 watch, 1 API key.
-- **Team:** $49 a month, 1,000 checks, 10 members, 50 suppliers, 10 watches, 5 API keys.
-- **Bank:** custom price, 25,000 checks, 50 members, 500 suppliers, 50 watches, 20 API keys.
-
-Larger plans are arranged through the **Email me** button on `/pricing` and in Settings. Settings fills in the workspace id. The team gets an invoice by email, and the plan limits are raised after payment is confirmed. No card is charged from the site.
+**Free test: 25 checks a day.** Each visitor, workspace or installed copy gets 25 email checks a day. The count resets the next day. When the limit is reached, wait until the next day. For a business that needs more, use the Email me link on the site. After payment is confirmed, I raise the daily limit or issue a signed licence key for an installed copy. No card is charged from the site.
 
 **Alerts before the payment leaves.** A mailbox watch reads only unread mail over IMAP, checks each message with the same engine, and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains. Every alert is kept in the workspace and sent to the team webhook and alert email if set. A scheduled runner calls `/api/cron/watch` with the cron secret; GitHub Actions and Vercel cron both call it.
 
@@ -109,7 +106,7 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | zxing-cpp 3.2.2 and Pillow | Reads QR codes in attached and inline email images and extracts the payment details. |
 | SQLite and PostgreSQL | Stores suppliers, calls and cases locally, or in Postgres on a hosted server. |
 | hashlib and HMAC | SHA-256 for the email, record versions and the custody chain; signed vault session cookies. |
-| cryptography | AES-256-GCM for patient charts and encrypted backups; scrypt for password hashing. |
+| cryptography | AES-256-GCM for patient charts and encrypted backups; scrypt for password hashing; Ed25519 signed licence keys for higher daily limits on installed copies. |
 | imaplib | Mailbox watcher: reads unread mail over IMAP and moves risky mail to Hold folders. |
 | asyncio and smtplib | Mail gateway: checks SMTP mail and blocks risky mail with a 550 reply before delivery. |
 | Subprocess and /proc | Server guard: reads SSH settings, listening ports, cron jobs, permissions and disk state. |
@@ -117,7 +114,7 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | OWASP ZAP 2.17.1 | Active scan of the local app. Result: 0 high, 0 medium, 1 low. |
 | bandit | Python code scan. Result: 0 high, 3 medium, 19 low; the medium findings are the mail gateway binding to all interfaces so a mail server can reach it. |
 | OSV | Vulnerability database check for the pinned dependency. Result: 0 advisories. |
-| pytest | 81 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, locked PDFs, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, and lost temp-file recovery. |
+| pytest | 85 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, locked PDFs, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, and lost temp-file recovery. |
 
 The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md).
 
@@ -151,28 +148,6 @@ python -m hold.cli suppliers add --name "Acme Supplies" --domain acmesupplies.co
 ```
 
 On the website, upload the original `.eml` file or paste the full email with headers. In Gmail on a computer, open the message, click the three dots and choose Download message. In Outlook, choose More actions then Save as file. Then upload that file.
-
-## Check an email from Gmail
-
-The Gmail add-on runs Hold on an email that is already open. It does not block mail before your inbox, and it does not delete anything. You decide what to do next. The card shows a loading state until the result arrives.
-
-1. Open the email in Gmail on a computer.
-2. On the right side of the email, click the **Hold** icon (the H).
-3. Click **Check with Hold**.
-4. Read the verdict: HOLD, CHECK or OK, with the reasons.
-5. Click **Open evidence pack** to open the case page and download the evidence PDF, the JSON report and the bank recall letter.
-
-For the add-on to work, the Hold server or website must have `HOLD_API_KEY` set, and the Apps Script project must have `HOLD_URL` and `HOLD_API_KEY` in its script properties. The add-on calls `POST /api/v1/check` with the raw email and that key.
-
-If the Hold panel does not appear in the phone Gmail app on your version, open Gmail in your phone browser, or download the message and upload it at the Hold website. If an old Hold card is already open, close it, reopen the email, or restart the Gmail app so it loads the current card.
-
-To install the add-on from scratch:
-
-1. Set `HOLD_API_KEY` on the Hold server.
-2. Open Apps Script, make a project, paste `addon/Code.gs` and `addon/appsscript.json`.
-3. In Project Settings, add script properties `HOLD_URL` and `HOLD_API_KEY`.
-4. Open Deploy, then Test deployments. Choose Google Workspace Add-on and press Install. Approve the permissions.
-5. Open Gmail, open any email, press the Hold icon in the side panel, then press Check with Hold.
 
 ## Patient records vault
 
@@ -220,7 +195,6 @@ Hold can read a mailbox over IMAP, check every unread email, and move the risky 
 */5 * * * * cd /srv/hold && python -m hold.cli watch --once >> /var/log/hold-watch.log 2>&1
 ```
 
-The Gmail add-on in `addon/` checks an email I already have open.
 
 ## Cloud team workspace and watches
 
@@ -228,15 +202,7 @@ Open `/team` to create a workspace or sign in. `/app` redirects to the same work
 
 The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report JSON URL, evidence PDF URL and the checks left for the workspace. The JSON report includes `link_scans`.
 
-How a larger plan is switched on: the customer uses the Email me button on `/pricing` or in Settings and asks for a monthly or custom plan invoice. The workspace id is in Settings and in the email button. After the invoice is paid, the deployment owner activates the plan with the master API key. No payment link is shown on the site, and no card is charged automatically.
-
-```
-curl -H "X-API-Key: $HOLD_API_KEY" https://hold-woad.vercel.app/api/v1/orgs
-curl -X POST -H "X-API-Key: $HOLD_API_KEY" -H "Content-Type: application/json" \
-  -d '{"plan":"team"}' https://hold-woad.vercel.app/api/v1/orgs/ORG-ID/plan
-```
-
-Both admin calls need the master `HOLD_API_KEY`; workspace keys cannot list organisations or change a plan. Larger plans are handled by email and invoice; the site never stores card details.
+How a higher daily limit is switched on: the customer uses the **Email me** link on `/limits` or in Settings and tells me how many checks a day the team needs. The workspace id is in Settings and in the message. I send an invoice by email. After payment is confirmed, the deployment owner raises the workspace daily limit with the master API key. No payment link is shown on the site, and no card is charged automatically.
 
 Set `CRON_SECRET` on the deployment and call `GET /api/cron/watch` with `Authorization: Bearer <secret>` or `?secret=<secret>`. The scheduled runner checks every active mailbox and domain watch across all workspaces and records each result on the watch. With `HOLD_DB_URL` set, workspaces, watches, alerts and keys are stored in Postgres in the `hold_app` schema. Watch mailbox passwords are stored encrypted with the vault key.
 
@@ -286,7 +252,7 @@ The place Hold fits: the small clinic or firm that has no security team and no o
 What is still not done, plainly:
 
 - Hold does not dial the supplier for me; it prints the call sheet and keeps the call log, and a person makes the call.
-- Hold does not block mail inside a free personal Gmail inbox without mail routing. The Gmail add-on checks a message after it arrives, and the IMAP watcher labels risky mail after delivery; only the mail gateway blocks before delivery, and it needs a server with port 25 or a mail routing rule.
+- Hold does not block mail inside a free personal Gmail inbox without mail routing. The IMAP watcher labels risky mail after delivery; only the mail gateway blocks before delivery, and it needs a server with port 25 or a mail routing rule.
 - A HOLD is evidence for a decision, not a legal finding.
 - A QR code loaded from the internet instead of attached to the email is not downloaded, for privacy and safety; Hold flags it as unreadable. A blurry or cut-off QR image cannot be read.
 - Hold reads up to three external links and up to 2 MB from each; a link that times out, asks for a login, or is larger than that is not fully inspected.
@@ -327,6 +293,8 @@ python -m hold.cli vault add-user --email admin@yourclinic.com --name "Your Name
 ```
 
 For a real clinic, set `HOLD_VAULT_KEY` (32 random bytes in base64) and keep a copy of it off the machine. Without it, Hold creates `data/vault.key` on first run.
+
+A self-installed copy starts on the same free limit: 25 checks a day. For a higher daily limit, a signed licence key can be placed in `HOLD_LICENSE_KEY` or saved as `data/hold-license.key`. A key without a valid signature is ignored and the limit stays at 25 a day.
 
 ## Mail gateway: block phishing before delivery
 
@@ -374,7 +342,6 @@ It installs Hold to `/opt/hold`, creates a virtual environment, copies `.env.exa
 ## API
 
 - `POST /api/v1/check` with a `.eml` file or `{"raw": "..."}` JSON and an `X-Api-Key` header: returns verdict, score, findings and case link
-- `GET /api/v1/orgs`, `POST /api/v1/orgs/{id}/plan` with the master API key: list workspaces and change a plan
 - `GET /api/cron/watch` with the cron secret: run active mailbox and domain watches
 - `GET /healthz` returns `{"ok": true}`
 - `GET /` the check page

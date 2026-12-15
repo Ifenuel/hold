@@ -7,6 +7,8 @@ from email.header import decode_header, make_header
 from email.message import EmailMessage
 from email import policy
 
+from .service import DailyLimitError
+
 
 def _subject(raw: bytes) -> str:
     try:
@@ -34,7 +36,11 @@ def watch_once(hold, conn, limit: int = 30, hold_folder: str = "Hold/Hold", chec
                 raw = bytes(part[1])
         if not raw:
             continue
-        report = hold.check(raw, "mailbox-%s.eml" % num.decode())
+        try:
+            report = hold.check(raw, "mailbox-%s.eml" % num.decode())
+        except DailyLimitError:
+            out["limited"] = True
+            break
         entry = {"case_id": report["case_id"], "verdict": report["verdict"], "subject": report["email"].get("subject", ""),
                  "from": report["email"].get("from_addr", ""), "score": report["score"]}
         if report["verdict"] == "HOLD":

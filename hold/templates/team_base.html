@@ -19,7 +19,6 @@
     <div class="ws-org">
       <div class="wo-label">Workspace</div>
       <div class="wo-name">{{ org.name }}</div>
-      <span class="chip owner">{{ plan.name }} plan</span>
     </div>
     <nav class="ws-nav" aria-label="Workspace links">
       <p class="ws-nav-label">Monitor</p>
@@ -31,7 +30,6 @@
       <a href="/team/members" class="{% if p.startswith('/team/members') %}on{% endif %}">Members</a>
       <a href="/team/keys" class="{% if p.startswith('/team/keys') %}on{% endif %}">API keys</a>
       <a href="/team/settings" class="{% if p.startswith('/team/settings') %}on{% endif %}">Settings</a>
-      <a href="/pricing" class="{% if p.startswith('/pricing') %}on{% endif %}">Pricing</a>
     </nav>
     <div class="ws-user">
       <div class="wu-name">{{ user.name }}</div>
@@ -60,7 +58,6 @@
         <a href="/team/members" class="{% if p.startswith('/team/members') %}on{% endif %}">Members</a>
         <a href="/team/keys" class="{% if p.startswith('/team/keys') %}on{% endif %}">API keys</a>
         <a href="/team/settings" class="{% if p.startswith('/team/settings') %}on{% endif %}">Settings</a>
-        <a href="/pricing" class="{% if p.startswith('/pricing') %}on{% endif %}">Pricing</a>
       </nav>
       <div class="wd-user">
         <div class="wu-name">{{ user.name }}</div>

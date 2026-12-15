@@ -7,7 +7,7 @@
     <h1>Settings</h1>
     <p class="wph-sub">Choose where alerts go and see the plan for this workspace.</p>
   </div>
-  <div class="ws-meta"><span class="chip owner">{{ plan.name }} plan</span><span class="chip">{{ org.id }}</span></div>
+  <div class="ws-meta"><span class="chip">{{ org.id }}</span></div>
 </div>
 
 <div class="team-two">
@@ -22,20 +22,15 @@
     </form>
   </div>
   <div class="ws-panel">
-    <h2>Current plan</h2>
-    <p class="wp-sub">{{ plan.name }} — {{ plan.price }}</p>
-    <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used this month. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
-    {% if org.plan == "free" %}
+    <h2>Daily usage</h2>
+    <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used today. The count resets the next day. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
     <div class="mt-14">
-      <p class="ws-nav-label ws-subhead">Test a larger plan</p>
-      <p class="team-note mt-4">Need more checks, members, suppliers or watches? Use the Email me button. Your workspace id is already in the message.</p>
+      <p class="ws-nav-label ws-subhead">Need more checks?</p>
+      <p class="team-note mt-4">Use the Email me button. Your workspace id is already in the message.</p>
       <div class="flex-row">
-        <a class="btn primary small" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20monthly%20or%20custom%20plan%20for%20{{ org.id }}&amp;body=Hello%2C%0A%0AI%20want%20to%20test%20a%20monthly%20plan%20or%20custom%20plan%20on%20Hold.%0A%0AWorkspace%20id%3A%20{{ org.id }}%0AOrganisation%3A%20{{ org.name }}%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20each%20month%3A%0AMembers%20needed%3A%0AAPI%20keys%20needed%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email me</a>
+        <a class="btn primary small" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit%20for%20{{ org.id }}&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AWorkspace%20id%3A%20{{ org.id }}%0AOrganisation%3A%20{{ org.name }}%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20a%20day%3A%0AMembers%20needed%3A%0AAPI%20keys%20needed%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email me</a>
       </div>
     </div>
-    {% else %}
-    <p class="team-note mt-12">This workspace is on the {{ plan.name }} plan.</p>
-    {% endif %}
   </div>
 </div>
 <div class="ws-panel mt-16">

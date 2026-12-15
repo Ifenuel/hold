@@ -612,7 +612,9 @@ def test_gateway_blocks_risky_and_passes_clean(tmp_path):
     loop.call_soon_threadsafe(loop.stop)
 
 
-def test_gateway_stress_many_messages(tmp_path):
+def test_gateway_stress_many_messages(tmp_path, monkeypatch):
+    import hold.licence as _lic
+    monkeypatch.setattr(_lic, "daily_limit", lambda *a, **k: 1000)
     import asyncio
     import smtplib
     import threading
@@ -991,7 +993,7 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     r = c.post("/app/signup", data={"org_name": "Lagoon Clinic", "name": "Ada Obi", "email": "ada@lagoon.ng", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/team")
     dash = c.get("/app")
-    assert dash.status_code == 200 and "Lagoon Clinic" in dash.text and "Free plan" in dash.text and "0 / 25" in dash.text
+    assert dash.status_code == 200 and "Lagoon Clinic" in dash.text and "Checks today" in dash.text and "0 / 25" in dash.text
     tok = _csrf(dash.text)
 
     # team supplier scoped to org, hidden from public suppliers page
@@ -1041,9 +1043,10 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     settings_page = c.get("/app/settings")
     assert "mailto:awoyoemmanuel12@gmail.com" in settings_page.text and "Email me" in settings_page.text and ">awoyoemmanuel12@gmail.com<" not in settings_page.text
     assert "Request upgrade" not in settings_page.text
-    pricing = c.get("/pricing")
-    assert pricing.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in pricing.text and "Email me" in pricing.text and "$49" not in pricing.text and ">awoyoemmanuel12@gmail.com<" not in pricing.text
-    assert "Request Team" not in pricing.text
+    limits = c.get("/limits")
+    assert limits.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in limits.text and "Email me" in limits.text and "25 email checks a day" in limits.text
+    assert "$49" not in limits.text and "Pricing" not in limits.text and "Bank plan" not in limits.text and "Team plan" not in limits.text and ">awoyoemmanuel12@gmail.com<" not in limits.text
+    assert c.get("/pricing", follow_redirects=False).status_code == 303
 
     # mark alerts read
     read = c.post("/app/alerts/read", data={"csrf_token": tok}, follow_redirects=False)
@@ -1183,7 +1186,8 @@ def test_team_admin_api_and_email_invoice_cta(tmp_path, monkeypatch):
     # activate plan with master key
     r = c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "master-xyz"}, json={"plan": "team"})
     assert r.status_code == 200 and r.json()["usage"]["checks_limit"] == 1000
-    assert "Team plan" in c.get("/app").text
+    assert "0 / 1000" in c.get("/app").text
+    assert "Team plan" not in c.get("/app").text
     # bad key and unknown plan/org
     assert c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "bad"}, json={"plan": "team"}).status_code == 401
     assert c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "master-xyz"}, json={"plan": "gold"}).status_code == 400
@@ -1206,10 +1210,13 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     dash = c.get("/team")
     assert dash.status_code == 200 and 'data-menu-toggle="ws-menu"' in dash.text and 'href="/team/suppliers"' in dash.text
     tok = _csrf(dash.text)
-    for path in ["/team/suppliers", "/team/watches", "/team/alerts", "/team/members", "/team/keys", "/team/settings", "/pricing", "/app"]:
+    for path in ["/team/suppliers", "/team/watches", "/team/alerts", "/team/members", "/team/keys", "/team/settings", "/limits", "/app"]:
         rr = c.get(path)
         assert rr.status_code == 200, (path, rr.status_code)
-    assert "mailto:awoyoemmanuel12@gmail.com" in c.get("/pricing").text and "Email me" in c.get("/pricing").text
+        assert "Pricing" not in rr.text
+    assert "mailto:awoyoemmanuel12@gmail.com" in c.get("/limits").text and "Email me" in c.get("/limits").text
+    home = c.get("/")
+    assert 'href="/pricing"' not in home.text and "Pricing" not in home.text and "Team plan" not in home.text
     r = c.post("/suppliers/add", data={"name": "Route Supplier", "domain": "route.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
     page = c.get("/team/suppliers")
@@ -1632,3 +1639,79 @@ def test_locked_pdf_with_no_password_is_noted_not_flagged():
     sc = scan_attachment("Statement.pdf", "application/pdf", buf.getvalue())
     assert sc["safe"] is True and not sc["findings"]
     assert any("password-protected" in n for n in sc.get("notes", []))
+
+
+def test_daily_check_counter_resets_next_day(tmp_path):
+    from hold.store import consume_daily_check
+    db = tmp_path / "hold.db"
+    for i in range(25):
+        ok, used = consume_daily_check(db, "visitor-a", 25, day="2026-12-15")
+        assert ok and used == i + 1
+    ok, used = consume_daily_check(db, "visitor-a", 25, day="2026-12-15")
+    assert not ok and used == 25
+    ok, used = consume_daily_check(db, "visitor-a", 25, day="2026-12-16")
+    assert ok and used == 1
+    ok, used = consume_daily_check(db, "visitor-b", 25, day="2026-12-15")
+    assert ok and used == 1
+
+
+def test_hold_check_stops_at_daily_limit(tmp_path, monkeypatch):
+    from hold.service import Hold, DailyLimitError
+    import hold.licence as _lic
+    monkeypatch.setattr(_lic, "daily_limit", lambda *a, **k: 2)
+    h = Hold(tmp_path, online=False)
+    eml = raw("real-payment-lure.eml")
+    h.check(eml, "one.eml", subject="local")
+    h.check(eml, "two.eml", subject="local")
+    with pytest.raises(DailyLimitError) as exc:
+        h.check(eml, "three.eml", subject="local")
+    assert "Daily free test limit of 2 checks reached" in str(exc.value)
+    # a different visitor has a fresh daily count
+    h.check(eml, "other.eml", subject="public:other")
+
+
+def test_signed_licence_key_raises_limit(tmp_path, monkeypatch):
+    import base64, json, time
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives import serialization
+    import hold.licence as _lic
+    priv = Ed25519PrivateKey.generate()
+    priv_raw = priv.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
+    pub_raw = priv.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+    body = json.dumps({"v": 1, "id": "Clinic A", "daily_limit": 1000}, separators=(",", ":"), sort_keys=True).encode()
+    token = b64(body) + "." + b64(priv.sign(body))
+    monkeypatch.setattr(_lic, "PUBLIC_KEY_B64", b64(pub_raw))
+    monkeypatch.setenv("HOLD_LICENSE_KEY", token)
+    assert _lic.daily_limit(tmp_path) == 1000
+    assert _lic.licence_info(tmp_path)["id"] == "Clinic A"
+    # tampered token falls back to 25
+    monkeypatch.setenv("HOLD_LICENSE_KEY", token[:-2] + "AA")
+    assert _lic.daily_limit(tmp_path) == 25
+    # expired token falls back to 25
+    body2 = json.dumps({"v": 1, "id": "Old", "daily_limit": 1000, "expires": "2020-01-01"}, separators=(",", ":"), sort_keys=True).encode()
+    token2 = b64(body2) + "." + b64(priv.sign(body2))
+    monkeypatch.setenv("HOLD_LICENSE_KEY", token2)
+    assert _lic.daily_limit(tmp_path) == 25
+
+
+def test_public_web_check_limit_and_clean_site(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    import hold.licence as _lic
+    monkeypatch.setattr(_lic, "daily_limit", lambda *a, **k: 2)
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    home = c.get("/")
+    assert 'href="/pricing"' not in home.text and "Pricing" not in home.text
+    assert "Free test: 25 email checks a day" in home.text and "Email me" in home.text
+    limits = c.get("/limits")
+    assert limits.status_code == 200 and "25 email checks a day, free" in limits.text
+    tok = _csrf(home.text)
+    payload = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
+    for _ in range(2):
+        r = c.post("/check", data={"raw": payload, "csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"].startswith("/case/H-")
+    r = c.post("/check", data={"raw": payload, "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/?error=")
+    assert "Daily+free+test+limit" in r.headers["location"]

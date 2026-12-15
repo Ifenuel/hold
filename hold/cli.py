@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-from .service import Hold
+from .service import Hold, DailyLimitError
 
 
 def _print_report(r: dict) -> None:
@@ -110,7 +110,11 @@ def main(argv=None) -> int:
         app = Hold(args.data_dir, online=not args.offline)
         bad = 0
         for f in args.files:
-            r = app.check(Path(f).read_bytes(), Path(f).name)
+            try:
+                r = app.check(Path(f).read_bytes(), Path(f).name)
+            except DailyLimitError as exc:
+                print(str(exc))
+                return 3
             if args.json:
                 print(json.dumps(r, indent=2))
             else:

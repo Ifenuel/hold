@@ -17,7 +17,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from . import mailer
+from . import licence, mailer
 
 PLANS = {
     "free": {"name": "Free", "price": "$0", "checks": 25, "members": 2, "suppliers": 3, "watches": 1, "api_keys": 1},
@@ -95,7 +95,7 @@ def _now() -> str:
 
 
 def _period() -> str:
-    return time.strftime("%Y-%m", time.gmtime())
+    return time.strftime("%Y-%m-%d", time.gmtime())
 
 
 def _hash_pw(password: str, salt: bytes) -> bytes:
@@ -242,6 +242,8 @@ class Team:
         keys = self._one("SELECT COUNT(*) AS n FROM org_api_keys WHERE org_id=? AND active=1", (org_id,)) or {"n": 0}
         used = int(org.get("checks_used") or 0)
         limit = int(plan["checks"])
+        if (org.get("plan") or "free") == "free":
+            limit = licence.daily_limit(self.data_dir)
         return {
             "org": org, "plan": plan,
             "checks_used": used, "checks_limit": limit, "checks_left": max(limit - used, 0),
@@ -257,8 +259,11 @@ class Team:
             raise TeamError("Workspace not found.", 404)
         plan = self.plan_for(org)
         used = int(org.get("checks_used") or 0)
-        if used >= int(plan["checks"]):
-            raise TeamError("Monthly check limit reached on the %s plan. Upgrade in Settings to keep checking." % plan["name"], 402)
+        limit = int(plan["checks"])
+        if (org.get("plan") or "free") == "free":
+            limit = licence.daily_limit(self.data_dir)
+        if used >= limit:
+            raise TeamError("Daily free test limit of %d checks reached. Wait until tomorrow, or use the Email me link for a higher limit." % limit, 402)
         self._write("UPDATE orgs SET checks_used=checks_used+1 WHERE id=?", (org_id,))
         return self.get_org(org_id)
 

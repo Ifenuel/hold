@@ -8,7 +8,6 @@
     <p class="wph-sub">Check supplier email before money leaves, watch for new lookalike domains, and keep proof for the bank.</p>
   </div>
   <div class="ws-meta">
-    <span class="chip owner">{{ plan.name }} plan</span>
     <span class="chip">{{ user.role }}</span>
     <span class="chip">{{ org.id }}</span>
   </div>
@@ -17,7 +16,7 @@
 <div class="usage-grid">
   <div class="usage-card">
     <div class="un">{{ usage.checks_used }} / {{ usage.checks_limit }}</div>
-    <div class="ul">Checks this month</div>
+    <div class="ul">Checks today</div>
     <progress class="meter-bar {% if usage.checks_used >= usage.checks_limit %}full{% endif %}" max="{{ usage.checks_limit }}" value="{{ usage.checks_used }}"></progress>
   </div>
   <div class="usage-card"><div class="un">{{ usage.suppliers }} / {{ usage.suppliers_limit }}</div><div class="ul">Saved suppliers</div></div>
@@ -37,7 +36,7 @@
       </div>
       <button class="btn primary" type="submit">Check this email</button>
     </form>
-    <p class="wp-note mt-12">Every check counts toward this month's limit. A HOLD or CHECK result also creates an alert.</p>
+    <p class="wp-note mt-12">Every check counts toward today's limit. It resets the next day. A HOLD or CHECK result also creates an alert.</p>
   </div>
 
   <div class="ws-panel">

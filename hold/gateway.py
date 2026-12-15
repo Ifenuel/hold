@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .service import Hold
+from .service import Hold, DailyLimitError
 
 
 class GatewayStats:
@@ -132,6 +132,11 @@ class HoldGateway:
                     self.stats.seen += 1
                     try:
                         out = await asyncio.to_thread(self.decide, raw, "smtp-message.eml")
+                    except DailyLimitError:
+                        self.stats.blocked += 1
+                        send("451 4.7.1 Hold daily free test limit reached. Wait until tomorrow or ask the owner for a higher limit.")
+                        await writer.drain()
+                        continue
                     except Exception as exc:
                         self.stats.blocked += 1
                         send("451 4.3.0 Hold check failed: %s" % type(exc).__name__)

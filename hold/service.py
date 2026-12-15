@@ -11,8 +11,15 @@ from .engine import analyze
 from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
 from .recall import build_recall_letter
-from .store import (add_supplier, add_trusted_sender, delete_supplier, get_case, get_case_org, get_case_record,
+from .store import (add_supplier, add_trusted_sender, consume_daily_check, delete_supplier, get_case, get_case_org, get_case_record,
                      is_trusted_sender, list_calls, list_cases, list_suppliers, list_trusted_senders, log_call, save_case)
+from . import licence
+
+
+class DailyLimitError(Exception):
+    def __init__(self, limit: int = 25):
+        self.limit = int(limit)
+        super().__init__("Daily free test limit of %d checks reached. Wait until tomorrow, or use the Email me link for a higher limit." % self.limit)
 
 
 class Hold:
@@ -89,7 +96,15 @@ class Hold:
     def recall_path(self, case_id: str) -> Path:
         return self.case_dir(case_id) / "recall.pdf"
 
-    def check(self, raw: bytes, filename: str = "", org_id: str = "", extra_suppliers: list[dict] | None = None) -> dict:
+    def check(self, raw: bytes, filename: str = "", org_id: str = "", extra_suppliers: list[dict] | None = None,
+              subject: str | None = None) -> dict:
+        if subject is None and not org_id:
+            subject = "local"
+        if subject:
+            limit = licence.daily_limit(self.data_dir)
+            allowed, _used = consume_daily_check(self.db_path, subject, limit)
+            if not allowed:
+                raise DailyLimitError(limit)
         case_id = "H-" + time.strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:6].upper()
         cdir = self.case_dir(case_id)
         cdir.mkdir(parents=True, exist_ok=True)
