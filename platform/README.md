@@ -22,7 +22,7 @@ I kept FastAPI for the backend because the existing Hold code and tests are alre
 | Area | Status | Notes |
 |---|---|---|
 | Multi-tenant API, roles, enrollment, reports, alerts, audit | **tested** | 8 platform tests, including cross-tenant reads/writes refused on every endpoint. |
-| Dashboard served | **tested** (route + HTML checks + JS syntax) | Layout and click-through in a real browser are **untested**; recheck on a phone and desktop before release. |
+| Dashboard served | **tested in a real browser** | Checked in Chromium at 1440 desktop, 768 tablet and 390 phone widths in light and dark mode. All 6 tabs fit, no page overflow, buttons are 44px or taller, and login, refresh, resolve alert, save policy and create token show a status message. Fixed wrapped mobile tabs and the full-width device label field. Tested against a local server with seeded devices and alerts. Not tested on a physical phone. |
 | Graph connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Microsoft 365 tenant. |
 | Gmail connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Google Workspace tenant. |
 | Mail scan using `hold.engine` | **mock-tested** | Local mock connector path tested. Live provider paths are untested. |

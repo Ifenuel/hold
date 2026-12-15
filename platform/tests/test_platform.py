@@ -277,4 +277,6 @@ def test_dashboard_served(platform):
         assert r.status_code == 200, r.text
         assert "Hold Platform" in r.text and 'id="loginBtn"' in r.text
         assert "/api/v1/auth/login" in r.text and "/api/v1/enrollment-tokens" in r.text
+        assert 'id="enrollLabel" type="text"' in r.text
+        assert "grid-template-columns:repeat(3,minmax(0,1fr))" in r.text
     assert c.get("/api/v1/summary").status_code == 401

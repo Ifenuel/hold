@@ -34,7 +34,7 @@ button.ghost{background:var(--panel);color:var(--text);border-color:var(--line2)
 button.ghost:hover{background:var(--panel2);border-color:var(--text)}
 button.small{min-height:44px;padding:7px 13px;font-size:13px}
 .login-card button[type=submit]{width:100%;min-height:48px;margin-top:6px}
-.topbar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px 20px;border-bottom:1px solid var(--line);background:rgba(247,245,239,.94);backdrop-filter:blur(12px)}
+.topbar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:12px max(20px,calc((100% - 1120px)/2 + 16px));border-bottom:1px solid var(--line);background:rgba(247,245,239,.94);backdrop-filter:blur(12px)}
 .top-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .who{font-size:13px;color:var(--muted);margin-right:4px;overflow-wrap:anywhere}
 main{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
@@ -83,6 +83,8 @@ tr:last-child td{border-bottom:0}
   .mark{width:30px;height:30px;font-size:15px}
   .who{width:100%;order:3;margin:0}
   main{padding:14px 12px 52px}
+  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
+  .tabs button{padding:8px 4px;text-align:center}
   section{padding:14px}
   table,thead,tbody,tr,td{display:block;width:100%}
   thead{display:none}
@@ -153,7 +155,7 @@ tr:last-child td{border-bottom:0}
       <section>
         <h2>Create enrollment token</h2>
         <div class="row">
-          <div><label for="enrollLabel">Device label (optional)</label><input id="enrollLabel" maxlength="200" placeholder="Finance laptop"></div>
+          <div><label for="enrollLabel">Device label (optional)</label><input id="enrollLabel" type="text" maxlength="200" placeholder="Finance laptop"></div>
           <div><label for="enrollMinutes">Expires in minutes (1–10080)</label><input id="enrollMinutes" type="number" min="1" max="10080" value="60"></div>
           <div class="shrink"><button id="createEnrollBtn" type="button">Create token</button></div>
         </div>
