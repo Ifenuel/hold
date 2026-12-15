@@ -1,64 +1,59 @@
-{% extends "base.html" %}
-{% block title %}Hold — settings{% endblock %}
-{% block navteam %}on{% endblock %}
-{% block body %}
-<div class="wrap">
-  <div class="team-head">
-    <div><div class="kicker">Workspace controls</div><h1>Settings</h1></div>
-    <div class="team-meta"><span class="chip">{{ plan.name }} plan</span><span class="chip">{{ org.id }}</span></div>
+{% extends "team_base.html" %}
+{% block title %}Settings — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Workspace controls</div>
+    <h1>Settings</h1>
+    <p class="wph-sub">Choose where alerts go and see the plan for this workspace.</p>
   </div>
-  {% set tab = "settings" %}
-  {% include "team_tabs.html" %}
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
+  <div class="ws-meta"><span class="chip owner">{{ plan.name }} plan</span><span class="chip">{{ org.id }}</span></div>
+</div>
 
-  <div class="team-two">
-    <div class="panel">
-      <div class="kicker">Alerts delivery</div>
-      <h2 style="margin:8px 0 12px">Webhook and alert email</h2>
-      <form method="post" action="/app/settings" class="stack">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label for="webhook">Webhook URL (optional)</label><input id="webhook" type="text" name="webhook_url" value="{{ org.webhook_url or '' }}" placeholder="https://hooks.example.com/hold"></div>
-        <div><label for="alert_email">Alert email on record</label><input id="alert_email" type="email" name="alert_email" value="{{ org.alert_email or '' }}" placeholder="security@company.com"></div>
-        <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Save settings</button></div>
-      </form>
-      <p class="team-note" style="margin-top:12px">Every HOLD or CHECK alert is posted as JSON to the webhook URL. The alert email is shown on the workspace and used for upgrade contact.</p>
-    </div>
-    <div class="panel">
-      <div class="kicker">Current plan</div>
-      <h2 style="margin:8px 0 12px">{{ plan.name }} — {{ plan.price }}</h2>
-      <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used this month. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
-      {% if org.plan == "free" %}
-      <form method="post" action="/app/upgrade" class="stack" style="margin-top:14px">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label for="plan">Move to a paid plan</label><select id="plan" name="plan"><option value="team">Team — $49 / month</option><option value="bank">Bank — Custom</option></select></div>
-        <div><label for="note">What does your team need?</label><textarea id="note" name="note" rows="2" placeholder="10 members, 4 inboxes, 50 suppliers"></textarea></div>
-        <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Request upgrade</button></div>
-      </form>
-      {% else %}
-      <p class="team-note" style="margin-top:12px">This workspace is on the {{ plan.name }} plan.</p>
-      {% endif %}
-      {% if requests %}
-      <div style="margin-top:14px">
-        <p class="kicker">Your requests</p>
-        {% for r in requests %}<p class="team-note">{{ (r.created_at|string)[:16] }} · {{ r.plan }} · {{ r.status }}</p>{% endfor %}
-      </div>
-      {% endif %}
-      {% if payment_links.team or payment_links.bank %}
-      <div style="margin-top:14px">
-        <p class="kicker">Complete payment</p>
-        <p class="team-note" style="margin-top:4px">Pay through the secure payment page. The plan is switched on for this workspace after payment is confirmed.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-          {% if payment_links.team %}<a class="btn primary small" href="{{ payment_links.team }}" target="_blank" rel="noopener">Pay for Team — $49</a>{% endif %}
-          {% if payment_links.bank %}<a class="btn small" href="{{ payment_links.bank }}" target="_blank" rel="noopener">Pay for Bank</a>{% endif %}
-        </div>
-      </div>
-      {% endif %}
-    </div>
+<div class="team-two">
+  <div class="ws-panel">
+    <h2>Alerts delivery</h2>
+    <p class="wp-sub">Every HOLD or CHECK alert is posted to your webhook if one is set.</p>
+    <form method="post" action="/team/settings" class="ws-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label for="webhook">Webhook URL (optional)</label><input id="webhook" type="text" name="webhook_url" value="{{ org.webhook_url or '' }}" placeholder="https://hooks.example.com/hold"></div>
+      <div><label for="alert_email">Alert email on record</label><input id="alert_email" type="email" name="alert_email" value="{{ org.alert_email or '' }}" placeholder="security@company.com"></div>
+      <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Save settings</button></div>
+    </form>
   </div>
-  <div class="panel" style="margin-top:18px">
-    <div class="kicker">Signed in as</div>
-    <p class="team-note" style="margin-top:6px">{{ user.name }} ({{ user.email }}) · role {{ user.role }}. Team id {{ org.id }}. Need to leave? Use Sign out above.</p>
+  <div class="ws-panel">
+    <h2>Current plan</h2>
+    <p class="wp-sub">{{ plan.name }} — {{ plan.price }}</p>
+    <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used this month. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
+    {% if org.plan == "free" %}
+    <form method="post" action="/team/upgrade" class="ws-stack" style="margin-top:14px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label for="plan">Move to a paid plan</label><select id="plan" name="plan"><option value="team">Team — $49 / month</option><option value="bank">Bank — Custom</option></select></div>
+      <div><label for="note">What does your team need?</label><textarea id="note" name="note" rows="2" placeholder="10 members, 4 inboxes, 50 suppliers"></textarea></div>
+      <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Request upgrade</button></div>
+    </form>
+    {% else %}
+    <p class="team-note" style="margin-top:12px">This workspace is on the {{ plan.name }} plan.</p>
+    {% endif %}
+    {% if requests %}
+    <div style="margin-top:14px">
+      <p class="ws-nav-label" style="padding:0 0 4px">Your requests</p>
+      {% for r in requests %}<p class="team-note" style="margin:0 0 4px">{{ (r.created_at|string)[:16] }} · {{ r.plan }} · {{ r.status }}</p>{% endfor %}
+    </div>
+    {% endif %}
+    {% if payment_links.team or payment_links.bank %}
+    <div style="margin-top:14px">
+      <p class="ws-nav-label" style="padding:0 0 4px">Complete payment</p>
+      <p class="team-note" style="margin-top:4px">Pay through the secure payment page. The plan is switched on for this workspace after payment is confirmed.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+        {% if payment_links.team %}<a class="btn primary small" href="{{ payment_links.team }}" target="_blank" rel="noopener">Pay for Team — $49</a>{% endif %}
+        {% if payment_links.bank %}<a class="btn small" href="{{ payment_links.bank }}" target="_blank" rel="noopener">Pay for Bank</a>{% endif %}
+      </div>
+    </div>
+    {% endif %}
   </div>
+</div>
+<div class="ws-panel" style="margin-top:16px">
+  <p class="wp-note">Signed in as {{ user.name }} ({{ user.email }}) · role {{ user.role }}. Team id {{ org.id }}.</p>
 </div>
 {% endblock %}

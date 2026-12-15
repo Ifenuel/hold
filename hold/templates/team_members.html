@@ -1,53 +1,50 @@
-{% extends "base.html" %}
-{% block title %}Hold — members{% endblock %}
-{% block navteam %}on{% endblock %}
-{% block body %}
-<div class="wrap">
-  <div class="team-head">
-    <div><div class="kicker">Who can use this workspace</div><h1>Members</h1></div>
-    <div class="team-meta"><span class="chip">{{ usage.members }} / {{ usage.members_limit }} seats</span></div>
+{% extends "team_base.html" %}
+{% block title %}Members — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Who can use this workspace</div>
+    <h1>Members</h1>
+    <p class="wph-sub">Add people to your workspace and choose what each person can do.</p>
   </div>
-  {% set tab = "members" %}
-  {% include "team_tabs.html" %}
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
+  <div class="ws-meta"><span class="chip">{{ usage.members }} / {{ usage.members_limit }} seats</span></div>
+</div>
 
-  {% if can_manage %}
-  <div class="panel" style="margin-bottom:18px">
-    <div class="kicker">Add a person</div>
-    <form method="post" action="/app/members/add" class="stack" style="margin-top:12px">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div class="grid2">
-        <div><label for="mname">Name</label><input id="mname" type="text" name="name" placeholder="Tunde Bello"></div>
-        <div><label for="memail">Email</label><input id="memail" type="email" name="email" placeholder="tunde@lagoonclinic.ng" required></div>
-      </div>
-      <div class="grid2">
-        <div><label for="mrole">Role</label><select id="mrole" name="role"><option value="analyst">Analyst — check emails and run watches</option><option value="viewer">Viewer — read cases and alerts</option><option value="admin">Admin — manage members, keys and settings</option></select></div>
-        <div><label for="mpass">Temporary password (8+ characters)</label><input id="mpass" type="password" name="password" minlength="8" autocomplete="new-password" required></div>
-      </div>
-      <div><button class="btn primary" type="submit">Add member</button></div>
-    </form>
-    <p class="team-note" style="margin-top:12px">Share the temporary password with them directly. They can sign in at /app right away.</p>
-  </div>
-  {% endif %}
-
-  <div class="team-list">
-    {% for m in members %}
-    <div class="team-row">
-      <div class="tr-main">
-        <div class="tr-title">{{ m.name }} <span class="chip">{{ m.role }}</span></div>
-        <div class="tr-sub">{{ m.email }} · joined {{ (m.created_at|string)[:10] }}</div>
-      </div>
-      <div class="tr-actions">
-        {% if can_manage and m.role != "owner" and m.id != user.id %}
-        <form method="post" action="/app/members/{{ m.id }}/remove" data-confirm="Remove this member?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
-        {% endif %}
-      </div>
+{% if can_manage %}
+<div class="ws-panel" style="margin-bottom:18px">
+  <h2>Add a person</h2>
+  <p class="wp-sub">Share the temporary password with them directly. They can sign in at /team.</p>
+  <form method="post" action="/team/members/add" class="ws-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="ws-grid2">
+      <div><label for="mname">Name</label><input id="mname" type="text" name="name" placeholder="Tunde Bello"></div>
+      <div><label for="memail">Email</label><input id="memail" type="email" name="email" placeholder="tunde@lagoonclinic.ng" required></div>
     </div>
-    {% endfor %}
+    <div class="ws-grid2">
+      <div><label for="mrole">Role</label><select id="mrole" name="role"><option value="analyst">Analyst — check emails and run watches</option><option value="viewer">Viewer — read cases and alerts</option><option value="admin">Admin — manage members, keys and settings</option></select></div>
+      <div><label for="mpass">Temporary password (8+ characters)</label><input id="mpass" type="password" name="password" minlength="8" autocomplete="new-password" required></div>
+    </div>
+    <div><button class="btn primary" type="submit">Add member</button></div>
+  </form>
+</div>
+{% endif %}
+
+<div class="team-list">
+  {% for m in members %}
+  <div class="team-row">
+    <div class="tr-main">
+      <div class="tr-title">{{ m.name }} <span class="chip {{ 'owner' if m.role == 'owner' else '' }}">{{ m.role }}</span></div>
+      <div class="tr-sub">{{ m.email }} · joined {{ (m.created_at|string)[:10] }}</div>
+    </div>
+    <div class="tr-actions">
+      {% if can_manage and m.role != "owner" and m.id != user.id %}
+      <form method="post" action="/team/members/{{ m.id }}/remove" data-confirm="Remove this member?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
+      {% endif %}
+    </div>
   </div>
-  <div class="panel" style="margin-top:18px">
-    <p class="team-note"><strong>Owner</strong> manages billing and admins. <strong>Admin</strong> manages people, API keys, settings and watches. <strong>Analyst</strong> runs checks, watches and suppliers. <strong>Viewer</strong> reads cases and alerts only.</p>
-  </div>
+  {% endfor %}
+</div>
+<div class="ws-panel" style="margin-top:16px">
+  <p class="wp-note"><strong>Owner</strong> manages billing and admins. <strong>Admin</strong> manages people, API keys, settings and watches. <strong>Analyst</strong> runs checks, watches and suppliers. <strong>Viewer</strong> reads cases and alerts only.</p>
 </div>
 {% endblock %}

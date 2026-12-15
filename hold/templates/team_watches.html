@@ -1,71 +1,66 @@
-{% extends "base.html" %}
-{% block title %}Hold — watches{% endblock %}
-{% block navteam %}on{% endblock %}
-{% block body %}
-<div class="wrap">
-  <div class="team-head">
-    <div><div class="kicker">Always-on checks</div><h1>Watches</h1></div>
-    <div class="team-meta"><span class="chip">{{ plan.name }} plan</span><span class="chip">{{ usage.watches }} / {{ usage.watches_limit }} active</span></div>
+{% extends "team_base.html" %}
+{% block title %}Watches — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Always-on checks</div>
+    <h1>Watches</h1>
+    <p class="wph-sub">Hold checks a mailbox or your domains on a schedule and creates an alert when it finds a risk.</p>
   </div>
-  {% set tab = "watch" %}
-  {% include "team_tabs.html" %}
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
+  <div class="ws-meta"><span class="chip owner">{{ plan.name }} plan</span><span class="chip">{{ usage.watches }} / {{ usage.watches_limit }} active</span></div>
+</div>
 
-  <div class="team-two">
-    <div class="panel">
-      <div class="kicker">Domain radar</div>
-      <h2 style="margin:8px 0 12px">Watch a domain</h2>
-      <form method="post" action="/app/watches/domain" class="stack">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label for="dlabel">Label</label><input id="dlabel" type="text" name="label" placeholder="Our main domain"></div>
-        <div><label for="domain">Domain</label><input id="domain" type="text" name="domain" placeholder="lagoonclinic.ng" required></div>
-        <div><button class="btn primary" type="submit">Add domain watch</button></div>
-      </form>
-      <p class="team-note" style="margin-top:12px">Checks registered domains that look like yours using live registry data. New lookalikes create an alert.</p>
-    </div>
-    <div class="panel">
-      <div class="kicker">Mailbox watch</div>
-      <h2 style="margin:8px 0 12px">Connect an inbox</h2>
-      <form method="post" action="/app/watches/mailbox" class="stack">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label for="mlabel">Label</label><input id="mlabel" type="text" name="label" placeholder="Finance inbox"></div>
-        <div><label for="mhost">IMAP server</label><input id="mhost" type="text" name="host" placeholder="imap.gmail.com" required></div>
-        <div class="grid2">
-          <div><label for="mport">Port</label><input id="mport" type="text" name="port" value="993" inputmode="numeric"></div>
-          <div><label for="muser">Username / email</label><input id="muser" type="email" name="username" placeholder="finance@company.com" required></div>
-        </div>
-        <div><label for="mpass">App password (read-only use)</label><input id="mpass" type="password" name="password" autocomplete="off" required></div>
-        <div><button class="btn primary" type="submit">Add mailbox watch</button></div>
-      </form>
-      <p class="team-note" style="margin-top:12px">Hold signs in with IMAP, reads only unread mail and never deletes or changes anything. Use an app password, not your normal password. The password is stored encrypted.</p>
-    </div>
+<div class="team-two">
+  <div class="ws-panel">
+    <h2>Watch a domain</h2>
+    <p class="wp-sub">Hold checks registered domains that look like yours. New lookalikes create an alert.</p>
+    <form method="post" action="/team/watches/domain" class="ws-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label for="dlabel">Label</label><input id="dlabel" type="text" name="label" placeholder="Our main domain"></div>
+      <div><label for="domain">Domain</label><input id="domain" type="text" name="domain" placeholder="lagoonclinic.ng" required></div>
+      <div><button class="btn primary" type="submit">Add domain watch</button></div>
+    </form>
   </div>
+  <div class="ws-panel">
+    <h2>Connect an inbox</h2>
+    <p class="wp-sub">Hold signs in with IMAP, reads only unread mail and never changes or deletes mail. Use an app password.</p>
+    <form method="post" action="/team/watches/mailbox" class="ws-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label for="mlabel">Label</label><input id="mlabel" type="text" name="label" placeholder="Finance inbox"></div>
+      <div><label for="mhost">IMAP server</label><input id="mhost" type="text" name="host" placeholder="imap.gmail.com" required></div>
+      <div class="ws-grid2">
+        <div><label for="mport">Port</label><input id="mport" type="text" name="port" value="993" inputmode="numeric"></div>
+        <div><label for="muser">Username</label><input id="muser" type="email" name="username" placeholder="finance@company.com" required></div>
+      </div>
+      <div><label for="mpass">App password</label><input id="mpass" type="password" name="password" autocomplete="off" required></div>
+      <div><button class="btn primary" type="submit">Add mailbox watch</button></div>
+    </form>
+  </div>
+</div>
 
-  <section style="margin-top:24px">
-    <div class="sec-head"><span class="num">01</span><h2>Your watches</h2><span class="tail">{{ watchers|length }} total</span></div>
-    {% if watchers %}
-    <div class="team-list">
-      {% for w in watchers %}
-      <div class="team-row">
-        <div class="tr-main">
-          <div class="tr-title">{{ w.label }} <span class="chip">{{ w.kind }}</span>{% if w.last_status %}<span class="chip">{{ w.last_status }}</span>{% endif %}</div>
-          <div class="tr-sub">
-            {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }}{% endif %}
-            {% if w.last_run %} · Last run {{ (w.last_run|string)[:16] }} UTC{% else %} · Not run yet{% endif %}
-            {% if w.last_message %} · {{ w.last_message }}{% endif %}
-          </div>
-        </div>
-        <div class="tr-actions">
-          <form method="post" action="/app/watches/{{ w.id }}/run"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small" type="submit">Run now</button></form>
-          <form method="post" action="/app/watches/{{ w.id }}/delete" data-confirm="Remove this watch?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
+<div class="ws-section">
+  <div class="ws-section-head"><h2>Your watches</h2><span class="wsh-more">{{ watchers|length }} total</span></div>
+  {% if watchers %}
+  <div class="team-list">
+    {% for w in watchers %}
+    <div class="team-row">
+      <div class="tr-main">
+        <div class="tr-title">{{ w.label }} <span class="chip">{{ w.kind }}</span>{% if w.last_status %}<span class="chip {{ 'OK' if w.last_status == 'ok' else ('CHECK' if w.last_status == 'limit' else 'HOLD') }}">{{ w.last_status }}</span>{% endif %}</div>
+        <div class="tr-sub">
+          {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }}{% endif %}
+          {% if w.last_run %} · Last run {{ (w.last_run|string)[:16] }} UTC{% else %} · Not run yet{% endif %}
+          {% if w.last_message %} · {{ w.last_message }}{% endif %}
         </div>
       </div>
-      {% endfor %}
+      <div class="tr-actions">
+        <form method="post" action="/team/watches/{{ w.id }}/run"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small" type="submit">Run now</button></form>
+        <form method="post" action="/team/watches/{{ w.id }}/delete" data-confirm="Remove this watch?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
+      </div>
     </div>
-    {% else %}
-    <div class="panel muted">No watches yet. Add a domain or a mailbox above. The scheduled runner checks all active watches automatically.</div>
-    {% endif %}
-  </section>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="ws-panel"><p class="wp-sub" style="margin:0">No watches yet. Add a domain or a mailbox above. The scheduled runner checks all active watches for you.</p></div>
+  {% endif %}
 </div>
 {% endblock %}

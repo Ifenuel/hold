@@ -197,7 +197,7 @@ The Gmail add-on in `addon/` checks an email I already have open.
 
 ## Cloud team workspace and watches
 
-Open `/app` to create a workspace or sign in. The owner can add members on `/app/members`, create API keys on `/app/keys`, set a webhook and request a plan upgrade on `/app/settings`, and add watches on `/app/watches`. Suppliers saved while signed in belong to that workspace and are used for every team check.
+Open `/team` to create a workspace or sign in. `/app` redirects to the same workspace pages. The owner can add members on `/team/members`, create API keys on `/team/keys`, set a webhook and request a plan upgrade on `/team/settings`, and add watches on `/team/watches`. Team suppliers live on `/team/suppliers`. Suppliers saved while signed in belong to that workspace and are used for every team check.
 
 The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report URL, evidence PDF URL and the checks left for the workspace.
 

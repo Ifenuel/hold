@@ -1,0 +1,83 @@
+{% extends "team_base.html" %}
+{% block title %}Suppliers — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Team workspace</div>
+    <h1>Suppliers</h1>
+    <p class="wph-sub">Save the domain, email, phone and bank account you trust for each supplier. Hold checks every email against these saved details.</p>
+  </div>
+  <div class="ws-meta"><span class="chip owner">{{ plan.name }} plan</span><span class="chip">{{ suppliers|length }} / {{ usage.suppliers_limit }} saved</span></div>
+</div>
+
+<div class="ws-panel" style="margin-bottom:18px">
+  <h2>Add a supplier</h2>
+  <p class="wp-sub">Confirm these details once from a real source. Hold will alert you when an email asks to change them.</p>
+  <form method="post" action="/suppliers/add" class="ws-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div class="ws-grid2">
+      <div><label for="sup_name">Name</label><input id="sup_name" type="text" name="name" placeholder="Acme Supplies" required></div>
+      <div><label for="sup_domain">Domain (without www)</label><input id="sup_domain" type="text" name="domain" placeholder="acmesupplies.com"></div>
+    </div>
+    <div class="ws-grid2">
+      <div><label for="sup_phone">Phone number you already know</label><input id="sup_phone" type="tel" name="phone" placeholder="0803 555 0199"></div>
+      <div><label for="sup_email">Contact email (optional)</label><input id="sup_email" type="email" name="email" placeholder="accounts@acmesupplies.com"></div>
+    </div>
+    <div class="ws-grid2">
+      <div><label for="sup_bank">Bank</label><input id="sup_bank" type="text" name="bank" placeholder="Zenith Bank"></div>
+      <div><label for="sup_account">Account number</label><input id="sup_account" type="text" name="account" placeholder="0123456789" inputmode="numeric"></div>
+    </div>
+    <div><button class="btn primary" type="submit">Save supplier</button></div>
+  </form>
+</div>
+
+<div class="ws-section-head"><h2>Saved suppliers and call log</h2><span class="wsh-more">{{ suppliers|length }} total</span></div>
+{% if suppliers %}
+<div class="team-list">
+  {% for s in suppliers %}
+  <div class="ws-panel" id="supplier-{{ s.id }}">
+    <div class="ws-page-head" style="margin-bottom:12px">
+      <div>
+        <h2 style="margin:0">{{ s.name }}</h2>
+        <p class="wp-sub" style="margin-top:4px">{{ s.domain or "No domain saved" }} · supplier #{{ s.id }}</p>
+      </div>
+      <div class="ws-meta">
+        {% if s.account %}<span class="chip">Account {{ s.account }}</span>{% endif %}
+        {% if s.bank %}<span class="chip">{{ s.bank }}</span>{% endif %}
+      </div>
+    </div>
+    <div class="team-row" style="background:transparent;border:0;padding:0;margin-bottom:12px">
+      <div class="tr-main">
+        <div class="tr-sub">Phone on file: {{ s.phone or "not saved — add the number you already know" }}</div>
+        <div class="tr-sub">Contact email: {{ s.email or "not saved" }} · Bank: {{ s.bank or "not saved" }} · Account: {{ s.account or "not saved" }}</div>
+      </div>
+      <div class="tr-actions">
+        <a class="btn small primary" href="/suppliers/{{ s.id }}/call-sheet.pdf">Call sheet PDF</a>
+        <details class="cl-add">
+          <summary class="btn small">Log a call</summary>
+          <form method="post" action="/suppliers/{{ s.id }}/call-log" class="cl-form ws-stack" style="margin-top:10px;min-width:240px">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div><label for="outcome-{{ s.id }}">What happened on the call</label><select id="outcome-{{ s.id }}" name="outcome" required>{% for key, label in outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+            <div><label for="case-{{ s.id }}">Case ID (optional)</label><input id="case-{{ s.id }}" name="case_id" placeholder="H-20261215-ABC123"></div>
+            <div><label for="notes-{{ s.id }}">Who you spoke to and what they said</label><textarea id="notes-{{ s.id }}" name="notes" rows="2" placeholder="Name, time, account confirmed"></textarea></div>
+            <div><button class="btn primary small" type="submit">Save call record</button></div>
+          </form>
+        </details>
+        <form method="post" action="/suppliers/{{ s.id }}/delete" data-confirm="Remove this supplier?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
+      </div>
+    </div>
+    {% if s.calls %}
+    <div style="border-top:1px solid var(--ws-line);padding-top:10px">
+      <p class="ws-nav-label" style="padding:0 0 4px">Call history</p>
+      {% for c in s.calls %}
+      <p class="tr-sub">{{ (c.created_at|string)[:16] }} · {{ outcomes.get(c.outcome, c.outcome) }}{% if c.notes %} · {{ c.notes }}{% endif %}{% if c.case_id %} · case {{ c.case_id }}{% endif %}</p>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="ws-panel"><p class="wp-sub" style="margin:0">No suppliers saved yet. Add the people you pay every month and save their phone number too.</p></div>
+{% endif %}
+{% endblock %}

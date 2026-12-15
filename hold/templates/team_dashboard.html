@@ -1,67 +1,81 @@
-{% extends "base.html" %}
-{% block title %}Hold — {{ org.name }} workspace{% endblock %}
-{% block navteam %}on{% endblock %}
-{% block body %}
-<div class="wrap">
-  <div class="team-head">
-    <div>
-      <div class="kicker">Team workspace</div>
-      <h1>{{ org.name }}</h1>
-    </div>
-    <div class="team-meta">
-      <span class="chip">{{ plan.name }} plan</span>
-      <span class="chip">{{ user.role }}</span>
-      <span class="chip">{{ org.id }}</span>
-    </div>
+{% extends "team_base.html" %}
+{% block title %}Dashboard — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Team workspace</div>
+    <h1>{{ org.name }}</h1>
+    <p class="wph-sub">Check supplier email before money leaves, watch for new lookalike domains, and keep proof for the bank.</p>
   </div>
-  {% set tab = "dash" %}
-  {% include "team_tabs.html" %}
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
-
-  <div class="usage-grid">
-    <div class="usage-card">
-      <div class="un">{{ usage.checks_used }} / {{ usage.checks_limit }}</div>
-      <div class="ul">Checks this month</div>
-      <div class="meter {% if usage.checks_used >= usage.checks_limit %}full{% endif %}"><span style="width:{{ ([100, (usage.checks_used * 100 / usage.checks_limit) if usage.checks_limit else 100]|min)|int }}%"></span></div>
-    </div>
-    <div class="usage-card"><div class="un">{{ usage.suppliers }} / {{ usage.suppliers_limit }}</div><div class="ul">Saved suppliers</div></div>
-    <div class="usage-card"><div class="un">{{ usage.watches }} / {{ usage.watches_limit }}</div><div class="ul">Active watches</div></div>
-    <div class="usage-card"><div class="un">{{ usage.members }} / {{ usage.members_limit }}</div><div class="ul">Team members</div></div>
+  <div class="ws-meta">
+    <span class="chip owner">{{ plan.name }} plan</span>
+    <span class="chip">{{ user.role }}</span>
+    <span class="chip">{{ org.id }}</span>
   </div>
+</div>
 
-  <section style="margin-top:24px">
-    <div class="sec-head"><span class="num">01</span><h2>Quick check</h2><span class="tail">Uses your team suppliers</span></div>
-    <div class="panel">
-      <form method="post" action="/app/check" enctype="multipart/form-data" class="team-quick">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div><label for="eml">Original email (.eml) or pasted email with headers</label><input id="eml" type="file" name="file" accept=".eml,.txt,message/rfc822" required></div>
-        <div><button class="btn primary" type="submit">Check this email</button></div>
-      </form>
-      <p class="team-note" style="margin-top:12px">Files named .eml are read as sent. Other files and pasted text are supported from the main check page. Every check counts toward the monthly limit.</p>
-    </div>
-  </section>
+<div class="usage-grid">
+  <div class="usage-card">
+    <div class="un">{{ usage.checks_used }} / {{ usage.checks_limit }}</div>
+    <div class="ul">Checks this month</div>
+    <div class="meter {% if usage.checks_used >= usage.checks_limit %}full{% endif %}"><span style="width:{{ ([100, (usage.checks_used * 100 / usage.checks_limit) if usage.checks_limit else 100]|min)|int }}%"></span></div>
+  </div>
+  <div class="usage-card"><div class="un">{{ usage.suppliers }} / {{ usage.suppliers_limit }}</div><div class="ul">Saved suppliers</div></div>
+  <div class="usage-card"><div class="un">{{ usage.watches }} / {{ usage.watches_limit }}</div><div class="ul">Active watches</div></div>
+  <div class="usage-card"><div class="un">{{ usage.members }} / {{ usage.members_limit }}</div><div class="ul">Team members</div></div>
+</div>
 
-  <section style="margin-top:24px">
-    <div class="sec-head"><span class="num">02</span><h2>Recent cases</h2><span class="tail">{{ cases|length }} shown</span></div>
-    {% if cases %}
-    <div class="team-list">
-      {% for c in cases %}
-      <div class="team-row">
-        <div class="tr-main">
-          <div class="tr-title"><a href="/case/{{ c.id }}">{{ c.id }}</a> <span class="chip {{ c.verdict }}">{{ c.verdict }}</span></div>
-          <div class="tr-sub">{{ (c.created_at|string)[:16] }} · score {{ c.score }} · {{ c.filename or "email" }}</div>
-        </div>
-        <div class="tr-actions">
-          <a class="btn small" href="/case/{{ c.id }}">Open case</a>
-          <a class="btn small" href="/case/{{ c.id }}/evidence.pdf">Evidence PDF</a>
-        </div>
+<div class="ws-grid-2 ws-section">
+  <div class="ws-panel">
+    <h2>Check an email</h2>
+    <p class="wp-sub">Upload the original .eml file. Hold checks the sender, links and bank account against your saved suppliers.</p>
+    <form method="post" action="/team/check" enctype="multipart/form-data" class="quick-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div>
+        <label for="eml">Email file (.eml or text)</label>
+        <div class="filebox"><input id="eml" type="file" name="file" accept=".eml,.txt,message/rfc822" required></div>
       </div>
-      {% endfor %}
+      <button class="btn primary" type="submit">Check this email</button>
+    </form>
+    <p class="wp-note" style="margin-top:12px">Every check counts toward this month's limit. A HOLD or CHECK result also creates an alert.</p>
+  </div>
+
+  <div class="ws-panel">
+    <h2>Next steps</h2>
+    <p class="wp-sub">Small setup steps that make every check stronger.</p>
+    <div class="action-list">
+      <a class="action-link" href="/team/suppliers"><span>Save a supplier and account</span><span>{{ usage.suppliers }}/{{ usage.suppliers_limit }}</span></a>
+      <a class="action-link" href="/team/watches"><span>Connect a mailbox or domain watch</span><span>{{ usage.watches }}/{{ usage.watches_limit }}</span></a>
+      <a class="action-link" href="/team/keys"><span>Create an API key</span><span>{{ usage.api_keys }}/{{ usage.api_keys_limit }}</span></a>
+      <a class="action-link" href="/team/alerts"><span>Review alerts</span><span>{% if unread_alerts %}{{ unread_alerts }} new{% else %}Clear{% endif %}</span></a>
     </div>
-    {% else %}
-    <div class="panel muted">No team cases yet. Upload an email above and it appears here.</div>
-    {% endif %}
-  </section>
+  </div>
+</div>
+
+<div class="ws-section">
+  <div class="ws-section-head">
+    <h2>Recent checks</h2>
+    <span class="wsh-more">{{ cases|length }} shown</span>
+  </div>
+  {% if cases %}
+  <div class="case-table">
+    {% for c in cases %}
+    <div class="case-row">
+      <div class="cr-main">
+        <div class="cr-id">{{ c.id }} · score {{ c.score }}</div>
+        <div class="cr-file">{{ c.filename or "email" }}</div>
+        <div class="cr-meta">{{ (c.created_at|string)[:16] }} UTC</div>
+      </div>
+      <span class="chip {{ c.verdict }}">{{ c.verdict }}</span>
+      <div class="cr-actions">
+        <a class="btn small" href="/case/{{ c.id }}">Open</a>
+        <a class="btn small" href="/case/{{ c.id }}/evidence.pdf">PDF</a>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="ws-panel"><p class="wp-sub" style="margin:0">No team cases yet. Upload an email above and it appears here.</p></div>
+  {% endif %}
 </div>
 {% endblock %}

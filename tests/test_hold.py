@@ -941,7 +941,7 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     assert r.status_code == 200 and "Create your team" in r.text
     tok = _csrf(r.text)
     r = c.post("/app/signup", data={"org_name": "Lagoon Clinic", "name": "Ada Obi", "email": "ada@lagoon.ng", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/app")
+    assert r.status_code == 303 and r.headers["location"].startswith("/team")
     dash = c.get("/app")
     assert dash.status_code == 200 and "Lagoon Clinic" in dash.text and "Free plan" in dash.text and "0 / 25" in dash.text
     tok = _csrf(dash.text)
@@ -1138,3 +1138,28 @@ def test_team_admin_api_and_payment_link_env(tmp_path, monkeypatch):
     assert c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "bad"}, json={"plan": "team"}).status_code == 401
     assert c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "master-xyz"}, json={"plan": "gold"}).status_code == 400
     assert c.post("/api/v1/orgs/ORG-NOPE/plan", headers={"x-api-key": "master-xyz"}, json={"plan": "team"}).status_code == 404
+
+
+def test_team_canonical_routes_and_mobile_menu(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    home = c.get("/")
+    assert home.status_code == 200 and 'data-menu-toggle="site-menu"' in home.text and 'id="site-menu"' in home.text
+    r = c.get("/team")
+    assert r.status_code == 200 and "Create your team" in r.text
+    tok = _csrf(r.text)
+    r = c.post("/team/signup", data={"org_name": "Route Co", "name": "Owner", "email": "owner@route.co", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team")
+    dash = c.get("/team")
+    assert dash.status_code == 200 and 'data-menu-toggle="ws-menu"' in dash.text and 'href="/team/suppliers"' in dash.text
+    tok = _csrf(dash.text)
+    for path in ["/team/suppliers", "/team/watches", "/team/alerts", "/team/members", "/team/keys", "/team/settings", "/pricing", "/app"]:
+        rr = c.get(path)
+        assert rr.status_code == 200, (path, rr.status_code)
+    r = c.post("/suppliers/add", data={"name": "Route Supplier", "domain": "route.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
+    page = c.get("/team/suppliers")
+    assert page.status_code == 200 and "Route Supplier" in page.text and "Team workspace" in page.text
