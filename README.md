@@ -68,7 +68,7 @@ The tools that check DMARC and lookalike domains exist for large companies with 
 | asyncio and smtplib | The mail gateway: listens for SMTP mail, checks it with Hold and blocks risky mail with a 550 reply before delivery. |
 | Subprocess and /proc | Server guard: reads SSH settings, listening ports, cron jobs, permissions and disk state. |
 | OWASP ZAP 2.17.1 | Active scan of the local app before release. Result: 0 high, 0 medium, 1 low (the scan ran on 127.0.0.1, so ZAP notes the local address itself). |
-| pytest | 33 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
+| pytest | 34 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
 
 No email is sent to a third-party checker. Hold only asks DNS and RDAP, and keeps the message on your machine.
 
@@ -110,6 +110,8 @@ The `demo` folder has three real phishing emails from the PhishingPot research d
 - `real-payout-lure.eml`: a fake crypto payout claim. Verdict HOLD. Broken DKIM, DMARC failed, links to another domain.
 
 ## Patient records vault
+
+The vault is a working record system for a small clinic, not only a storage box. A doctor opens a patient and writes the day's visit: complaint, vitals, examination, diagnosis, plan and drugs. The lab adds results with test name, value, unit and lab. Reception books appointments by date, time and reason, and sees only demographics and appointments. Each entry is encrypted with the chart, makes a new version, and is written into the audit chain. The record page, the JSON export and the PDF extract show visits, results and appointments in order. Daily clinical notes are added from the patient page in one tap and the saved message appears at the top.
 
 The vault is for clinics, small hospitals and health agencies that keep patient details in plain files or one shared login. It runs on the same Hold server and the same data folder.
 
@@ -293,7 +295,7 @@ Every form carries a one-time token in a cookie and a hidden field. A post witho
 
 ## What Hold does not do yet
 
-The mail gateway blocks before delivery when it sits in front of the mail server or mail routing; it cannot do that inside a free personal Gmail account. The server guard checks common weak spots and gives advice; it does not patch software, scan every file for viruses, or find every unknown flaw on a server. It also does not yet have a full clinic diary for doctors to write daily notes, lab results and appointments in one workflow; the vault handles protected records, roles, versions, audit and backups. The first-response kit scans files and does not make a bit-level disk image. Hold does not phone a supplier, connect to a bank or freeze accounts. Automated checks give evidence for a decision; they are not a legal finding. When money is on the line, call the person on the number you already have.
+The mail gateway blocks before delivery when it sits in front of the mail server or mail routing; it cannot do that inside a free personal Gmail account. The server guard checks common weak spots and gives advice; it does not patch software, scan every file for viruses, or find every unknown flaw on a server.  The first-response kit scans files and does not make a bit-level disk image. Hold does not phone a supplier, connect to a bank or freeze accounts. Automated checks give evidence for a decision; they are not a legal finding. When money is on the line, call the person on the number you already have.
 
 ## Sources
 

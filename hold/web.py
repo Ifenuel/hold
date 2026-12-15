@@ -317,7 +317,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return RedirectResponse("/vault/records/" + code, status_code=303)
 
     @app.get("/vault/records/{code}", response_class=HTMLResponse)
-    def vault_record_page(request: Request, code: str, error: str = ""):
+    def vault_record_page(request: Request, code: str, error: str = "", msg: str = ""):
         actor, redirect = _need_user(request)
         if redirect:
             return redirect
@@ -326,7 +326,28 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             hist = vault.history(actor, code) if actor["role"] != "reception" else []
         except VaultError as exc:
             raise HTTPException(exc.status, str(exc))
-        return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=error))
+        return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=error, msg=msg))
+
+    @app.post("/vault/records/{code}/clinical")
+    async def vault_clinical(request: Request, code: str):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        form = await request.form()
+        bad = _csrf_fail(request, form.get("csrf_token", ""))
+        if bad:
+            return bad
+        kind = str(form.get("kind", ""))
+        try:
+            vault.add_clinical(actor, code, kind, dict(form))
+        except VaultError as exc:
+            r = vault.get_patient(actor, code)
+            hist = vault.history(actor, code) if actor["role"] != "reception" else []
+            return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=str(exc), msg=""), status_code=exc.status)
+        label = {"visit": "Visit note saved", "result": "Lab result saved", "appointment": "Appointment booked"}.get(kind, "Saved")
+        from urllib.parse import quote
+
+        return RedirectResponse("/vault/records/%s?msg=%s" % (code, quote(label + " as a new encrypted version.")), status_code=303)
 
     @app.post("/vault/records/{code}/version")
     async def vault_version(request: Request, code: str):

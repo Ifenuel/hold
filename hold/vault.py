@@ -25,6 +25,12 @@ PERMS = {
     "reception": {"register", "view"},
 }
 CLINICAL = ("blood_group", "allergies", "conditions", "medications", "notes")
+ENTRY_KEYS = ("visits", "results", "appointments")
+ENTRY_FIELDS = {
+    "visit": ("date", "complaint", "vitals", "exam", "diagnosis", "plan", "doctor"),
+    "result": ("date", "test", "result", "unit", "lab"),
+    "appointment": ("date", "time", "reason", "status"),
+}
 DEMOGRAPHIC = ("full_name", "sex", "dob", "phone", "address", "next_of_kin")
 CHART_FIELDS = DEMOGRAPHIC + CLINICAL
 
@@ -295,7 +301,7 @@ class Vault:
 
     def register_patient(self, actor: dict, chart: dict, note: str = "") -> str:
         self._allowed(actor, "register")
-        clean = {k: str((chart or {}).get(k, "") or "").strip()[:2000] for k in CHART_FIELDS}
+        clean = self._clean_chart(chart)
         if not clean["full_name"]:
             raise VaultError("Full name is needed.")
         con = self.connect()
@@ -320,18 +326,78 @@ class Vault:
         con.close()
         self.append_audit(actor["email"], "chart_saved", code, "version=%d sha256=%s" % (version, _sha(blob)))
 
+    def _clean_chart(self, chart: dict, existing: dict | None = None) -> dict:
+        clean = {k: str((chart or {}).get(k, "") or "").strip()[:2000] for k in CHART_FIELDS}
+        for key in ENTRY_KEYS:
+            val = (chart or {}).get(key)
+            if not isinstance(val, list):
+                val = (existing or {}).get(key, []) if existing else []
+            clean[key] = val
+        return clean
+
+    def _latest(self, code: str) -> tuple[sqlite3.Row | None, dict]:
+        con = self.connect()
+        row = con.execute("SELECT * FROM versions WHERE patient_code=? ORDER BY version DESC LIMIT 1", (code,)).fetchone()
+        con.close()
+        if not row:
+            return None, {}
+        return row, self._decrypt(code, row)
+
     def add_version(self, actor: dict, code: str, chart: dict, note: str = "") -> int:
         self._allowed(actor, "edit")
-        clean = {k: str((chart or {}).get(k, "") or "").strip()[:2000] for k in CHART_FIELDS}
+        row, existing = self._latest(code)
+        if not row:
+            raise VaultError("Patient not found.", 404)
+        clean = self._clean_chart(chart, existing)
         if not clean["full_name"]:
             raise VaultError("Full name is needed.")
-        con = self.connect()
-        row = con.execute("SELECT MAX(version) AS v FROM versions WHERE patient_code=?", (code,)).fetchone()
-        con.close()
-        if not row or row["v"] is None:
-            raise VaultError("Patient not found.", 404)
-        version = int(row["v"]) + 1
+        version = int(row["version"]) + 1
         self._store_version(actor, code, clean, version, note or "updated")
+        return version
+
+    def add_clinical(self, actor: dict, code: str, kind: str, data: dict, note: str = "") -> int:
+        if kind not in ENTRY_FIELDS:
+            raise VaultError("Unknown record type.", 400)
+        if kind == "appointment":
+            if actor.get("role") not in ROLES:
+                raise VaultError("Your role cannot do that.", 403)
+        else:
+            self._allowed(actor, "edit")
+        row, existing = self._latest(code)
+        if not row:
+            raise VaultError("Patient not found.", 404)
+        entry = {}
+        for k in ENTRY_FIELDS[kind]:
+            entry[k] = str((data or {}).get(k, "") or "").strip()[:4000]
+        if kind == "visit":
+            if not (entry["complaint"] or entry["diagnosis"] or entry["plan"]):
+                raise VaultError("Add the complaint, diagnosis or plan for this visit.")
+            if not entry["date"]:
+                entry["date"] = _now()[:10]
+            if not entry["doctor"]:
+                entry["doctor"] = actor.get("name", "")
+        elif kind == "result":
+            if not entry["test"] or not entry["result"]:
+                raise VaultError("Test name and result are needed.")
+            if not entry["date"]:
+                entry["date"] = _now()[:10]
+        else:
+            if not entry["date"] or not entry["reason"]:
+                raise VaultError("Appointment date and reason are needed.")
+            if not entry["status"]:
+                entry["status"] = "scheduled"
+            if not entry["time"]:
+                entry["time"] = ""
+            entry["booked_by"] = actor.get("name", "")
+        entry["id"] = secrets.token_hex(4)
+        entry["created_at"] = _now()
+        entry["author"] = actor["email"]
+        chart = self._clean_chart(existing, existing)
+        chart.setdefault(kind + "s", [])
+        chart[kind + "s"].append(entry)
+        version = int(row["version"]) + 1
+        self._store_version(actor, code, chart, version, note or ("%s added" % kind))
+        self.append_audit(actor["email"], "clinical_added", code, "%s id=%s version=%d" % (kind, entry["id"], version))
         return version
 
     def _decrypt(self, code: str, row: sqlite3.Row) -> dict:
@@ -363,7 +429,9 @@ class Vault:
         chart = self._decrypt(code, row)
         self.append_audit(actor["email"], "chart_viewed", code, "version=%d" % row["version"])
         if "view_clinical" not in PERMS[actor["role"]]:
+            appts = chart.get("appointments", [])
             chart = {k: chart.get(k, "") for k in DEMOGRAPHIC}
+            chart["appointments"] = appts
         return {"code": code, "version": row["version"], "updated_at": row["created_at"], "chart": chart,
                 "author": row["author"], "sha256": row["sha256"]}
 
@@ -507,6 +575,8 @@ class Vault:
         c.drawString(50, y, "Patient %s · exported %s by %s" % (code, data["exported_at"], data["exported_by"]))
         y -= 24
         for k, v in latest["chart"].items():
+            if isinstance(v, list):
+                continue
             c.setFont("Helvetica-Bold", 9)
             c.drawString(50, y, k.replace("_", " ").title() + ":")
             c.setFont("Helvetica", 9)
@@ -518,6 +588,33 @@ class Vault:
             if y < 120:
                 c.showPage()
                 y = h - 60
+        for label, key in (("Visits", "visits"), ("Lab results", "results"), ("Appointments", "appointments")):
+            entries = latest["chart"].get(key, [])
+            if not entries:
+                continue
+            if y < 110:
+                c.showPage()
+                y = h - 60
+            y -= 10
+            c.setFont("Helvetica-Bold", 10)
+            c.drawString(50, y, "%s (%d)" % (label, len(entries)))
+            y -= 14
+            c.setFont("Helvetica", 8.5)
+            for e in entries:
+                if y < 80:
+                    c.showPage()
+                    y = h - 60
+                if key == "visit":
+                    line = "%s · %s · complaint: %s · diagnosis: %s · plan: %s" % (
+                        e.get("date", ""), e.get("doctor", ""), e.get("complaint", ""), e.get("diagnosis", ""), e.get("plan", ""))
+                elif key == "result":
+                    line = "%s · %s: %s %s %s" % (e.get("date", ""), e.get("test", ""), e.get("result", ""), e.get("unit", ""), e.get("lab", ""))
+                else:
+                    line = "%s %s · %s · %s" % (e.get("date", ""), e.get("time", ""), e.get("reason", ""), e.get("status", ""))
+                for chunk in [line[i:i + 100] for i in range(0, max(len(line), 1), 100)]:
+                    c.drawString(56, y, chunk)
+                    y -= 11
+                y -= 3
         y -= 10
         c.setFont("Helvetica-Bold", 10)
         c.drawString(50, y, "Version history and hashes")

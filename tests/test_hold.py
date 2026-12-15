@@ -674,3 +674,57 @@ def test_guard_parsers_and_scan(tmp_path):
     pdf = tmp_path / "guard.pdf"
     write_pdf(rep, pdf)
     assert pdf.read_bytes()[:4] == b"%PDF"
+
+
+def test_vault_daily_notes_results_appointments(tmp_path):
+    import re
+    from fastapi.testclient import TestClient
+    from hold.vault import Vault, VaultError
+    from hold.web import create_app
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.test", "Admin", "admin", "longpassword1")
+    v.create_user("doc@clinic.test", "Dr Ada", "doctor", "longpassword2")
+    v.create_user("front@clinic.test", "Front Desk", "reception", "longpassword3")
+    admin = v.auth("admin@clinic.test", "longpassword1")
+    doctor = v.auth("doc@clinic.test", "longpassword2")
+    reception = v.auth("front@clinic.test", "longpassword3")
+    code = v.register_patient(doctor, {"full_name": "Test Patient", "sex": "F"}, "first visit")
+    v.add_clinical(doctor, code, "visit", {"date": "2026-12-15", "complaint": "fever", "vitals": "T 38.5",
+                                           "diagnosis": "malaria", "plan": "ACT for 3 days"}, "")
+    v.add_clinical(doctor, code, "result", {"date": "2026-12-15", "test": "Malaria RDT", "result": "Positive"}, "")
+    v.add_clinical(reception, code, "appointment", {"date": "2026-12-18", "time": "10:30", "reason": "Review"}, "")
+    raw = (tmp_path / "vault.db").read_bytes()
+    assert b"malaria" not in raw and b"Malaria RDT" not in raw and b"Review" not in raw
+    full = v.get_patient(doctor, code)["chart"]
+    assert full["visits"][0]["diagnosis"] == "malaria" and len(full["results"]) == 1
+    assert len(full["appointments"]) == 1
+    front = v.get_patient(reception, code)["chart"]
+    assert "visits" not in front and "results" not in front and len(front["appointments"]) == 1
+    with pytest.raises(VaultError):
+        v.add_clinical(reception, code, "visit", {"diagnosis": "x"})
+    # normal chart edit keeps clinical entries
+    v.add_version(doctor, code, {**full, "allergies": "none"}, "update allergies")
+    full2 = v.get_patient(doctor, code)["chart"]
+    assert len(full2["visits"]) == 1 and len(full2["results"]) == 1 and len(full2["appointments"]) == 1
+    pdf = tmp_path / "case.pdf"
+    v.export_pdf(admin, code, str(pdf))
+    assert pdf.read_bytes()[:4] == b"%PDF"
+    assert v.verify_audit()["ok"] is True
+
+    # through the web app: sign in, open the record, add a note and see it
+    app = create_app(str(tmp_path))
+    c = TestClient(app)
+    page = c.get("/vault/login")
+    tok = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    r = c.post("/vault/login", data={"email": "doc@clinic.test", "password": "longpassword2", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/vault/records/" + code)
+    assert page.status_code == 200 and "Daily clinical notes" in page.text and "Lab and test results" in page.text
+    assert "malaria" in page.text and "Malaria RDT" in page.text and "Review" in page.text
+    tokens = re.findall(r'name="csrf_token" value="([^"]+)"', page.text)
+    r = c.post("/vault/records/%s/clinical" % code, data={"csrf_token": tokens[0], "kind": "visit", "date": "2026-12-16",
+              "complaint": "cough", "diagnosis": "chest infection", "plan": "antibiotics"}, follow_redirects=False)
+    assert r.status_code == 303 and "Visit" in r.headers["location"]
+    page = c.get(r.headers["location"])
+    assert "chest infection" in page.text and "Visit note saved" in page.text
