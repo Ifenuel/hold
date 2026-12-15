@@ -2154,3 +2154,21 @@ def test_bank_impersonation_names_the_bank_and_domain():
     f = [x for x in r["findings"] if x["code"] == "bank_name_mismatch"][0]
     assert f["title"].startswith("The display name says GTBank, but the domain is")
     assert "GTBank does not send from 12184529.brevosend.com" in f["detail"]
+
+
+def test_gmail_network_note_explains_server_location(monkeypatch):
+    from hold.iploc import lookup_ip
+    import httpx
+    class FakeResp:
+        status_code = 200
+        def json(self):
+            return {"success": True, "city": "Helsinki", "region": "Uusimaa", "country": "Finland",
+                    "connection": {"asn": 15169, "isp": "Google LLC", "org": "Google LLC", "domain": "google.com"},
+                    "security": {"proxy": False, "vpn": False, "tor": False, "relay": False}}
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: FakeResp())
+    r = lookup_ip("209.85.214.176")
+    assert r["provider"] == "Google LLC"
+    assert r["webmail"] is True
+    assert r["datacenter"] is True
+    assert "Gmail" in r["note"] and "does not prove the sender is in Finland" in r["note"]
+    assert "Google LLC" in r["note"]

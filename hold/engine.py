@@ -535,7 +535,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
 
     ip_location = lookup_ip(doc.sender_ip) if online else {
         "ip": doc.sender_ip, "ok": False, "city": "", "region": "", "country": "", "provider": "",
-        "asn": "", "datacenter": False, "proxy": False, "note": "Offline mode: location lookup did not run."}
+        "asn": "", "datacenter": False, "webmail": False, "proxy": False, "note": "Offline mode: location lookup did not run."}
     auth = {
         "spf": spf, "dkim": dkim_res, "dmarc": dmarc,
         "server_seen": auth_results_summary(doc.auth_results), "auth_results_raw": doc.auth_results[:800],
