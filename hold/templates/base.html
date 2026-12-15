@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Hold{% endblock %}</title>
+<style>
+  :root{
+    --bg:#0B1220; --panel:#111A2E; --panel2:#16213A; --line:#24324F; --text:#E6ECF7; --muted:#93A1B8;
+    --accent:#6EA8FE; --hold:#FF6B6B; --check:#F5A524; --ok:#3DD68C; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:var(--sans);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:880px;margin:0 auto;padding:20px 16px 70px}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0 18px;border-bottom:1px solid var(--line);margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px;font-size:19px;color:var(--text)}
+  .brand .dot{width:11px;height:11px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px rgba(61,214,140,.15)}
+  nav a{color:var(--muted);margin-left:16px;font-size:14px}
+  nav a.on,nav a:hover{color:var(--text)}
+  h1{font-size:27px;line-height:1.2;margin:0 0 8px;letter-spacing:-.3px}
+  h2{font-size:15px;text-transform:uppercase;letter-spacing:.9px;color:var(--muted);margin:28px 0 10px;font-weight:600}
+  p{margin:0 0 12px}
+  .lead{color:var(--muted);font-size:17px;max-width:640px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+  .btn{display:inline-block;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:11px 16px;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit}
+  .btn:hover{border-color:var(--accent);text-decoration:none}
+  .btn.primary{background:var(--accent);color:#06101F;border-color:var(--accent)}
+  .btn.small{padding:7px 12px;font-size:13px}
+  .btn.danger{color:var(--hold)}
+  .muted{color:var(--muted)}
+  .mono{font-family:var(--mono);font-size:12.5px;word-break:break-all}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .stack{display:flex;flex-direction:column;gap:10px}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:5px}
+  input[type=text],input[type=email],textarea,select{width:100%;background:#0D1526;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:15px;font-family:inherit}
+  textarea{min-height:130px;font-family:var(--mono);font-size:12.5px}
+  input:focus,textarea:focus{outline:2px solid rgba(110,168,254,.4);border-color:var(--accent)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:640px){.grid2{grid-template-columns:1fr}}
+  /* verdict */
+  .verdict{border-radius:16px;padding:20px;border:1px solid var(--line);background:var(--panel)}
+  .verdict.HOLD{border-color:rgba(255,107,107,.55);background:linear-gradient(180deg,rgba(255,107,107,.14),rgba(255,107,107,.03))}
+  .verdict.CHECK{border-color:rgba(245,165,36,.55);background:linear-gradient(180deg,rgba(245,165,36,.14),rgba(245,165,36,.03))}
+  .verdict.OK{border-color:rgba(61,214,140,.55);background:linear-gradient(180deg,rgba(61,214,140,.14),rgba(61,214,140,.03))}
+  .vlabel{font-size:13px;font-weight:700;letter-spacing:1.4px}
+  .HOLD .vlabel,.HOLD .big{color:var(--hold)} .CHECK .vlabel,.CHECK .big{color:var(--check)} .OK .vlabel,.OK .big{color:var(--ok)}
+  .big{font-size:32px;font-weight:800;letter-spacing:-.5px;line-height:1.15;margin:4px 0 8px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+  .chip{font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:var(--muted)}
+  .chip.high{color:var(--hold);border-color:rgba(255,107,107,.45)}
+  .chip.medium{color:var(--check);border-color:rgba(245,165,36,.45)}
+  .chip.low{color:var(--accent);border-color:rgba(110,168,254,.4)}
+  /* findings */
+  .finding{border:1px solid var(--line);border-left-width:4px;border-radius:12px;padding:14px 16px;background:var(--panel);margin-bottom:10px}
+  .finding.high{border-left-color:var(--hold)}
+  .finding.medium{border-left-color:var(--check)}
+  .finding.low{border-left-color:var(--accent)}
+  .finding .ft{font-weight:700;font-size:16px;margin-bottom:4px}
+  .finding .fd{color:var(--text);opacity:.92;font-size:15px}
+  .finding .fa{color:var(--muted);font-size:14px;margin-top:6px}
+  .sev{font-size:11px;font-weight:700;letter-spacing:1px;margin-right:8px}
+  .high .sev{color:var(--hold)} .medium .sev{color:var(--check)} .low .sev{color:var(--accent)}
+  /* tables */
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.6px}
+  tr:last-child td{border-bottom:none}
+  .pill{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:999px;letter-spacing:.5px}
+  .pill.pass{background:rgba(61,214,140,.15);color:var(--ok)}
+  .pill.fail{background:rgba(255,107,107,.15);color:var(--hold)}
+  .pill.warn{background:rgba(245,165,36,.15);color:var(--check)}
+  .pill.none{background:rgba(147,161,184,.15);color:var(--muted)}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:14.5px}
+  .kv .k{color:var(--muted)}
+  .kv .v{word-break:break-word}
+  @media(max-width:560px){.kv{grid-template-columns:1fr;gap:0}.kv .k{margin-top:8px}}
+  .demo a{display:block;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel);color:var(--text)}
+  .demo a:hover{border-color:var(--accent);text-decoration:none}
+  .demo .d1{font-weight:600}
+  .demo .d2{color:var(--muted);font-size:13px}
+  .examples{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  @media(max-width:700px){.examples{grid-template-columns:1fr}}
+  .err{background:rgba(255,107,107,.12);border:1px solid rgba(255,107,107,.45);color:#FFD1D1;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:14px}
+  footer{margin-top:40px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
+  .case-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .case-row:last-child{border-bottom:none}
+  .excerpt{white-space:pre-wrap;font-family:var(--mono);font-size:12px;color:#C7D2E4;max-height:260px;overflow:auto;background:#0D1526;border:1px solid var(--line);border-radius:10px;padding:12px}
+  code{font-family:var(--mono);font-size:12.5px;background:#0D1526;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="/"><span class="dot"></span>Hold</a>
+    <nav><a href="/" class="{% block navhome %}{% endblock %}">Check</a><a href="/suppliers" class="{% block navsup %}{% endblock %}">Suppliers</a></nav>
+  </header>
+  {% block body %}{% endblock %}
+  <footer>Hold checks one email and keeps the proof. It is a helper, not a legal finding. When in doubt, call the person on the number you already have.</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Hold - suppliers you pay{% endblock %}
+{% block navsup %}on{% endblock %}
+{% block body %}
+<h1>Suppliers you pay.</h1>
+<p class="lead">Save the domain and bank account you already trust for each supplier. If an email changes the account number, Hold holds the payment.</p>
+
+<h2>Add a supplier</h2>
+<div class="panel">
+  <form method="post" action="/suppliers/add" class="stack">
+    <div class="grid2">
+      <div><label>Name</label><input type="text" name="name" placeholder="Acme Supplies" required></div>
+      <div><label>Domain (without www)</label><input type="text" name="domain" placeholder="acmesupplies.com"></div>
+    </div>
+    <div class="grid2">
+      <div><label>Bank</label><input type="text" name="bank" placeholder="Zenith Bank"></div>
+      <div><label>Account number</label><input type="text" name="account" placeholder="0123456789" inputmode="numeric"></div>
+    </div>
+    <div><label>Contact email (optional)</label><input type="email" name="email" placeholder="accounts@acmesupplies.com"></div>
+    <div><button class="btn primary" type="submit">Save supplier</button></div>
+  </form>
+</div>
+
+<h2>Saved ({{ suppliers|length }})</h2>
+<div class="panel">
+  {% if suppliers %}
+  <table>
+    <tr><th>Name</th><th>Domain</th><th>Bank</th><th>Account</th><th></th></tr>
+    {% for s in suppliers %}
+    <tr>
+      <td>{{ s.name }}</td><td>{{ s.domain or "-" }}</td><td>{{ s.bank or "-" }}</td><td class="mono">{{ s.account or "-" }}</td>
+      <td>
+        <form method="post" action="/suppliers/{{ s.id }}/delete"><button class="btn small danger" type="submit">Remove</button></form>
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No suppliers saved yet. Add the people you pay every month.</p>
+  {% endif %}
+</div>
+{% endblock %}

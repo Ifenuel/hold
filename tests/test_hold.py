@@ -1,0 +1,323 @@
+import base64
+import email
+import json
+from email import policy
+from pathlib import Path
+
+import pytest
+
+from hold import dnsauth
+from hold.domains import registrable_domain, same_org
+from hold.emlparse import parse_email
+from hold.engine import analyze
+from hold.evidence import CustodyLog, GENESIS
+from hold.lookalike import compare_domains, is_free_mail, levenshtein
+from hold.payments import find_accounts, find_amounts, find_change_words, find_payment_words
+from hold.service import Hold
+
+ROOT = Path(__file__).resolve().parent.parent
+DEMO = ROOT / "demo"
+
+
+def raw(rel):
+    return (DEMO / rel).read_bytes()
+
+
+# --- real phishing emails (PhishingPot public dataset) ---
+
+def test_parse_real_email_headers():
+    doc = parse_email(raw("real-payment-lure.eml"))
+    assert doc.from_addr == "aalibabu210@gmail.com"
+    assert doc.from_domain == "gmail.com"
+    assert doc.sender_ip == "209.85.214.176"
+    assert "Invoices" in doc.subject
+    assert doc.sha256 and len(doc.sha256) == 64
+    assert "PayPal" in doc.body_text
+
+
+def test_findings_on_real_payment_lure_offline():
+    r = analyze(raw("real-payment-lure.eml"), suppliers=[], online=False, filename="real-payment-lure.eml")
+    codes = [f["code"] for f in r["findings"]]
+    assert "free_mail_payment" in codes
+    assert "generic_greeting" in codes
+    assert r["verdict"] in ("CHECK", "HOLD")
+    assert r["payments"]["is_payment"] is True
+
+
+def test_findings_on_real_cloud_lure_offline():
+    r = analyze(raw("real-cloud-suspension.eml"), suppliers=[], online=False, filename="real-cloud-suspension.eml")
+    codes = [f["code"] for f in r["findings"]]
+    assert "link_mismatch" in codes
+    assert "urgency" in codes
+
+
+# --- payments ---
+
+def test_accounts_found_only_near_payment_words():
+    text = "Please pay to account number 0123456789 at Zenith Bank today. " + ("Our office is open every day this week. " * 4) + "Ref 1234567890 for the file."
+    accts = find_accounts(text)
+    assert [a["account"] for a in accts] == ["0123456789"]
+
+
+def test_change_words_and_amounts():
+    text = "URGENT: we have changed our account. Please note the new bank details and transfer NGN 4,500,000."
+    assert any(c["word"] == "changed our account" for c in find_change_words("", text))
+    amounts = find_amounts(text)
+    assert any("4,500,000" in a["value"] for a in amounts)
+    assert any(p["word"] == "transfer" for p in find_payment_words("", text))
+
+
+# --- lookalike and domains ---
+
+def test_registrable_domain():
+    assert registrable_domain("mail.access-bank.com.ng") == "access-bank.com.ng"
+    assert registrable_domain("a.b.example.co.uk") == "example.co.uk"
+    assert registrable_domain("example.com") == "example.com"
+    assert same_org("mail.example.com", "example.com")
+
+
+def test_lookalike_detection():
+    c = compare_domains("accessbank-verify.com", "accessbank.com")
+    assert c["match"] is True
+    assert any("adds" in r.lower() for r in c["reasons"])
+    c = compare_domains("arnazon.com", "amazon.com")
+    assert c["match"] is True
+    c = compare_domains("foo.onmicrosoft.com", "microsoft.com")
+    assert c["match"] is False
+    c = compare_domains("gmail.com", "accessbank.com")
+    assert c["match"] is False
+    assert levenshtein("kitten", "sitting") == 3
+
+
+def test_free_mail():
+    assert is_free_mail("gmail.com")
+    assert is_free_mail("mail.yahoo.com")
+    assert not is_free_mail("acmesupplies.com")
+
+
+# --- SPF, DMARC, DKIM ---
+
+def _fake_txt(records):
+    def _txt(name):
+        return records.get(name.lower().rstrip("."), [])
+    return _txt
+
+
+def test_spf_pass_and_fail(monkeypatch):
+    records = {
+        "acme.com": ["v=spf1 ip4:203.0.113.10/32 -all"],
+        "noreply.acme.com": ["v=spf1 include:_spf.acme.com ~all"],
+        "_spf.acme.com": ["v=spf1 ip4:198.51.100.0/24 -all"],
+    }
+    monkeypatch.setattr(dnsauth, "_txt", _fake_txt(records))
+    # ip4 match -> pass
+    r = dnsauth.check_spf("203.0.113.10", "billing@acme.com")
+    assert r["result"] == "pass"
+    # wrong ip -> fail via -all
+    r = dnsauth.check_spf("203.0.113.99", "billing@acme.com")
+    assert r["result"] == "fail"
+    # include match -> pass
+    r = dnsauth.check_spf("198.51.100.7", "noreply@noreply.acme.com")
+    assert r["result"] == "pass"
+    # no record
+    r = dnsauth.check_spf("198.51.100.7", "x@nodomain.test")
+    assert r["result"] == "none"
+
+
+def test_spf_softfail(monkeypatch):
+    monkeypatch.setattr(dnsauth, "_txt", _fake_txt({"acme.com": ["v=spf1 ip4:203.0.113.10 ~all"]}))
+    r = dnsauth.check_spf("203.0.113.99", "billing@acme.com")
+    assert r["result"] == "softfail"
+
+
+def test_dmarc_alignment(monkeypatch):
+    records = {"_dmarc.acme.com": ["v=DMARC1; p=reject; rua=mailto:dmarc@acme.com"]}
+    monkeypatch.setattr(dnsauth, "_txt", _fake_txt(records))
+    spf = {"result": "pass", "domain": "acme.com"}
+    dk = {"status": "none", "domain": ""}
+    d = dnsauth.check_dmarc("acme.com", spf, dk)
+    assert d["found"] and d["pass"] and d["policy"] == "reject"
+    # spf pass on another domain does not align
+    spf2 = {"result": "pass", "domain": "mailer.other.com"}
+    d2 = dnsauth.check_dmarc("acme.com", spf2, dk)
+    assert d2["found"] and not d2["pass"]
+    # no DMARC record
+    d3 = dnsauth.check_dmarc("nostrings.test", spf, dk)
+    assert not d3["found"]
+
+
+def _rsa_keypair():
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.hazmat.primitives import serialization
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                            serialization.NoEncryption())
+    pub = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return pem, base64.b64encode(pub).decode()
+
+
+def test_dkim_pass_then_tampered(monkeypatch):
+    import dkim as dkimlib
+
+    pem, pub_b64 = _rsa_keypair()
+    msg = (
+        "From: Billing <billing@acme.com>\r\n"
+        "To: buyer@example.com\r\n"
+        "Subject: Invoice 10\r\n"
+        "Date: Mon, 01 Dec 2026 10:00:00 +0000\r\n"
+        "Message-ID: <abc123@acme.com>\r\n"
+        "\r\n"
+        "Please pay the invoice today.\r\n"
+    ).encode()
+    sig = dkimlib.sign(msg, b"sel", b"acme.com", pem, canonicalize=(b"relaxed", b"relaxed"),
+                       include_headers=[b"from", b"to", b"subject", b"date", b"message-id"])
+    signed = sig + msg
+    doc = parse_email(signed)
+    assert doc.dkim_headers
+    monkeypatch.setattr(dnsauth, "_txt", _fake_txt({"sel._domainkey.acme.com": ["v=DKIM1; k=rsa; p=" + pub_b64]}))
+    res = dnsauth.check_dkim(signed, doc.dkim_headers)
+    assert res["status"] == "pass", res
+    assert res["domain"] == "acme.com"
+    tampered = signed.replace(b"Please pay the invoice today.", b"Please pay the invoice tomorow.")
+    doc2 = parse_email(tampered)
+    res2 = dnsauth.check_dkim(tampered, doc2.dkim_headers)
+    assert res2["status"] == "fail"
+
+
+# --- engine decision on a changed bank account ---
+
+def _mail(from_addr, body, reply_to=None, subject="Invoice 4471"):
+    lines = [
+        "From: Accounts <" + from_addr + ">",
+        "To: finance@buyer.com",
+        "Subject: " + subject,
+        "Date: Mon, 01 Dec 2026 10:00:00 +0000",
+        "Message-ID: <t1@example.com>",
+    ]
+    if reply_to:
+        lines.append("Reply-To: " + reply_to)
+    return ("\r\n".join(lines) + "\r\n\r\n" + body).encode()
+
+
+def test_account_change_is_held_offline():
+    suppliers = [{"id": 1, "name": "Acme Supplies", "domain": "acme.com", "bank": "Zenith Bank", "account": "0123456789"}]
+    body = "Dear Mr Awoyo, our bank account has changed. Please pay invoice 4471 to account 9876543210 at Zenith Bank."
+    r = analyze(_mail("accounts@acme.com", body), suppliers=suppliers, online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "account_change" in codes
+    assert "account_change_request" in codes
+    assert r["verdict"] == "HOLD"
+    assert r["payments"]["bank_check"]["match"] is False
+
+
+def test_same_account_is_not_flagged_offline():
+    suppliers = [{"id": 1, "name": "Acme Supplies", "domain": "acme.com", "bank": "Zenith Bank", "account": "0123456789"}]
+    body = "Dear Mr Awoyo, please pay invoice 4471 to account 0123456789 at Zenith Bank."
+    r = analyze(_mail("accounts@acme.com", body), suppliers=suppliers, online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "account_change" not in codes
+    assert r["payments"]["bank_check"]["match"] is True
+
+
+def test_reply_to_other_domain_flagged_offline():
+    body = "Please check the attached invoice and reply."
+    r = analyze(_mail("billing@acme.com", body, reply_to="accounts@acme-billing.com"), suppliers=[], online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "reply_to_mismatch" in codes
+
+
+def test_display_name_bank_claim_offline():
+    rawmsg = (
+        "From: Access Bank Alert <alert@gmail.com>\r\n"
+        "To: x@example.com\r\n"
+        "Subject: Your account will be blocked\r\n"
+        "Date: Mon, 01 Dec 2026 10:00:00 +0000\r\n"
+        "\r\n"
+        "Update your account number and BVN today to avoid suspension.\r\n"
+    ).encode()
+    r = analyze(rawmsg, suppliers=[], online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "bank_name_free_mail" in codes
+    assert r["verdict"] == "HOLD"
+
+
+# --- custody chain ---
+
+def test_custody_chain_detects_tampering(tmp_path):
+    log = CustodyLog(tmp_path / "chain.jsonl")
+    e1 = log.append("H-1", "received", "stored")
+    e2 = log.append("H-1", "checked", "done")
+    assert e1["prev"] == GENESIS
+    assert e2["prev"] == e1["hash"]
+    assert log.verify()["ok"] is True
+    lines = (tmp_path / "chain.jsonl").read_text().splitlines()
+    tampered = json.loads(lines[0])
+    tampered["detail"] = "changed"
+    lines[0] = json.dumps(tampered, sort_keys=True)
+    (tmp_path / "chain.jsonl").write_text("\n".join(lines) + "\n")
+    v = log.verify()
+    assert v["ok"] is False
+    assert v["at"] == 1
+
+
+# --- end to end service on a real email ---
+
+def test_service_makes_case_and_pdf(tmp_path):
+    app = Hold(tmp_path, online=False)
+    report = app.check(raw("real-cloud-suspension.eml"), "real-cloud-suspension.eml")
+    assert report["case_id"].startswith("H-")
+    cdir = tmp_path / "cases" / report["case_id"]
+    assert (cdir / "original.eml").read_bytes() == raw("real-cloud-suspension.eml")
+    assert (cdir / "report.json").exists()
+    assert (cdir / "chain.jsonl").exists()
+    pdf = (cdir / "evidence.pdf").read_bytes()
+    assert pdf[:4] == b"%PDF"
+    loaded = app.case(report["case_id"])
+    assert loaded["custody_valid"]["ok"] is True
+    assert len(loaded["custody"]) == 3
+
+
+# --- web ---
+
+def test_web_pages_and_evidence(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    assert c.get("/healthz").json()["ok"] is True
+    r = c.get("/")
+    assert r.status_code == 200
+    assert "Check the email before money leaves" in r.text
+    eml = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
+    r = c.post("/check", data={"raw": eml}, follow_redirects=False)
+    assert r.status_code == 303
+    loc = r.headers["location"]
+    assert loc.startswith("/case/H-")
+    page = c.get(loc)
+    assert page.status_code == 200
+    assert "Evidence integrity" in page.text
+    pdf = c.get(loc + "/evidence.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    js = c.get(loc + "/report.json").json()
+    assert js["sha256"] == parse_email(raw("real-payment-lure.eml")).sha256
+    r = c.post("/check", data={"raw": "hello"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/?error=")
+    # suppliers
+    r = c.post("/suppliers/add", data={"name": "Acme", "domain": "acme.com", "bank": "Zenith", "account": "0123456789"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "Acme" in c.get("/suppliers").text
+    r = c.post("/suppliers/1/delete", follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_demo_route_runs_on_real_email(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/demo/invoice", follow_redirects=False)
+    assert r.status_code == 303
+    assert c.get(r.headers["location"]).status_code == 200

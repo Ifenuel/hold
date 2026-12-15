@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Hold - check an email before money leaves{% endblock %}
+{% block navhome %}on{% endblock %}
+{% block body %}
+<h1>Check the email before money leaves.</h1>
+<p class="lead">Hold reads a full email with its headers, checks SPF, DKIM and DMARC, checks how old and how close the sender domain is to one you trust, and looks at the bank account in the message. Then it keeps a court-ready evidence pack.</p>
+
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+<div class="panel">
+  <form method="post" action="/check" enctype="multipart/form-data" class="stack">
+    <div>
+      <label for="file">Drop the original email file (.eml) here</label>
+      <input id="file" type="file" name="file" accept=".eml,.txt,message/rfc822">
+      <p class="muted" style="font-size:13px;margin-top:6px">In Gmail: open the email, three dots, Download message. In Outlook: More actions, Save as file.</p>
+    </div>
+    <div>
+      <label for="raw">Or paste the full email, headers first</label>
+      <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;..."></textarea>
+    </div>
+    <div><button class="btn primary" type="submit">Check this email</button></div>
+  </form>
+</div>
+
+<h2>Try it on real phishing emails</h2>
+<p class="muted" style="font-size:13.5px">Three real messages from the public PhishingPot research dataset. Nothing is invented.</p>
+<div class="examples demo">
+  {% for d in demo %}
+  <a href="/demo/{{ d.key }}">
+    <div class="d1">{{ d.label }}</div>
+    <div class="d2">{{ d.note }}</div>
+  </a>
+  {% endfor %}
+</div>
+
+{% if cases %}
+<h2>Recent checks</h2>
+<div class="panel">
+  {% for c in cases %}
+  <div class="case-row">
+    <a href="/case/{{ c.id }}">{{ c.filename or "pasted email" }}</a>
+    <span class="pill {% if c.verdict == 'HOLD' %}fail{% elif c.verdict == 'CHECK' %}warn{% else %}pass{% endif %}">{{ c.verdict }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>What it checks</h2>
+<div class="panel">
+  <div class="kv">
+    <div class="k">SPF</div><div class="v">Is this computer allowed to send email for that domain?</div>
+    <div class="k">DKIM</div><div class="v">Is the signature real and still valid?</div>
+    <div class="k">DMARC</div><div class="v">Does the domain protect itself from spoofing?</div>
+    <div class="k">Domain age</div><div class="v">When was the sender domain registered? New domains are red flags.</div>
+    <div class="k">Lookalike</div><div class="v">Is the sender domain a copy of a supplier or your own domain?</div>
+    <div class="k">Bank account</div><div class="v">Is the account number the same one you saved for that supplier?</div>
+  </div>
+</div>
+{% endblock %}

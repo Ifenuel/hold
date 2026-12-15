@@ -1,0 +1,324 @@
+"""Run every check on one email and return a verdict with the reasons."""
+from __future__ import annotations
+
+from . import config
+from .dnsauth import auth_results_summary, check_dkim, check_dmarc, check_spf
+from .domains import registrable_domain, same_org
+from .emlparse import parse_email
+from .evidence import now_iso
+from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
+from .payments import (
+    find_accounts,
+    find_amounts,
+    find_change_words,
+    find_generic_greeting,
+    find_payment_words,
+    find_urgency,
+)
+
+SEVERITY_WEIGHT = {"high": 40, "medium": 15, "low": 5}
+
+RISKY_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".iso", ".img", ".zip", ".rar", ".7z", ".html", ".htm")
+
+
+def _finding(code: str, severity: str, title: str, detail: str, advice: str = "") -> dict:
+    return {"code": code, "severity": severity, "title": title, "detail": detail, "advice": advice}
+
+
+def envelope_from_domain(addr: str) -> str:
+    return (addr or "").rsplit("@", 1)[-1].lower() if "@" in (addr or "") else (addr or "(unknown)")
+
+
+def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[str] | None = None,
+            online: bool = True, filename: str = "") -> dict:
+    suppliers = suppliers or []
+    own_domains = own_domains if own_domains is not None else list(config.OWN_DOMAINS)
+    doc = parse_email(raw)
+    findings: list[dict] = []
+
+    if doc.from_parse_failed:
+        findings.append(_finding("unreadable", "high", "This file is not a readable email",
+                                 "Hold could not read the headers. Send the full email with all headers, not a forward.",
+                                 "Download the original message with its headers and check again."))
+        return _report(doc, findings, {}, {}, filename=filename, online=online)
+
+    # Payment facts first; other checks use them.
+    pw = find_payment_words(doc.subject, doc.body_text)
+    change = find_change_words(doc.subject, doc.body_text)
+    urgency = find_urgency(doc.subject, doc.body_text)
+    amounts = find_amounts(doc.subject + "\n" + doc.body_text)
+    accounts = find_accounts(doc.body_text)
+    text_all = (doc.from_name + " " + doc.subject + " " + doc.body_text).lower()
+    is_payment = bool(pw or change or accounts or amounts)
+
+    # Who claims to be sending this.
+    matched_supplier = None
+    claimed_supplier = None
+    for s in suppliers:
+        s_dom = (s.get("domain") or "").strip().lower()
+        s_name = (s.get("name") or "").strip().lower()
+        if s_dom and same_org(doc.from_domain, s_dom) and not is_free_mail(doc.from_domain):
+            matched_supplier = s
+            break
+        if s_name and s_name in text_all and not (s_dom and same_org(doc.from_domain, s_dom)):
+            claimed_supplier = s
+    supplier = matched_supplier or None
+
+    # Email authentication.
+    envelope_from = doc.return_path or doc.from_addr
+    if online:
+        spf = check_spf(doc.sender_ip, envelope_from, doc.from_domain)
+        dkim_res = check_dkim(raw, doc.dkim_headers)
+        dmarc = check_dmarc(doc.from_domain, spf, dkim_res)
+    else:
+        spf = {"result": "skipped", "domain": "", "record": "", "detail": "network checks off", "checked_ip": doc.sender_ip}
+        dkim_res = {"status": "skipped", "domain": "", "selector": "", "detail": "network checks off", "signatures": len(doc.dkim_headers)}
+        dmarc = {"found": False, "policy": "", "pass": False, "detail": "network checks off", "aligned_spf": False, "aligned_dkim": False, "record": "", "domain": "", "rua": ""}
+    domain_from = doc.from_domain or "(missing)"
+
+    if spf["result"] in ("fail", "softfail"):
+        findings.append(_finding("spf_fail", "medium", "The sending computer is not allowed to send for %s" % envelope_from_domain(envelope_from),
+                                 "SPF says the mail server at %s is not on the list for %s." % (doc.sender_ip or "unknown IP", envelope_from_domain(envelope_from)),
+                                 "Treat the sender address as forged until another route confirms it."))
+    elif spf["result"] == "none":
+        findings.append(_finding("spf_none", "low", "The sender domain has no SPF record",
+                                 "%s does not publish an SPF record, so its name can be used by anyone." % domain_from,
+                                 "Ask the real domain owner to add SPF."))
+    elif spf["result"] in ("permerror", "temperror"):
+        findings.append(_finding("spf_error", "low", "SPF could not be checked",
+                                 spf.get("detail", ""), "Try the check again later."))
+
+    if dkim_res["status"] == "fail":
+        findings.append(_finding("dkim_fail", "medium", "The DKIM signature is broken",
+                                 dkim_res.get("detail", "") + (" for d=%s" % dkim_res.get("domain") if dkim_res.get("domain") else ""),
+                                 "The message may have been changed on the way. Do not act on its instructions."))
+    elif dkim_res["status"] == "expired":
+        findings.append(_finding("dkim_expired", "low", "The DKIM signature is old and expired",
+                                 "Signed by d=%s. " % dkim_res.get("domain", "") + dkim_res.get("detail", ""),
+                                 "Not proof of forgery by itself. Weigh it with the other checks."))
+    elif dkim_res["status"] == "none":
+        findings.append(_finding("dkim_none", "low", "The email is not signed",
+                                 "There is no DKIM signature, so the receiver cannot prove the message came from this domain.",
+                                 "Treat the sender domain as weak."))
+
+    if dmarc.get("found") and not dmarc.get("pass"):
+        sev = "high" if dmarc.get("policy") in ("reject", "quarantine") else "medium"
+        findings.append(_finding("dmarc_fail", sev, "DMARC failed",
+                                 "The From domain is %s and its published policy is p=%s. %s" % (domain_from, dmarc.get("policy") or "none", dmarc.get("detail", "")),
+                                 "The From address is likely spoofed."))
+    elif not dmarc.get("found") and online:
+        findings.append(_finding("dmarc_none", "medium", "The sender domain has no DMARC record",
+                                 "%s does not tell mail servers what to do with forged mail, so anyone can send email as this domain." % domain_from,
+                                 "Ask the domain owner to publish DMARC. For this email, do not trust the sender name."))
+
+    # Header mismatches.
+    if doc.reply_to_addr and not same_org(doc.reply_to_domain, doc.from_domain):
+        findings.append(_finding("reply_to_mismatch", "medium", "Replies go to a different domain",
+                                 "From: %s. Reply-To: %s." % (doc.from_addr or domain_from, doc.reply_to_addr),
+                                 "Never reply to this email. Write to the person on the address you already use."))
+    elif doc.reply_to_addr and doc.reply_to_addr != doc.from_addr and doc.reply_to_domain == doc.from_domain:
+        findings.append(_finding("reply_to_diff_addr", "low", "Reply-To is a different mailbox on the same domain",
+                                 "From: %s. Reply-To: %s." % (doc.from_addr, doc.reply_to_addr),
+                                 "Check the mailbox name before you reply."))
+
+    if doc.return_path_domain and doc.from_domain and not same_org(doc.return_path_domain, doc.from_domain):
+        findings.append(_finding("return_path_mismatch", "low", "The hidden sender is not the same as the From address",
+                                 "Return-Path: %s. From: %s." % (doc.return_path, doc.from_addr),
+                                 "Common for mailing lists. Note it and judge with other checks."))
+
+    if doc.from_name and "@" in doc.from_name and not same_org(doc.from_name.split("@")[-1], doc.from_domain):
+        findings.append(_finding("name_holds_email", "medium", "The display name shows a different email address",
+                                 "Display name: %s. Real address: %s." % (doc.from_name, doc.from_addr),
+                                 "Read the real address, not the display name."))
+
+    # Domain age and familiarity.
+    domain_info = {"from_domain": doc.from_domain, "free_mail": is_free_mail(doc.from_domain), "age_days": None,
+                   "created": "", "registrar": "", "rdap_error": "", "lookalikes": []}
+    if online and doc.from_domain and not domain_info["free_mail"] and "@" in doc.from_addr:
+        info = rdap_info(doc.from_domain)
+        domain_info.update({"age_days": info.get("age_days"), "created": info.get("created", ""),
+                            "registrar": info.get("registrar", ""), "rdap_error": info.get("error", "")})
+        age = info.get("age_days")
+        if info.get("ok") and age is not None:
+            if age < 30:
+                findings.append(_finding("new_domain", "high", "The sender domain is very new",
+                                         "%s was registered on %s, about %d days ago." % (registrable_domain(doc.from_domain), (info.get("created") or "")[:10], age),
+                                         "Stop. Do not reply or pay. Call the person on the number you already have."))
+            elif age < 180:
+                findings.append(_finding("young_domain", "medium", "The sender domain is less than 6 months old",
+                                         "%s was registered on %s, about %d days ago." % (registrable_domain(doc.from_domain), (info.get("created") or "")[:10], age),
+                                         "Confirm the sender by phone before you act."))
+
+    references = []
+    for s in suppliers:
+        if s.get("domain"):
+            references.append((s.get("name") or s["domain"], s["domain"]))
+    for d in own_domains:
+        references.append(("your own domain", d))
+    for label, ref in references:
+        cmp = compare_domains(doc.from_domain, ref)
+        if cmp["match"]:
+            domain_info["lookalikes"].append({"reference": ref, "reference_name": label, "reasons": cmp["reasons"], "score": cmp["score"]})
+            findings.append(_finding("lookalike_domain", "high", "The sender domain looks like %s" % label,
+                                     "%s imitates %s. %s." % (registrable_domain(doc.from_domain), ref, "; ".join(cmp["reasons"])),
+                                     "Do not reply or pay. Report the domain to the real company."))
+
+    # Display name claims.
+    bank_claims = bank_name_in(doc.from_name)
+    for b in bank_claims:
+        if is_free_mail(doc.from_domain):
+            findings.append(_finding("bank_name_free_mail", "high", "The display name says %s, but the email is a free mail account" % b.title(),
+                                     "From: %s. A bank does not write to customers from a free email account." % doc.from_addr,
+                                     "Do not click, reply or pay. Contact your bank through its app."))
+            break
+        if b.replace(" ", "") not in doc.from_domain and b not in doc.from_domain:
+            findings.append(_finding("bank_name_mismatch", "high", "The display name says %s, but the domain is %s" % (b.title(), doc.from_domain),
+                                     "From: %s." % doc.from_addr,
+                                     "The name is being used to gain trust. Check the real domain."))
+            break
+
+    if claimed_supplier and not matched_supplier:
+        findings.append(_finding("supplier_impersonation", "high", "This email claims to be from %s but did not come from their domain" % claimed_supplier.get("name", "a supplier"),
+                                 "Sender domain %s. Saved supplier domain %s." % (doc.from_domain, claimed_supplier.get("domain") or "not saved"),
+                                 "Call the supplier on the number you already have before you do anything."))
+    if is_free_mail(doc.from_domain) and is_payment:
+        findings.append(_finding("free_mail_payment", "medium", "A payment request came from a free email account",
+                                 "%s is a free mail domain, not a company domain." % doc.from_domain,
+                                 "A real company writes from its own domain. Confirm in writing before you pay."))
+
+    # Bank details against what you already saved.
+    bank_check = {"checked": False, "expected_account": "", "expected_bank": "", "accounts_in_email": [a["account"] for a in accounts], "match": None}
+    if supplier and (supplier.get("account") or "").strip():
+        bank_check["checked"] = True
+        bank_check["expected_account"] = supplier["account"].strip()
+        bank_check["expected_bank"] = supplier.get("bank", "")
+        if accounts:
+            got = [a["account"] for a in accounts]
+            if all(a != bank_check["expected_account"] for a in got):
+                bank_check["match"] = False
+                findings.append(_finding("account_change", "high", "The account number is not the one you saved for %s" % supplier.get("name", "this supplier"),
+                                         "Saved: %s. In this email: %s." % (bank_check["expected_account"], ", ".join(got)),
+                                         "Hold the payment. Call the supplier on the number you already have."))
+            else:
+                bank_check["match"] = True
+    if change and not (supplier and bank_check.get("match")):
+        findings.append(_finding("account_change_request", "medium", "The email asks you to change bank details",
+                                 "Words found: %s." % ", ".join(h["word"] for h in change[:4]),
+                                 "Do not change any account because of an email. Confirm by phone."))
+
+    # Links.
+    links_out = []
+    for ln in doc.urls[:30]:
+        dom = ln.domain
+        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain))
+        links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch})
+    if any(l["mismatch"] for l in links_out):
+        bad = sorted({l["domain"] for l in links_out if l["mismatch"]})
+        findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
+                                 "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
+                                 "Do not click. Open the site by typing its address yourself."))
+
+    # Attachments.
+    risky = [n for n in doc.attachment_names if n.lower().endswith(RISKY_EXT)]
+    if risky:
+        findings.append(_finding("risky_attachment", "high", "The email carries a file that can run code or hide files",
+                                 "Attachment: %s." % ", ".join(risky),
+                                 "Do not open it. Keep the email as evidence and report it."))
+
+    # Pressure and greeting.
+    if is_payment and urgency:
+        findings.append(_finding("urgency", "low", "The email pushes you to act fast",
+                                 "Pressure words found: %s." % ", ".join(h["word"] for h in urgency[:5]),
+                                 "Take your time. Real suppliers accept a phone call."))
+    if is_payment and find_generic_greeting(doc.body_text):
+        findings.append(_finding("generic_greeting", "low", "It greets you like a stranger",
+                                 "It starts with 'Dear customer' or similar instead of your name.",
+                                 "A real supplier you pay already knows your name."))
+
+    # Keep one finding per code, strongest severity first.
+    order = {"high": 0, "medium": 1, "low": 2}
+    uniq = {}
+    for f in findings:
+        if f["code"] not in uniq or order[f["severity"]] < order[uniq[f["code"]]["severity"]]:
+            uniq[f["code"]] = f
+    findings = sorted(uniq.values(), key=lambda f: order[f["severity"]])
+
+    auth = {
+        "spf": spf, "dkim": dkim_res, "dmarc": dmarc,
+        "server_seen": auth_results_summary(doc.auth_results), "auth_results_raw": doc.auth_results[:800],
+        "sender_ip": doc.sender_ip,
+        "envelope_from": envelope_from,
+    }
+    payments = {
+        "is_payment": is_payment,
+        "keywords": [h["word"] for h in pw][:10],
+        "change_words": [h["word"] for h in change][:10],
+        "urgency_words": [h["word"] for h in urgency][:10],
+        "amounts": amounts[:10],
+        "accounts": accounts[:8],
+        "supplier": (supplier or {}).get("name", "") if supplier else "",
+        "claimed_supplier": (claimed_supplier or {}).get("name", "") if claimed_supplier else "",
+        "bank_check": bank_check,
+    }
+    return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out, "attachments": doc.attachment_names},
+                   filename=filename, online=online)
+
+
+def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
+    score = sum(SEVERITY_WEIGHT.get(f["severity"], 0) for f in findings)
+    highs = [f for f in findings if f["severity"] == "high"]
+    mediums = [f for f in findings if f["severity"] == "medium"]
+    if highs or score >= 40:
+        verdict = "HOLD"
+        headline = "Stop. Do not pay or reply."
+    elif score >= 15:
+        verdict = "CHECK"
+        headline = "Be careful. Confirm by phone first."
+    else:
+        verdict = "OK"
+        headline = "No red flags found."
+
+    domain_info = (extra or {}).get("domain", {})
+    payments = (extra or {}).get("payments", {})
+    links = (extra or {}).get("links", [])
+    attachments = (extra or {}).get("attachments", [])
+
+    issues = len(findings)
+    summary = []
+    if verdict == "HOLD":
+        summary.append("%d red flag%s found. The message looks like fraud." % (issues, "" if issues == 1 else "s"))
+    elif verdict == "CHECK":
+        summary.append("%d warning%s found. Do not act until you confirm." % (issues, "" if issues == 1 else "s"))
+    else:
+        summary.append("0 red flags found in the checks that ran.")
+        if payments.get("is_payment"):
+            summary.append("It is a payment email. Confirm by phone before you pay.")
+    if not online:
+        summary.append("Network checks were off. SPF, DKIM, DMARC and domain age were not checked.")
+
+    return {
+        "ok": True,
+        "checked_at": now_iso(),
+        "file": filename,
+        "sha256": doc.sha256,
+        "size": doc.size,
+        "verdict": verdict,
+        "score": score,
+        "headline": headline,
+        "summary": summary,
+        "counts": {"high": len(highs), "medium": len(mediums), "low": sum(1 for f in findings if f["severity"] == "low")},
+        "findings": findings,
+        "email": {
+            "from_name": doc.from_name, "from_addr": doc.from_addr, "from_domain": doc.from_domain,
+            "reply_to_addr": doc.reply_to_addr, "reply_to_domain": doc.reply_to_domain,
+            "return_path": doc.return_path, "to": doc.to, "subject": doc.subject,
+            "date": doc.date, "message_id": doc.message_id, "sender_ip": doc.sender_ip,
+            "received_count": len(doc.received), "received": doc.received[:8], "dkim_signatures": len(doc.dkim_headers),
+        },
+        "auth": auth or {},
+        "domain": domain_info,
+        "payments": payments,
+        "links": links,
+        "attachments": attachments,
+        "body_excerpt": (doc.body_text or "")[:1500],
+    }

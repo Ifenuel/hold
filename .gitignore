@@ -1,0 +1,16 @@
+# secrets and local data
+.env
+.env.*
+!.env.example
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# local case data
+data/
+*.sqlite3
+*.db
