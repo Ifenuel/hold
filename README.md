@@ -114,7 +114,7 @@ What the vault does about each part of the CIA triad:
 
 - Confidentiality: patient charts are encrypted with AES-256-GCM before they touch the database. The key lives in the data folder or in `HOLD_VAULT_KEY`, never in the database or the code. Passwords are hashed with scrypt. Reception sees demographics only; doctors and nurses see clinical fields.
 - Integrity: every edit makes a new version and keeps the old one. Each version carries a SHA-256 hash and is checked before it is read. Every sign-in, view, save, export and backup is appended to an audit log where each entry carries the hash of the one before it.
-- Availability: one command makes an encrypted backup. Restore checks the backup hash and writes a verified copy. The health endpoint and the audit page show the chain state and the last backup time.
+- Availability: one command makes an encrypted backup. Restore checks the backup hash and writes a verified copy. The audit page shows the chain state and the last backup time.
 
 What the vault does not do yet: it checks one clinic at a time, does not send a backup off the machine on its own, and the case export is JSON. Scheduled off-site backup, PDF case export and a Postgres option for large hospitals come next.
 
