@@ -34,6 +34,10 @@
         <label for="eml">Email file (.eml or text)</label>
         <div class="filebox"><input id="eml" type="file" name="file" accept=".eml,.txt,message/rfc822" required></div>
       </div>
+      <div>
+        <label for="password">Password for a locked PDF or Office file (optional)</label>
+        <input id="password" type="password" name="password" autocomplete="off" placeholder="Tried in memory only. Not saved.">
+      </div>
       <button class="btn primary" type="submit">Check this email</button>
     </form>
     <p class="wp-note mt-12">Every check counts toward today's limit. It resets the next day. A HOLD or CHECK result also creates an alert.</p>

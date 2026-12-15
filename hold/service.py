@@ -97,7 +97,7 @@ class Hold:
         return self.case_dir(case_id) / "recall.pdf"
 
     def check(self, raw: bytes, filename: str = "", org_id: str = "", extra_suppliers: list[dict] | None = None,
-              subject: str | None = None) -> dict:
+              subject: str | None = None, password: str = "") -> dict:
         if subject is None and not org_id:
             subject = "local"
         if subject:
@@ -111,7 +111,7 @@ class Hold:
         (cdir / "original.eml").write_bytes(raw)
 
         suppliers = self.suppliers(org_id) + list(extra_suppliers or [])
-        report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename)
+        report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename, password=password)
         report["case_id"] = case_id
         trusted = is_trusted_sender(self.db_path, org_id or "public",
                                     (report.get("email") or {}).get("from_addr", ""),

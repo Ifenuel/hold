@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+from .filescan import scan_file_path
 from .service import Hold, DailyLimitError
 
 
@@ -34,7 +35,14 @@ def main(argv=None) -> int:
     c.add_argument("files", nargs="+")
     c.add_argument("--json", action="store_true")
     c.add_argument("--offline", action="store_true")
+    c.add_argument("--password", default="", help="password for a locked PDF or Office file (used in memory only)")
     c.add_argument("--data-dir", default=None)
+
+    sf = sub.add_parser("scan", help="scan one file safely, including large files, images and disk images")
+    sf.add_argument("path")
+    sf.add_argument("--password", default="", help="password for a locked PDF or Office file")
+    sf.add_argument("--offline", action="store_true", help="skip live checks when the file is an email")
+    sf.add_argument("--json", action="store_true")
 
     s = sub.add_parser("suppliers", help="manage the suppliers and bank accounts you trust")
     s.add_argument("--data-dir", default=None)
@@ -111,7 +119,7 @@ def main(argv=None) -> int:
         bad = 0
         for f in args.files:
             try:
-                r = app.check(Path(f).read_bytes(), Path(f).name)
+                r = app.check(Path(f).read_bytes(), Path(f).name, password=getattr(args, "password", ""))
             except DailyLimitError as exc:
                 print(str(exc))
                 return 3
@@ -124,6 +132,43 @@ def main(argv=None) -> int:
             elif r["verdict"] == "CHECK" and bad == 0:
                 bad = 1
         return bad
+    if args.cmd == "scan":
+        pth = Path(args.path)
+        if pth.suffix.lower() in (".eml", ".msg") and pth.is_file():
+            try:
+                email_app = Hold(getattr(args, "data_dir", None), online=not args.offline)
+                r = email_app.check(pth.read_bytes(), pth.name, subject="", password=args.password)
+            except Exception as exc:
+                print("Scan failed: %s" % exc)
+                return 2
+            if args.json:
+                print(json.dumps(r, indent=2))
+            else:
+                _print_report(r)
+            return 2 if r["verdict"] == "HOLD" else (1 if r["verdict"] == "CHECK" else 0)
+        try:
+            rec = scan_file_path(args.path, password=args.password)
+        except Exception as exc:
+            print("Scan failed: %s" % exc)
+            return 2
+        if args.json:
+            print(json.dumps(rec, indent=2))
+        else:
+            print()
+            print("  %s  %s" % (rec["verdict"], rec["name"]))
+            print("  Size: %d bytes | kind: %s" % (rec["size"], rec["kind"]))
+            print("  SHA-256: %s" % rec["sha256"])
+            for f in rec["findings"]:
+                print("  [%s] %s" % (f["severity"].upper(), f["title"]))
+                print("      %s" % f["detail"])
+                if f.get("advice"):
+                    print("      -> %s" % f["advice"])
+            for n in rec.get("notes", []):
+                print("  Note: %s" % n)
+            if not rec["findings"]:
+                print("  No red flags found.")
+            print()
+        return 2 if rec["verdict"] == "HOLD" else (1 if rec["verdict"] == "CHECK" else 0)
     if args.cmd == "suppliers":
         app = Hold(args.data_dir)
         if args.action == "add":

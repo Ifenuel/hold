@@ -10,6 +10,7 @@ from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
 from .filescan import extract_passwords, scan_attachment
+from .iploc import lookup_ip
 from .linkscan import inspect_link
 from .qr import decode_qr_images, summarize_qr
 from .payments import (
@@ -23,7 +24,7 @@ from .payments import (
 
 SEVERITY_WEIGHT = {"high": 40, "medium": 15, "low": 5}
 
-RISKY_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".iso", ".img", ".zip", ".rar", ".7z", ".html", ".htm")
+RISKY_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".zip", ".rar", ".7z", ".html", ".htm")
 DANGEROUS_LINK_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".iso", ".img", ".msi", ".jar", ".docm", ".xlsm", ".html", ".htm")
 
 
@@ -89,7 +90,7 @@ def envelope_from_domain(addr: str) -> str:
 
 
 def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[str] | None = None,
-            online: bool = True, filename: str = "") -> dict:
+            online: bool = True, filename: str = "", password: str = "") -> dict:
     suppliers = suppliers or []
     own_domains = own_domains if own_domains is not None else list(config.OWN_DOMAINS)
     doc = parse_email(raw)
@@ -365,7 +366,10 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "Do not click. Open the site by typing its address yourself."))
 
     # A locked PDF is often sent with the password written in the same email.
+    # A password typed by the user is used in memory only and never saved.
     email_passwords = extract_passwords((doc.subject or "") + "\n" + (doc.body_text or ""))
+    if password and password.strip() and password.strip() not in email_passwords:
+        email_passwords = [password.strip()] + email_passwords
 
     # Look at what external links really open. Read bytes only; never run them.
     link_scans = []
@@ -401,6 +405,12 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     scans = []
     for att in doc.attachments:
         sc = scan_attachment(att.get("name", "attachment"), att.get("content_type", ""), att.get("data", b""), passwords=email_passwords)
+        scans.append(sc)
+        for f in sc.get("findings", []):
+            findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
+    # Inline images can carry hidden scripts, appended programs or image bombs too.
+    for img in doc.images:
+        sc = scan_attachment("%s (inline image)" % (img.get("name") or "inline-image"), img.get("content_type", ""), img.get("data", b""), passwords=email_passwords)
         scans.append(sc)
         for f in sc.get("findings", []):
             findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
@@ -484,10 +494,14 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
             uniq[f["code"]] = f
     findings = sorted(uniq.values(), key=lambda f: order[f["severity"]])
 
+    ip_location = lookup_ip(doc.sender_ip) if online else {
+        "ip": doc.sender_ip, "ok": False, "city": "", "region": "", "country": "", "provider": "",
+        "asn": "", "datacenter": False, "proxy": False, "note": "Offline mode: location lookup did not run."}
     auth = {
         "spf": spf, "dkim": dkim_res, "dmarc": dmarc,
         "server_seen": auth_results_summary(doc.auth_results), "auth_results_raw": doc.auth_results[:800],
         "sender_ip": doc.sender_ip,
+        "ip_location": ip_location,
         "envelope_from": envelope_from,
     }
     payments = {

@@ -14,7 +14,10 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app. It can also run o
 - **Reads QR codes in email images.** Hold decodes attached and inline images with zxing-cpp and Pillow. It pulls out the payee, UPI ID, bank account, bank name and amount, compares the account with the saved supplier account, and shows the decoded text in the finding and the evidence pack. A QR link that opens another domain is flagged too.
 - **Reads every attached file and file link for malware.** Hold checks the real file type, not only the name. It flags a file with two endings like `invoice.pdf.exe`, an archive with a hidden program, a script, a PDF with JavaScript, launch actions or embedded files, and a fake PDF that is not a PDF.
 - **Checks Office files for hidden content.** For `.docx`, `.xlsx` and `.pptx` files, Hold checks for a hidden macro project, embedded programs or web pages, and an outside template or link to a macro file.
-- **Opens locked PDFs safely when the email gives the password.** If the sender wrote the password in the same email, Hold reads it, tries it in memory, and scans the opened PDF for scripts, launch actions, embedded files and links. It does not save the password in the file record. If the password is unknown, Hold notes that the PDF is locked and does not false-flag it.
+- **Opens locked PDFs and Office files safely.** If the sender wrote the password in the same email, Hold reads it. If the password came in another message, the user can type it in the password box on the check page or send it in the API. Hold tries it in memory only, scans the opened file, and never saves the password in the file record. If the password is unknown, Hold notes that the file is locked and does not false-flag it.
+- **Checks images for hidden threats.** Hold reads the real image header, dimensions and metadata. It flags a fake image, an image bomb, script words in metadata, and a program, archive, PDF or script appended after the image end. It checks images attached to the email, inline images in the email body, and images embedded inside Office files.
+- **Checks disk images and large files read-only.** Hold reads MBR and GPT partition signatures and ISO 9660 file lists in disk image files. It scans every byte of large files in a stream for high-signal malware and script markers and hashes the whole file with SHA-256. It never mounts, opens or runs the file. Use `python -m hold.cli scan PATH` for a large file or disk image.
+- **Shows an approximate sender location when the IP is public.** Hold shows the sender IP, approximate city, region, country, internet provider and network number, with a clear note that it is an estimate. A VPN, proxy, mobile network or mail host can hide the real location, and Hold labels hosting or VPN exits when known.
 - **Reads where links really go.** For up to three external links in an email, Hold fetches a small part of the destination as data: up to 2 MB from each link, following up to four redirects. It never runs JavaScript, never opens a file and blocks private network addresses and odd ports. It catches a link that promises a document but opens a web page, a file behind a link with malware signs, and an unknown page that asks for a password. It skips known document viewers such as Google Drive, SharePoint, DocuSign, Dropbox and Box.
 - **Keeps evidence.** Hold stores the original email, a SHA-256 hash, a hash-chained custody log, a JSON report, a PDF evidence pack and a one-page bank recall letter with the case details filled in. The JSON report includes the link read results.
 - **Gives staff a call step.** Save the supplier phone number I already know, print a one-page call sheet with the questions to ask, and log the call outcome with the case and notes. If the supplier made no request, the email is fraud.
@@ -64,6 +67,8 @@ Hold does not have a paid customer study yet, so I will not invent a savings per
 - In healthcare, Microsoft reported **3,575 weekly attacks** on healthcare organisations and a **38 per cent increase** in one year. ([Microsoft Source EMEA, 13 March 2026](https://news.microsoft.com/source/emea/features/healthcare-under-attack-why-cybersecurity-is-now-critical-care))
 - Palo Alto Unit 42 tied **285 domains** to one BEC actor, many made to look like banks and companies. ([Unit 42, Operation Falcon II](https://unit42.paloaltonetworks.com/operation-falcon-ii-silverterrier-nigerian-bec/))
 
+I also wrote the full threat coverage and test status against each attack type, with the African data and sources, in [docs/security-tests.md](docs/security-tests.md).
+
 The simple arithmetic for a small business: one stopped BEC payment at the IC3 average is about **$123,000 kept**. One clinic that stops one fraudulent invoice in a year covers the time spent checking email many times over. The 2025 AFP survey shows the problem is common: spoofed email and invoice fraud are not rare events, they are the main route for payments fraud.
 
 ## Real results on real emails
@@ -85,6 +90,9 @@ After the last file and link checks, I tested these live:
 - A locked PDF with JavaScript and the password in the email: **HOLD, high active-content finding**.
 - A locked clean PDF with the password in the email: opened in memory, **clean**.
 - A locked PDF with no password: noted, **not false-flagged**.
+- A locked PDF opened with a password typed in the password box: **HOLD, high active-content finding**, and the password is not saved.
+- A locked Office file with an embedded macro and a typed password: **HOLD, high macro finding**.
+- A clean PNG image: **clean**. A fake JPG, an image with an EXE appended, an image with script metadata, and an image inside an Office file: **HOLD**.
 - Fifteen real PDF files, including Google Docs exports, UNILAG documents and my CU Boulder I-20: **zero flags**.
 
 Hold is one check, not a final verdict by itself. When money is on the line, call the person on the number I already have.
@@ -101,7 +109,9 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | dkimpy and cryptography | DKIM signature checks against the key in DNS. |
 | RDAP (rdap.org) and WHOIS | Real registry data for domain date and registrar. No API key. |
 | ReportLab | The PDF evidence pack, recall letter, call sheet and reports. |
-| pypdf | Reads the PDF object tree for JavaScript, launch actions and embedded files without false flags from normal font names. It also opens a locked PDF in memory when the password is written in the same email. |
+| pypdf | Reads the PDF object tree for JavaScript, launch actions and embedded files without false flags from normal font names. It also opens a locked PDF in memory with a password from the email or the password box. |
+| msoffcrypto-tool | Opens a locked modern Office file in memory with a password from the email or the password box, then checks the opened package for macros and embedded programs. |
+| ipwho.is | Looks up the approximate city, region, country and internet provider for a public sender IP. The result is labelled as an estimate, not proof of a person's address. |
 | Python zipfile and XML checks | Reads `.docx`, `.xlsx` and `.pptx` packages for hidden macro projects, embedded programs and external templates. |
 | zxing-cpp 3.2.2 and Pillow | Reads QR codes in attached and inline email images and extracts the payment details. |
 | SQLite and PostgreSQL | Stores suppliers, calls and cases locally, or in Postgres on a hosted server. |
@@ -114,9 +124,9 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | OWASP ZAP 2.17.1 | Active scan of the local app. Result: 0 high, 0 medium, 1 low. |
 | bandit | Python code scan. Result: 0 high, 3 medium, 19 low; the medium findings are the mail gateway binding to all interfaces so a mail server can reach it. |
 | OSV | Vulnerability database check for the pinned dependency. Result: 0 advisories. |
-| pytest | 86 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, locked PDFs, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, and lost temp-file recovery. |
+| pytest | 98 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, locked PDFs and Office files, image payloads, disk image ISO checks, a 33 MB stream scan, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, and lost temp-file recovery. |
 
-The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md).
+The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md). The threat coverage, test status for each attack type and the African threat data behind it are in [docs/security-tests.md](docs/security-tests.md).
 
 Hold does not upload emails or attachments to an outside malware checker. It reads the files itself. For up to three external links in a check, Hold fetches the destination as data from the site the link points to, such as a file-sharing host; it never runs that page or file. It blocks private network addresses. It does not fetch remote images or remote QR images. Hold sends alert and workspace emails through Brevo only when email is configured.
 
@@ -247,7 +257,7 @@ Before building, I checked the field. None of these do the whole job on one free
 - OpenEMR and similar open health record systems hold patient records, but they depend on a working database backup, and none of them give the same case: encrypted charts, hash-chained audit log, encrypted backup check and an email custody pack in one local app.
 - VirusTotal and large sandboxes can scan a password-protected file when the password is supplied, but they upload the document to an outside service. Hold reads files locally and does not upload them to a malware checker.
 
-The place Hold fits: the small clinic or firm that has no security team and no one to read headers. It runs as a cloud workspace for the team, or from one folder or USB stick where local data is needed, and it hands over proof a bank, the police or a data protection officer can read.
+The place Hold fits: the small clinic or firm that has no security team and no one to read headers. It runs as a cloud workspace for the team, or from one folder on an office computer where local data is needed. The offline first-response kit can run from a USB stick on a computer with Python installed. It hands over proof a bank, the police or a data protection officer can read.
 
 What is still not done, plainly:
 
@@ -256,9 +266,12 @@ What is still not done, plainly:
 - A HOLD is evidence for a decision, not a legal finding.
 - A QR code loaded from the internet instead of attached to the email is not downloaded, for privacy and safety; Hold flags it as unreadable. A blurry or cut-off QR image cannot be read.
 - Hold reads up to three external links and up to 2 MB from each; a link that times out, asks for a login, or is larger than that is not fully inspected.
-- A locked PDF is opened only when the sender wrote the password in the same email or the PDF uses an empty owner password. A locked PDF with an unknown password is noted and not read. Password-protected Office files are not unlocked.
+- A locked PDF or modern Office file is opened only when the sender wrote the password in the same email, the user types it in the password box, or the file uses an empty owner password. A locked file with an unknown password is noted and not read. Old `.doc`, `.xls` and `.ppt` unlock support depends on the format and was not tested on real files.
 - A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass. When money is on the line, call the person on the number I already have.
-- Hold does not make a bit-level disk image.
+- Hold does not make a bit-level copy of a physical drive. That needs a write blocker and a computer connected to the drive. Hold can scan an existing disk image file read-only with `hold scan disk.img`, including large images, MBR and GPT structure, ISO file lists and a full-byte marker scan. It does not parse every file system inside a disk image.
+- Hold checks images for fake headers, metadata scripts, decompression bombs and appended programs. It does not prove that an image has no hidden steganography, and it does not upload files to a full antivirus service.
+- The public cloud upload accepts an email up to 2 MB because of the host limit. Use the local command `hold scan PATH` for large files or disk images.
+- Hold shows an approximate IP city, country and provider when the sender IP is public. It cannot reveal a real location behind a VPN, proxy or mail provider, and it does not claim to.
 - The mail gateway has no STARTTLS of its own yet. Run it on the mail server or a private network, and let the mail server or a TLS proxy handle encryption on the public side.
 - The server guard is read-only. It reports weak spots, it does not patch software or remove viruses.
 - The patient vault does not run its own scheduled backup service, and a Postgres vault needs the database's own backup tool.
@@ -295,6 +308,23 @@ python -m hold.cli vault add-user --email admin@yourclinic.com --name "Your Name
 For a real clinic, set `HOLD_VAULT_KEY` (32 random bytes in base64) and keep a copy of it off the machine. Without it, Hold creates `data/vault.key` on first run.
 
 A self-installed copy starts on the same free limit: 25 checks a day. For a higher daily limit, a signed licence key can be placed in `HOLD_LICENSE_KEY` or saved as `data/hold-license.key`. A key without a valid signature is ignored and the limit stays at 25 a day.
+
+### How a paying customer gets a licence key
+
+I keep the Ed25519 signing key off GitHub in a private file. To make a key for a paying customer:
+
+```bash
+python3 tools/issue_licence.py --id "customer-001" --daily-limit 1000 --expires 2027-12-31 --private-key-file /path/to/hold-licence-private-key.txt
+```
+
+The `--id` can be a short alias instead of the customer's real name. The command prints one line: the signed licence key. Send that line to the customer. Never commit the private key.
+
+The customer uses the key in one of two ways:
+
+- **Self-installed copy:** put the key in `.env` as `HOLD_LICENSE_KEY=<key>`, or save the key text as `data/hold-license.key` in the Hold data folder. Restart Hold. The dashboard and daily check limit use the signed daily limit. An expired, edited or fake key is ignored and the limit falls back to 25 a day.
+- **Cloud workspace:** send me the workspace ID and the daily limit after payment. I set the plan through the master API, which changes the workspace daily limit. The workspace ID is shown on the dashboard.
+
+For example, a customer who needs 1,000 checks a day for one year gets a key with `daily_limit=1000` and an expiry date. A key with `daily_limit` below 25 is rejected. No card is charged from the site; payment is arranged directly, and the key is sent after payment is confirmed.
 
 ## Mail gateway: block phishing before delivery
 

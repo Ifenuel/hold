@@ -1724,3 +1724,243 @@ def test_cli_check_local_runs(tmp_path):
                        cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60)
     assert r.returncode in (0, 1, 2), r.stderr
     assert "HOLD" in r.stdout or "CHECK" in r.stdout or "OK" in r.stdout, r.stdout + r.stderr
+
+
+def test_image_scan_flags_fake_and_embedded_payload_and_passes_clean_png():
+    from io import BytesIO
+    from PIL import Image
+    from hold.filescan import scan_attachment
+    b = BytesIO(); Image.new("RGB", (12, 12), "white").save(b, "PNG")
+    clean = b.getvalue()
+    ok = scan_attachment("photo.png", "image/png", clean)
+    assert ok["safe"] and not ok["findings"]
+    bad = scan_attachment("photo.png", "image/png", clean + b"MZ" + b"\x90" * 80)
+    assert any(f["code"] == "image_embedded_payload" and f["severity"] == "high" for f in bad["findings"])
+    fake = scan_attachment("photo.jpg", "image/jpeg", b"MZ" + b"\x90" * 80)
+    assert any(f["severity"] == "high" for f in fake["findings"])
+
+
+def test_image_metadata_script_is_held():
+    from io import BytesIO
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+    from hold.filescan import scan_attachment
+    b = BytesIO(); info = PngInfo(); info.add_text("Comment", "<script>alert(1)</script>")
+    Image.new("RGB", (8, 8), "blue").save(b, "PNG", pnginfo=info)
+    sc = scan_attachment("banner.png", "image/png", b.getvalue())
+    assert any(f["code"] == "image_hidden_script" and f["severity"] == "high" for f in sc["findings"])
+
+
+def test_inline_image_payload_inside_email_is_held():
+    from io import BytesIO
+    from email.message import EmailMessage
+    from PIL import Image
+    b = BytesIO(); Image.new("RGB", (8, 8), "green").save(b, "PNG")
+    msg = EmailMessage()
+    msg["From"] = "Sender <sender@example.com>"
+    msg["To"] = "awoyoemmanuel12@gmail.com"
+    msg["Subject"] = "Hello"
+    msg["Message-ID"] = "<inline-img@example.com>"
+    msg.set_content("See the picture.")
+    msg.add_alternative("<p>See the picture.</p><img src=\"cid:pic1\">", subtype="html")
+    html_part = msg.get_payload()[1]
+    html_part.add_related(b.getvalue() + b"MZ" + b"\x90" * 100, maintype="image", subtype="png", cid="<pic1>", filename="pic1.png")
+    r = analyze(msg.as_bytes(), suppliers=[], online=False)
+    assert r["verdict"] == "HOLD"
+    assert any(f["code"] == "image_embedded_payload" for f in r["findings"])
+
+
+def test_manual_password_opens_locked_pdf_and_is_never_saved():
+    from io import BytesIO
+    from email.message import EmailMessage
+    from pypdf import PdfWriter
+    from pypdf.actions import JavaScript
+    msg = EmailMessage()
+    msg["From"] = "Sender <sender@example.com>"
+    msg["To"] = "awoyoemmanuel12@gmail.com"
+    msg["Subject"] = "Contract"
+    msg["Message-ID"] = "<manual-pw@example.com>"
+    msg.set_content("Contract attached.")
+    w = PdfWriter(); w.add_blank_page(200, 200); w.add_open_action(JavaScript("app.alert(1)")); w.encrypt("BoxPassword#7")
+    buf = BytesIO(); w.write(buf)
+    msg.add_attachment(buf.getvalue(), maintype="application", subtype="pdf", filename="Contract.pdf")
+    raw = msg.as_bytes()
+    without = analyze(raw, suppliers=[], online=False)
+    assert without["verdict"] == "OK"
+    with_pw = analyze(raw, suppliers=[], online=False, password="BoxPassword#7")
+    assert with_pw["verdict"] == "HOLD"
+    assert any(f["code"] == "pdf_active_content" for f in with_pw["findings"])
+    assert "BoxPassword#7" not in str(with_pw)
+
+
+def test_locked_office_opens_with_password_and_finds_macro():
+    from io import BytesIO
+    import zipfile
+    import msoffcrypto
+    from hold.filescan import scan_attachment
+    z = BytesIO()
+    with zipfile.ZipFile(z, "w") as zz:
+        zz.writestr("[Content_Types].xml", '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
+        zz.writestr("word/document.xml", "<w:document/>")
+        zz.writestr("word/vbaProject.bin", b"macro")
+    enc = BytesIO(); msoffcrypto.OfficeFile(BytesIO(z.getvalue())).encrypt("OfficePass#9", enc)
+    locked = enc.getvalue()
+    no_pw = scan_attachment("Offer.docx", "", locked)
+    assert not no_pw["findings"]
+    assert any("password-protected" in n for n in no_pw.get("notes", []))
+    with_pw = scan_attachment("Offer.docx", "", locked, passwords=["OfficePass#9"])
+    assert any(f["code"] == "macro_document" and f["severity"] == "high" for f in with_pw["findings"])
+
+
+def test_disk_image_iso_with_executable_is_held():
+    import struct
+    from hold.filescan import scan_attachment
+    # Minimal ISO 9660: volume descriptor at sector 16, root directory at sector 18.
+    img = bytearray(20 * 2048)
+    img[32768 + 1:32768 + 6] = b"CD001"
+    img[32768 + 156] = 34
+    img[32768 + 156 + 2:32768 + 156 + 6] = struct.pack("<I", 18)
+    img[32768 + 156 + 10:32768 + 156 + 14] = struct.pack("<I", 2048)
+    base = 18 * 2048
+    def rec(name, flags=0, ext=19, length=100):
+        r = bytearray(34 + len(name))
+        r[0] = len(r)
+        r[2:6] = struct.pack("<I", ext)
+        r[10:14] = struct.pack("<I", length)
+        r[25] = flags
+        r[32] = len(name)
+        r[33:33 + len(name)] = name
+        return bytes(r)
+    r0 = rec(b"\x00", flags=2)
+    img[base:base + len(r0)] = r0
+    r1 = rec(b"\x01", flags=2)
+    pos = base + len(r0)
+    img[pos:pos + len(r1)] = r1
+    pos += len(r1)
+    for name in (b"readme.txt", b"setup.exe"):
+        r = rec(name)
+        img[pos:pos + len(r)] = r
+        pos += len(r)
+    sc = scan_attachment("installer.iso", "", bytes(img))
+    assert any(f["code"] == "disk_image_payload" and f["severity"] == "high" for f in sc["findings"])
+
+
+def test_large_file_stream_scans_every_byte(tmp_path):
+    from hold.filescan import scan_file_path
+    p = tmp_path / "huge.bin"
+    with open(p, "wb") as f:
+        f.write(b"A" * (33 * 1024 * 1024))
+        f.write(b"powershell -enc ZZZ")
+    r = scan_file_path(p)
+    assert r["verdict"] == "HOLD"
+    assert r["size"] > 33 * 1024 * 1024
+    assert len(r["sha256"]) == 64
+    assert any(f["code"] == "file_malware_marker" for f in r["findings"])
+
+
+def test_ip_location_hidden_for_private_and_online_engine_report(monkeypatch):
+    from hold.iploc import lookup_ip
+    assert lookup_ip("127.0.0.1")["ok"] is False
+    assert "private" in lookup_ip("127.0.0.1")["note"].lower()
+    import hold.engine as eng
+    monkeypatch.setattr(eng, "lookup_ip", lambda ip: {"ip": ip, "ok": True, "city": "Lagos", "region": "Lagos", "country": "Nigeria", "provider": "MTN Nigeria", "asn": "29465", "datacenter": False, "proxy": False, "note": "Approximate network location."})
+    raw = b"From: A <a@example.com>\r\nTo: b@example.com\r\nSubject: Hello\r\nDate: Tue, 15 Dec 2026 10:00:00 +0000\r\nMessage-ID: <loc@example.com>\r\n\r\nHello."
+    r = analyze(raw, suppliers=[], online=True)
+    assert r["auth"]["ip_location"]["city"] == "Lagos"
+    assert r["auth"]["ip_location"]["provider"] == "MTN Nigeria"
+
+
+def test_web_and_api_password_box_open_locked_pdf(tmp_path, monkeypatch):
+    from io import BytesIO
+    from email.message import EmailMessage
+    from pypdf import PdfWriter
+    from pypdf.actions import JavaScript
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    import re as _re
+    msg = EmailMessage()
+    msg["From"] = "Sender <sender@example.com>"
+    msg["To"] = "awoyoemmanuel12@gmail.com"
+    msg["Subject"] = "Signed contract"
+    msg["Message-ID"] = "<web-pw@example.com>"
+    msg.set_content("Contract attached. The password is in a separate message.")
+    w = PdfWriter(); w.add_blank_page(200, 200); w.add_open_action(JavaScript("app.alert(1)")); w.encrypt("TypedPass#5")
+    buf = BytesIO(); w.write(buf)
+    msg.add_attachment(buf.getvalue(), maintype="application", subtype="pdf", filename="Contract.pdf")
+    eml = msg.as_bytes().decode("utf-8", errors="replace")
+    monkeypatch.setenv("HOLD_API_KEY", "test-key-123")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    page = c.get("/")
+    assert 'name="password"' in page.text and "locked PDF or Office" in page.text
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    r = c.post("/check", data={"raw": eml, "password": "TypedPass#5", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    case = c.get(r.headers["location"])
+    assert "The PDF contains active code" in case.text
+    assert "TypedPass#5" not in case.text
+    api = c.post("/api/v1/check", json={"raw": eml, "password": "TypedPass#5"}, headers={"x-api-key": "test-key-123"})
+    assert api.status_code == 200
+    assert any(f["code"] == "pdf_active_content" for f in api.json()["findings"])
+    assert "TypedPass#5" not in api.text
+
+
+def test_web_security_attacks_xss_sqli_headers_and_traversal(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    import re as _re
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/")
+    h = {k.lower(): v for k, v in r.headers.items()}
+    assert h["x-content-type-options"] == "nosniff"
+    assert h["x-frame-options"] == "DENY"
+    assert "default-src 'self'" in h["content-security-policy"]
+    assert "frame-ancestors 'none'" in h["content-security-policy"]
+    # SQL injection in login must not sign in.
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/team").text).group(1)
+    r = c.post("/team/login", data={"email": "' OR 1=1 --", "password": "x", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 401
+    # Stored XSS in a supplier name must be escaped on the page.
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/suppliers").text).group(1)
+    payload = '<script>alert(1)</script>'
+    r = c.post("/suppliers/add", data={"name": payload, "domain": "acme.test", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/suppliers").text
+    assert payload not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    # Missing CSRF token is rejected.
+    r = c.post("/check", data={"raw": "From: a@b.c\r\n\r\nHello"}, follow_redirects=False)
+    assert r.status_code == 403
+    # Path traversal must not return system files.
+    r = c.get("/static/../../etc/passwd")
+    assert r.status_code in (400, 404)
+    assert "root:" not in r.text
+
+
+def test_office_embedded_image_payload_is_held():
+    from io import BytesIO
+    import zipfile
+    from PIL import Image
+    from hold.filescan import scan_attachment
+    b = BytesIO(); Image.new("RGB", (8, 8), "white").save(b, "PNG")
+    z = BytesIO()
+    with zipfile.ZipFile(z, "w") as zz:
+        zz.writestr("[Content_Types].xml", "<Types/>")
+        zz.writestr("word/document.xml", "<w:document/>")
+        zz.writestr("word/media/pic.png", b.getvalue() + b"MZ" + b"\x90" * 80)
+    sc = scan_attachment("Offer.docx", "", z.getvalue())
+    assert any(f["code"] == "image_embedded_payload" and f["severity"] == "high" for f in sc["findings"])
+
+
+def test_mbr_disk_image_without_threat_marker_is_check_not_high():
+    import struct
+    from hold.filescan import scan_attachment
+    img = bytearray(1024)
+    img[446 + 4] = 0x83
+    img[446 + 8:446 + 12] = struct.pack("<I", 2048)
+    img[446 + 12:446 + 16] = struct.pack("<I", 1000)
+    img[510:512] = b"\x55\xaa"
+    sc = scan_attachment("evidence.img", "", bytes(img))
+    codes = [f["code"] for f in sc["findings"]]
+    assert "disk_image_attachment" in codes
+    assert not any(f["severity"] == "high" for f in sc["findings"])

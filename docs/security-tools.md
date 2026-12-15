@@ -5,7 +5,7 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 86 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 98 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
 chain, the supplier call sheet, the patient vault, the mail gateway, the server guard,
 attachment checks, external link checks and locked PDFs.
@@ -85,12 +85,17 @@ mailbox sends a perfect email that keeps the same bank account, has no bad link 
 for nothing unusual, it can pass. That is why Hold tells staff to call the saved number
 before money moves. The call sheet and the call log exist for that step.
 
-Hold reads up to three external links and up to 2 MB from each. A locked PDF is read only
-when the password is written in the same email or the PDF uses an empty owner password.
-A locked PDF with an unknown password is noted and not read. Password-protected Office
-files are not unlocked.
+Hold reads up to three external links and up to 2 MB from each. A locked PDF or modern
+Office file opens only when the password is in the same email, typed in the password box
+or not needed. The password is used in memory and never saved. A locked file with an
+unknown password is noted and not read. Old `.doc`, `.xls` and `.ppt` formats were not
+tested on real files.
+
+Image checks read the real header, metadata and bytes after the end of the image. Disk
+image checks read MBR, GPT and ISO 9660 structure and scan every byte of large files in a
+stream. See [security-tests.md](security-tests.md) for each attack type and its test status.
 
 ## Before a clinic pilot
 
-A person outside my team has not tested Hold yet. A clinic pilot should run on a copy of
+No independent person has tested Hold yet. A clinic pilot should run on a copy of
 real mail with the clinic's permission before it blocks live mail.

@@ -250,6 +250,11 @@
               <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;Date: Tue, 15 Dec 2026 09:00:00 +0100&#10;..."></textarea>
               <div class="hint">Paste the whole message: From, Reply-To, Subject and the rest. Without headers the mail checks cannot run.</div>
             </div>
+            <div class="field">
+              <label for="password">Password for a locked PDF or Office file (optional)</label>
+              <input id="password" type="password" name="password" autocomplete="off" placeholder="Only if you know it. It is not saved.">
+              <div class="hint">Hold tries this password in memory to read a locked file. It is never saved or shown in the case.</div>
+            </div>
             <div class="form-actions">
               <button class="btn btn-blue" type="submit">Check this email <span class="arrow" aria-hidden="true">→</span></button>
               <span class="small">free · no sign-up · evidence kept</span>

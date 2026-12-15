@@ -155,7 +155,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return None
 
     @app.post("/check")
-    async def check(request: Request, raw: str = Form(""), file: UploadFile | None = File(None), csrf_token: str = Form("")):
+    async def check(request: Request, raw: str = Form(""), file: UploadFile | None = File(None), password: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -185,7 +185,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         else:
             subject = _public_check_subject(request)
         try:
-            report = hold.check(data, name, org_id=org_id, subject=subject)
+            report = hold.check(data, name, org_id=org_id, subject=subject, password=password)
         except DailyLimitError as exc:
             return RedirectResponse("/?error=" + quote_plus(str(exc)) + "#check", status_code=303)
         return RedirectResponse("/case/" + report["case_id"], status_code=303)
@@ -296,7 +296,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.post("/api/v1/check")
     async def api_check(request: Request, file: UploadFile | None = File(None), expected_account: str = Form(""),
-                        expected_bank: str = Form(""), expected_domain: str = Form(""), supplier: str = Form("")):
+                        expected_bank: str = Form(""), expected_domain: str = Form(""), supplier: str = Form(""),
+                        password: str = Form("")):
         wanted = os.environ.get("HOLD_API_KEY", "")
         given = request.headers.get("x-api-key", "")
         is_master = bool(wanted and given and hmac.compare_digest(given, wanted))
@@ -324,6 +325,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 expected_bank = body.get("expected_bank", expected_bank) or expected_bank
                 expected_domain = body.get("expected_domain", expected_domain) or expected_domain
                 supplier = body.get("supplier", supplier) or supplier
+                password = body.get("password", password) or password
         if not data or len(data) > MAX_BYTES:
             return JSONResponse({"detail": "Send a .eml file or raw email text under 2 MB."}, status_code=422, headers=SECURITY_HEADERS)
         if b"From:" not in data[:20000] and b"from:" not in data[:20000]:
@@ -337,7 +339,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 team.consume_check(org["id"])
             except TeamError as exc:
                 return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=SECURITY_HEADERS)
-        report = hold.check(data, name, org_id=org["id"] if org else "", extra_suppliers=extra, subject="")
+        report = hold.check(data, name, org_id=org["id"] if org else "", extra_suppliers=extra, subject="", password=password)
         if org and report["verdict"] in ("HOLD", "CHECK"):
             subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
             sender = (report.get("email") or {}).get("from_addr", "") or "unknown sender"
@@ -584,7 +586,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.post("/team/check")
     @app.post("/app/check")
-    async def team_check(request: Request, file: UploadFile | None = File(None), csrf_token: str = Form("")):
+    async def team_check(request: Request, file: UploadFile | None = File(None), password: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -610,7 +612,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.consume_check(actor["org_id"])
         except TeamError as exc:
             return RedirectResponse("/team?err=" + quote_plus(str(exc)), status_code=303)
-        report = hold.check(data, name, org_id=actor["org_id"], subject="")
+        report = hold.check(data, name, org_id=actor["org_id"], subject="", password=password)
         if report["verdict"] in ("HOLD", "CHECK"):
             subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
             sender = (report.get("email") or {}).get("from_addr", "") or "unknown sender"
