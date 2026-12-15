@@ -157,6 +157,7 @@ function scanInbox() {
         body = JSON.parse(resp.getContentText());
       } catch (err) { body = null; }
       if (body) seen[id] = true;
+      Logger.log("Hold scan message=" + id + " from=" + from + " subject=" + subject + " verdict=" + (body ? body.verdict : "none") + " case=" + (body ? body.case_id : ""));
       if (body && body.verdict && (body.verdict === "HOLD" || body.verdict === "CHECK")) {
         var summary = (body.summary || []).join(" ");
         var link = "https://hold-woad.vercel.app/case/" + body.case_id;
@@ -165,6 +166,7 @@ function scanInbox() {
           "<p>From: " + escapeHoldHtml(from) + "</p>" +
           "<p><a href=\"" + escapeHoldHtml(link) + "\">Open case and PDFs</a></p>";
         MailApp.sendEmail(myEmail, "[Hold] " + body.verdict + ": " + subject, summary + "\n\nOpen: " + link, { htmlBody: html });
+        Logger.log("Hold alert sent to=" + myEmail + " case=" + body.case_id);
       }
     });
   });

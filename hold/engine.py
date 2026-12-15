@@ -24,6 +24,24 @@ SEVERITY_WEIGHT = {"high": 40, "medium": 15, "low": 5}
 RISKY_EXT = (".exe", ".scr", ".bat", ".cmd", ".js", ".jse", ".vbs", ".ps1", ".lnk", ".hta", ".iso", ".img", ".zip", ".rar", ".7z", ".html", ".htm")
 
 
+
+# Common platforms that legitimate senders link to for help, apps, social pages and
+# file sharing. A link to one of these is not a domain mismatch by itself.
+_BENIGN_LINK_DOMAINS = (
+    "google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "youtu.be",
+    "apple.com", "microsoft.com", "live.com", "office.com", "linkedin.com",
+    "facebook.com", "fb.com", "instagram.com", "twitter.com", "x.com", "whatsapp.com", "wa.me",
+    "github.com", "githubusercontent.com", "zoom.us", "dropbox.com", "box.com",
+    "adobe.com", "paypal.com", "stripe.com", "paystack.com", "flutterwave.com",
+    "mailchimp.com", "brevo.com", "sendgrid.net", "w3.org",
+)
+
+
+def _benign_link_domain(domain: str) -> bool:
+    d = (domain or "").lower().strip(".")
+    return any(d == b or d.endswith("." + b) for b in _BENIGN_LINK_DOMAINS)
+
+
 def _finding(code: str, severity: str, title: str, detail: str, advice: str = "") -> dict:
     return {"code": code, "severity": severity, "title": title, "detail": detail, "advice": advice}
 
@@ -252,11 +270,11 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     links_out = []
     for ln in doc.urls[:30]:
         dom = ln.domain
-        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain))
+        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain) and not _benign_link_domain(dom))
         links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch, "source": "email"})
     for q in qr_links:
         dom = q.get("domain", "")
-        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain))
+        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain) and not _benign_link_domain(dom))
         links_out.append({"url": q.get("url", "")[:300], "domain": dom, "text": "QR code in " + q.get("source", "image"),
                           "mismatch": mismatch, "source": "qr code"})
     if qr_links and any(l["mismatch"] for l in links_out if l["source"] == "qr code"):
