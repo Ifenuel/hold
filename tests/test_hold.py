@@ -2172,3 +2172,73 @@ def test_gmail_network_note_explains_server_location(monkeypatch):
     assert r["datacenter"] is True
     assert "Gmail" in r["note"] and "does not prove the sender is in Finland" in r["note"]
     assert "Google LLC" in r["note"]
+
+
+# --- forwarded mail and collaboration invites ---
+
+def _forwarded_mail(inner_from, subject, body):
+    msg = EmailMessage()
+    msg["From"] = "Forwarder <forwarder@example.com>"
+    msg["To"] = "owner@example.com"
+    msg["Subject"] = "Fwd: " + subject
+    msg["Date"] = "Tue, 15 Dec 2026 23:09:21 +0100"
+    msg.set_content("---------- Forwarded message ---------\r\n"
+                    "From: %s\r\n"
+                    "Date: Tue, 15 Dec 2026 at 23:08\r\n"
+                    "Subject: %s\r\n"
+                    "To: <forwarder@example.com>\r\n\r\n%s" % (inner_from, subject, body))
+    return msg.as_bytes()
+
+
+def test_parse_forwarded_headers_from_quoted_text():
+    raw = _forwarded_mail("Slack <no-reply-abc@slack.com>", "Invite to Slack", "Body")
+    doc = parse_email(raw)
+    assert doc.from_addr == "forwarder@example.com"
+    assert doc.forwarded["from_addr"] == "no-reply-abc@slack.com"
+    assert doc.forwarded["from_domain"] == "slack.com"
+    assert doc.forwarded["from_name"] == "Slack"
+
+
+def test_forwarded_slack_invite_with_evernote_lure_is_held():
+    body = (
+        "Kayla Ruhle has invited you to edit a document in Slack\r\n"
+        "Writing business proposals for online reading\r\n"
+        "https://share.evernote.com/note/29b27685-3d4d-1f38-432e-1acc7aede4c4\r\n"
+        "Accept Invitation\r\n"
+        "https://join.slack.com/t/workspace87a4-73e6219/invite/enQtMTI5MTA0MzQ1\r\n"
+        "Free and no setup required.\r\n"
+        "This invitation expires in *30* days.\r\n"
+        "Invited by denis675210@corporgltd01.buzz. Once you join, visit the workspace any time at https://workspace87a4-73e6219.slack.com/.\r\n"
+        "Our Blog https://slackhq.com | Policies https://slack.com/legal\r\n"
+    )
+    raw = _forwarded_mail("Slack <no-reply-abc@slack.com>",
+                          "Kayla Ruhle has invited you to edit a document in Slack", body)
+    r = analyze(raw, online=False, filename="forwarded-slack-lure.eml")
+    codes = {f["code"]: f for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert r["score"] >= 40
+    assert codes["risky_inviter"]["severity"] == "high"
+    assert codes["cross_service_document"]["severity"] == "high"
+    assert codes["random_workspace"]["severity"] == "low"
+    assert codes["link_mismatch"]["severity"] in ("low", "medium")
+    assert "from slack.com" in codes["link_mismatch"]["detail"]
+    assert all("gmail.com" not in f["detail"] for f in r["findings"])
+    assert r["forwarded"]["from_domain"] == "slack.com"
+    assert any("Forwarded message" in s for s in r["summary"])
+
+
+def test_clean_forwarded_slack_invite_is_not_flagged():
+    body = (
+        "Alice has invited you to join the Acme workspace on Slack.\r\n"
+        "Accept Invitation\r\n"
+        "https://join.slack.com/t/acme-team/invite/enQtMTI5MTA0MzQ1\r\n"
+        "Visit the workspace any time at https://acme-team.slack.com/.\r\n"
+        "Invited by alice@acme.com.\r\n"
+        "Policies https://slack.com/legal | Help Center https://slack.com/help\r\n"
+    )
+    raw = _forwarded_mail("Slack <no-reply-abc@slack.com>",
+                          "Alice has invited you to join the Acme workspace on Slack", body)
+    r = analyze(raw, online=False, filename="forwarded-slack-clean.eml")
+    codes = {f["code"] for f in r["findings"]}
+    assert r["verdict"] == "OK"
+    assert not ({"risky_inviter", "cross_service_document", "random_workspace", "link_mismatch"} & codes)

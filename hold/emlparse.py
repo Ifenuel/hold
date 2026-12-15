@@ -54,6 +54,7 @@ class EmailDoc:
     has_html: bool = False
     from_parse_failed: bool = False
     dkim_headers: list[str] = field(default_factory=list)
+    forwarded: dict = field(default_factory=dict)
 
 
 class _TextAndLinks(HTMLParser):
@@ -217,6 +218,7 @@ def parse_email(raw: bytes) -> EmailDoc:
         doc.urls.extend(parser.links)
 
     doc.body_text = "\n".join(t for t in texts if t).strip()
+    doc.forwarded = _parse_forwarded(doc.body_text)
 
     for m in URL_RE.findall(doc.body_text):
         doc.urls.append(Link(url=m))
@@ -234,6 +236,61 @@ def parse_email(raw: bytes) -> EmailDoc:
         clean_links.append(link)
     doc.urls = clean_links
     return doc
+
+
+_FORWARD_SEP_RE = re.compile(
+    r"(?im)^\s*(?:[-=_*]{2,}\s*(?:Forwarded message|Original message)\s*[-=_*]{2,}|Begin forwarded message:)\s*$"
+)
+
+
+def _parse_forwarded(text: str) -> dict:
+    """Read the quoted headers of an inline forwarded message.
+
+    A forwarded copy carries the forwarder in the real From header. The
+    original sender only exists in the quoted text, so content and link checks
+    need these fields to avoid blaming the forwarder for every external link.
+    """
+    if not text:
+        return {}
+    m = _FORWARD_SEP_RE.search(text)
+    if not m:
+        return {}
+    lines = text[m.end(): m.end() + 2500].splitlines()
+    fields: dict[str, str] = {}
+    started = False
+    last_key = ""
+    for line in lines:
+        s = line.strip()
+        if not s:
+            if started:
+                break
+            continue
+        hm = re.match(r"^(From|Date|Subject|To|Cc|Reply-To|Sender):\s*(.*)$", s, re.I)
+        if hm:
+            started = True
+            last_key = hm.group(1).lower()
+            fields[last_key] = hm.group(2).strip()
+            continue
+        if started and line[:1] in (" ", "\t") and last_key:
+            fields[last_key] = (fields[last_key] + " " + s).strip()
+            continue
+        if started:
+            break
+    if not fields.get("from"):
+        return {}
+    name, addr = parseaddr(fields["from"])
+    addr = _clean_addr(str(addr or ""))
+    dom = _domain_of(addr)
+    if not addr and not dom:
+        return {}
+    return {
+        "from_name": str(name or "").strip(),
+        "from_addr": addr,
+        "from_domain": dom,
+        "subject": fields.get("subject", ""),
+        "date": fields.get("date", ""),
+        "to": fields.get("to", ""),
+    }
 
 
 def _ip_from_auth_results(ar: str) -> str:

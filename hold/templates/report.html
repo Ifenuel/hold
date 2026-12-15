@@ -76,6 +76,9 @@
         <div class="panel">
           <div class="rows">
             <div class="row"><div class="rk">From</div><div class="rv">{{ r.email.from_name }} &lt;{{ r.email.from_addr }}&gt;</div></div>
+            {% if r.forwarded and r.forwarded.from_addr %}
+            <div class="row"><div class="rk">Forwarded sender</div><div class="rv">{{ r.forwarded.from_name }} &lt;{{ r.forwarded.from_addr }}&gt;<div class="muted">Read from the quoted text. Authentication below applies to the forwarder.</div></div></div>
+            {% endif %}
             <div class="row"><div class="rk">Reply-To</div><div class="rv">{{ r.email.reply_to_addr or "—" }}</div></div>
             <div class="row"><div class="rk">Return-Path</div><div class="rv">{{ r.email.return_path or "—" }}</div></div>
             <div class="row"><div class="rk">Subject</div><div class="rv">{{ r.email.subject or "(none)" }}</div></div>

@@ -73,7 +73,7 @@ _BENIGN_LINK_DOMAINS = (
     "mailchimp.com", "brevo.com", "sendgrid.net", "w3.org",
     "docusign.com", "docusign.net", "adobesign.com", "hellosign.com", "hubspot.com",
     "sharepoint.com", "icloud.com", "egnyte.com", "sharefile.com", "salesforce.com",
-    "calendly.com", "notion.so", "slack.com", "amazon.com",
+    "calendly.com", "notion.so", "slack.com", "slackhq.com", "amazon.com",
 )
 
 
@@ -81,6 +81,76 @@ def _benign_link_domain(domain: str) -> bool:
     d = (domain or "").lower().strip(".")
     return any(d == b or d.endswith("." + b) for b in _BENIGN_LINK_DOMAINS)
 
+
+
+# Invitation and shared-document lures often use a real service (Slack, Google
+# Docs, Dropbox) and hide the harmful content on a second service. These lists
+# stay short and only cover services with well-known invite mail.
+_INVITE_SERVICES = (
+    ("Slack", ("slack.com",), ("slack",)),
+    ("Google Docs", ("google.com",), ("google docs", "google drive")),
+    ("Microsoft 365", ("sharepoint.com", "onedrive.live.com", "microsoft.com", "office.com"), ("sharepoint", "onedrive", "microsoft 365", "microsoft teams")),
+    ("Dropbox", ("dropbox.com",), ("dropbox",)),
+    ("Notion", ("notion.so",), ("notion",)),
+    ("Canva", ("canva.com",), ("canva",)),
+    ("Figma", ("figma.com",), ("figma",)),
+)
+
+_DOC_PLATFORMS = (
+    ("Evernote", ("evernote.com",)),
+    ("Notion", ("notion.so",)),
+    ("Google Drive", ("drive.google.com", "docs.google.com")),
+    ("Dropbox", ("dropbox.com",)),
+    ("Box", ("box.com",)),
+    ("OneDrive", ("onedrive.live.com", "sharepoint.com")),
+    ("Canva", ("canva.com",)),
+    ("Figma", ("figma.com",)),
+)
+
+_RISKY_INVITE_TLDS = {
+    "buzz", "click", "sbs", "cfd", "icu", "rest", "monster", "quest", "bar", "bond",
+    "cyou", "lol", "top", "xyz", "cc", "to", "ws", "pw", "tk", "ml", "ga", "cf", "gq",
+}
+
+
+def _domain_matches(domain: str, suffixes: tuple[str, ...]) -> bool:
+    d = (domain or "").lower().strip(".")
+    return any(d == x or d.endswith("." + x) for x in suffixes)
+
+
+def _invite_service(forwarded: dict) -> tuple[str, tuple[str, ...]] | None:
+    dom = (forwarded.get("from_domain") or "").lower()
+    name = (forwarded.get("from_name") or "").lower()
+    for label, domains, words in _INVITE_SERVICES:
+        if _domain_matches(dom, domains) or any(w in name for w in words):
+            return label, domains
+    return None
+
+
+def _inviter_address(body: str) -> str:
+    m = re.search(r"(?i)\binvited by\s+([^\n]{1,200})", body or "")
+    if not m:
+        return ""
+    em = re.search(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", m.group(1))
+    return em.group(0).strip(".,;:)").lower() if em else ""
+
+
+def _doc_platform(domain: str) -> str:
+    for label, suffixes in _DOC_PLATFORMS:
+        if _domain_matches(domain, suffixes):
+            return label
+    return ""
+
+
+def _random_slack_workspace(links: list[dict]) -> str:
+    for l in links:
+        dom = (l.get("domain") or "").lower()
+        if dom.endswith(".slack.com"):
+            sub = dom[:-len(".slack.com")]
+            if re.match(r"^(?:workspace|team|ws)[0-9a-z]{3,}-[0-9a-f]{5,}$", sub) or re.match(r"^[a-z]+[0-9a-f]{4,}-[0-9a-f]{6,}$", sub):
+                if re.search(r"\d", sub):
+                    return dom
+    return ""
 
 def _finding(code: str, severity: str, title: str, detail: str, advice: str = "") -> dict:
     return {"code": code, "severity": severity, "title": title, "detail": detail, "advice": advice}
@@ -113,6 +183,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     suppliers = suppliers or []
     own_domains = own_domains if own_domains is not None else list(config.OWN_DOMAINS)
     doc = parse_email(raw)
+    forwarded = getattr(doc, "forwarded", {}) or {}
+    claim_domain = (forwarded.get("from_domain") or doc.from_domain or "").lower()
     findings: list[dict] = []
 
     if doc.from_parse_failed:
@@ -343,20 +415,20 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     links_out = []
     for ln in doc.urls[:30]:
         dom = ln.domain
-        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain) and not _benign_link_domain(dom))
+        mismatch = bool(dom and claim_domain and not same_org(dom, claim_domain) and not _benign_link_domain(dom))
         links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch,
                           "source": "email", "url_ext": _url_file_ext(ln.url), "text_ext": _text_file_ext(ln.text),
                           "file_host": _is_file_host(dom)})
     for q in qr_links:
         dom = q.get("domain", "")
-        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain) and not _benign_link_domain(dom))
+        mismatch = bool(dom and claim_domain and not same_org(dom, claim_domain) and not _benign_link_domain(dom))
         links_out.append({"url": q.get("url", "")[:300], "domain": dom, "text": "QR code in " + q.get("source", "image"),
                           "mismatch": mismatch, "source": "qr code", "url_ext": _url_file_ext(q.get("url", "")),
                           "text_ext": "", "file_host": _is_file_host(dom)})
     if qr_links and any(l["mismatch"] for l in links_out if l["source"] == "qr code"):
         bad_qr = sorted({l["domain"] for l in links_out if l["source"] == "qr code" and l["mismatch"]})
         findings.append(_finding("qr_link_mismatch", "medium", "A QR code opens a different domain",
-                                 "The email says it is from %s but a QR code in it opens %s." % (doc.from_domain, ", ".join(bad_qr[:4])),
+                                 "The email says it is from %s but a QR code in it opens %s." % (claim_domain, ", ".join(bad_qr[:4])),
                                  "Do not scan the code. Open the site by typing its address yourself."))
 
     local_from = (doc.from_addr or "").split("@")[0].lower()
@@ -364,7 +436,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     bad_links = [l for l in links_out if l["mismatch"]]
     # File checks look at every link outside the sender domain, including common
     # platforms. A fake PDF hosted on a normally safe site is still a fake PDF.
-    external_links = [l for l in links_out if l["domain"] and doc.from_domain and not same_org(l["domain"], doc.from_domain)]
+    external_links = [l for l in links_out if l["domain"] and claim_domain and not same_org(l["domain"], claim_domain)]
     flagged_urls = set()
     if external_links:
         for l in external_links:
@@ -385,18 +457,75 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                 break
             if l["file_host"] and (uext in DANGEROUS_LINK_EXT or not auth_all_pass):
                 findings.append(_finding("file_host_link", "medium", "The link downloads a file from a file-sharing host",
-                                         "The email says it is from %s but the file link opens %s." % (doc.from_domain, l["domain"]),
+                                         "The email says it is from %s but the file link opens %s." % (claim_domain, l["domain"]),
                                          "Do not click. Ask the sender to send the file through a channel you already trust."))
                 break
             if l["file_host"] and not uext and not auth_all_pass:
                 findings.append(_finding("file_host_link", "medium", "The link opens a file-sharing account",
-                                         "The email says it is from %s but the link opens %s." % (doc.from_domain, l["domain"]),
+                                         "The email says it is from %s but the link opens %s." % (claim_domain, l["domain"]),
                                          "Do not click. Confirm with the sender on a channel you already trust."))
                 break
+    # Forwarded content: read the quoted sender and judge links against that
+    # sender, not against the Gmail or work account that pressed Forward.
+    forwarded_inviter_risk = ""
+    random_workspace = ""
+    if forwarded:
+        service = _invite_service(forwarded)
+        inviter = _inviter_address(doc.body_text)
+        if inviter:
+            inv_dom = inviter.rsplit("@", 1)[-1].lower()
+            local = inviter.split("@", 1)[0]
+            tld = inv_dom.rsplit(".", 1)[-1] if "." in inv_dom else ""
+            digits = len(re.findall(r"\d", local))
+            risky_tld = tld in _RISKY_INVITE_TLDS
+            odd_handle = digits >= 5 or (len(local) >= 8 and digits >= 3)
+            if not same_org(inv_dom, claim_domain) and (risky_tld or odd_handle):
+                forwarded_inviter_risk = "high" if (risky_tld and odd_handle) else "medium"
+                bits = []
+                if risky_tld:
+                    bits.append("the inviter uses .%s, a cheap domain often used for bulk invites" % tld)
+                if odd_handle:
+                    bits.append("the name has %d digits" % digits)
+                findings.append(_finding(
+                    "risky_inviter", forwarded_inviter_risk,
+                    "The invitation names an outside sender on a suspicious address",
+                    "Invited by %s. %s. The message says it comes from %s." % (
+                        inviter, "; ".join(bits[:2]).capitalize(), service[0] if service else (forwarded.get("from_name") or claim_domain)),
+                    "Do not accept the invite or open the document. Confirm with the person by phone or in an app you already use."))
+        if service and service[0] == "Slack":
+            random_workspace = _random_slack_workspace(links_out)
+            if random_workspace:
+                findings.append(_finding(
+                    "random_workspace", "low", "The Slack workspace name looks auto-generated",
+                    "The invite opens %s. Real teams usually choose a name like their company, not a long mix of letters and numbers." % random_workspace,
+                    "Open Slack yourself and check for the workspace. Do not accept an invite from a stranger."))
+        if service:
+            cross = []
+            for l in links_out:
+                dom = l.get("domain") or ""
+                if not dom:
+                    continue
+                platform = _doc_platform(dom)
+                if platform and not _domain_matches(dom, service[1]):
+                    if platform != service[0] and dom not in [x[1] for x in cross]:
+                        cross.append((platform, dom))
+            if cross:
+                platform, dom = cross[0]
+                sev = "high" if (forwarded_inviter_risk or random_workspace) else "medium"
+                findings.append(_finding(
+                    "cross_service_document", sev,
+                    "The %s invite opens its document on %s" % (service[0], platform),
+                    "The forwarded message says it is a %s invitation, but the document link opens %s on a different service." % (service[0], dom),
+                    "Do not open the document or accept the invite from this email. Open %s yourself and check with the person by phone." % service[0]))
+
     if bad_links and not (auth_all_pass and is_bulk and not is_payment):
         bad = sorted({l["domain"] for l in bad_links})
+        if forwarded:
+            detail_link = "The forwarded message is from %s, but its links open %s." % (claim_domain, ", ".join(bad[:4]))
+        else:
+            detail_link = "The email says it is from %s but links open %s." % (claim_domain, ", ".join(bad[:4]))
         findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
-                                 "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
+                                 detail_link,
                                  "Do not click. Open the site by typing its address yourself."))
 
     # A locked PDF is often sent with the password written in the same email.
@@ -416,7 +545,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
             if l.get("source") == "qr code":
                 candidates.append((-1, l))
                 continue
-            if not (l["domain"] and doc.from_domain and not same_org(l["domain"], doc.from_domain)):
+            if not (l["domain"] and claim_domain and not same_org(l["domain"], claim_domain)):
                 continue
             if _benign_link_domain(l["domain"]):
                 if not (l.get("file_host") or l.get("url_ext") or l.get("text_ext")):
@@ -432,7 +561,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
             if url in seen_urls:
                 continue
             seen_urls.add(url)
-            res = inspect_link(url, text=l.get("text", ""), sender_domain=doc.from_domain, passwords=email_passwords)
+            res = inspect_link(url, text=l.get("text", ""), sender_domain=claim_domain, passwords=email_passwords)
             link_scans.append(res)
             for f in res.get("findings", []):
                 findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
@@ -558,7 +687,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     }
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
                                          "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts,
-                                         "link_scans": link_scans, "ai_style": ai_style,
+                                         "link_scans": link_scans, "ai_style": ai_style, "forwarded": forwarded,
                                          "impersonation": {"brand": bank_brand, "domain": doc.from_domain} if bank_brand else {}},
                    filename=filename, online=online)
 
@@ -601,6 +730,10 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
             summary.append("It is a payment email. Confirm by phone before you pay.")
     if not online:
         summary.append("Network checks were off. SPF, DKIM, DMARC and domain age were not checked.")
+    forwarded = (extra or {}).get("forwarded") or {}
+    if forwarded.get("from_addr"):
+        summary.append("Forwarded message. Hold read the quoted sender %s <%s>. SPF, DKIM and DMARC apply to the forwarder, not to the quoted sender." % (
+            forwarded.get("from_name") or "unknown", forwarded.get("from_addr", "")))
 
     return {
         "ok": True,
@@ -630,5 +763,6 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
         "link_scans": (extra or {}).get("link_scans", []),
         "qr_codes": qr_codes,
         "ai_style": (extra or {}).get("ai_style", {}),
+        "forwarded": (extra or {}).get("forwarded", {}),
         "body_excerpt": (doc.body_text or "")[:1500],
     }
