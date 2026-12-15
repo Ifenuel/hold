@@ -249,6 +249,8 @@ class Vault:
     # --- users ---
     def create_user(self, email: str, name: str, role: str, password: str, actor: str | None = None) -> dict:
         email = email.strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            raise VaultError("Type a valid email address.")
         if role not in ROLES:
             raise VaultError("Role must be admin, doctor, nurse or reception.")
         if len(password) < 10:
@@ -260,7 +262,7 @@ class Vault:
                         (email, name.strip() or email, role, salt, _hash_password(password, salt), _now()))
             con.commit()
         except Exception as exc:
-            if exc.__class__.__name__ == "IntegrityError":
+            if exc.__class__.__name__ in ("IntegrityError", "UniqueViolation"):
                 raise VaultError("That email already has an account.")
             raise
         finally:

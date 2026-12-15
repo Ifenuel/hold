@@ -1166,3 +1166,39 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
     page = c.get("/team/suppliers")
     assert page.status_code == 200 and "Route Supplier" in page.text and "Team workspace" in page.text
+
+
+def test_vault_rejects_bad_clinical_dates_and_explains_duplicate_staff(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.vault import Vault
+    from hold.web import create_app
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.ng", "Admin", "admin", "strongpass1x")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/vault/login")
+    tok = _csrf(r.text)
+    r = c.post("/vault/login", data={"email": "admin@clinic.ng", "password": "strongpass1x", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    r = c.get("/vault/records/new")
+    tok = _csrf(r.text)
+    r = c.post("/vault/records/new", data={"csrf_token": tok, "full_name": "Test Patient", "visit_note": "first"}, follow_redirects=False)
+    assert r.status_code == 303
+    code = r.headers["location"].rsplit("/", 1)[-1]
+    r = c.get("/vault/records/" + code)
+    tok = _csrf(r.text)
+    bad = c.post("/vault/records/%s/clinical" % code, data={"csrf_token": tok, "kind": "visit", "date": "bad-date", "complaint": "Cough"}, follow_redirects=False)
+    assert bad.status_code == 422 and "YYYY-MM-DD" in bad.text
+    good = c.post("/vault/records/%s/clinical" % code, data={"csrf_token": tok, "kind": "visit", "date": "2026-12-15", "complaint": "Cough"}, follow_redirects=False)
+    assert good.status_code == 303
+    audit = c.get("/vault/audit")
+    tok = _csrf(audit.text)
+    first = c.post("/vault/users", data={"csrf_token": tok, "email": "nurse@clinic.ng", "name": "Nurse", "role": "nurse", "password": "strongpass1x"}, follow_redirects=False)
+    assert first.status_code == 303 and "msg=User+added" in first.headers["location"]
+    dup = c.post("/vault/users", data={"csrf_token": tok, "email": "nurse@clinic.ng", "name": "Nurse", "role": "nurse", "password": "strongpass1x"}, follow_redirects=False)
+    assert dup.status_code == 303 and "err=" in dup.headers["location"]
+    page = c.get(dup.headers["location"])
+    assert "already has an account" in page.text
+    b = c.post("/vault/backup", data={"csrf_token": tok}, follow_redirects=False)
+    assert b.status_code == 303
