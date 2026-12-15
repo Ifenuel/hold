@@ -920,7 +920,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(exc.status, str(exc))
 
     @app.get("/vault/audit", response_class=HTMLResponse)
-    def vault_audit_page(request: Request, msg: str = ""):
+    def vault_audit_page(request: Request, msg: str = "", err: str = ""):
         actor, redirect = _need_user(request)
         if redirect:
             return redirect
@@ -928,7 +928,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             log = vault.audit_log(actor)
         except VaultError as exc:
             raise HTTPException(exc.status, str(exc))
-        return templates.TemplateResponse(request, "vault_audit.html", _ctx(request, actor=actor, log=log, users=vault.users(), backups=vault.backups(), msg=msg))
+        return templates.TemplateResponse(request, "vault_audit.html", _ctx(request, actor=actor, log=log, users=vault.users(), backups=vault.backups(), msg=msg, err=err))
 
     @app.post("/vault/backup")
     def vault_backup(request: Request, csrf_token: str = Form("")):
@@ -942,7 +942,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             info = vault.backup(actor)
             return RedirectResponse("/vault/audit?msg=Backup+created+" + info["file"], status_code=303)
         except VaultError as exc:
-            raise HTTPException(exc.status, str(exc))
+            return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)
 
     @app.post("/vault/users")
     def vault_add_user(request: Request, email: str = Form(""), name: str = Form(""), role: str = Form("nurse"), password: str = Form(""), csrf_token: str = Form("")):
@@ -958,6 +958,6 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             vault.create_user(email, name, role, password, actor=actor["email"])
             return RedirectResponse("/vault/audit?msg=User+added", status_code=303)
         except VaultError as exc:
-            raise HTTPException(exc.status, str(exc))
+            return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)
 
     return app

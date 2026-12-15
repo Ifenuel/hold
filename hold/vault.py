@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import hmac
 import json
@@ -376,14 +377,17 @@ class Vault:
                 entry["date"] = _now()[:10]
             if not entry["doctor"]:
                 entry["doctor"] = actor.get("name", "")
+            self._check_date(entry["date"])
         elif kind == "result":
             if not entry["test"] or not entry["result"]:
                 raise VaultError("Test name and result are needed.")
             if not entry["date"]:
                 entry["date"] = _now()[:10]
+            self._check_date(entry["date"])
         else:
             if not entry["date"] or not entry["reason"]:
                 raise VaultError("Appointment date and reason are needed.")
+            self._check_date(entry["date"])
             if not entry["status"]:
                 entry["status"] = "scheduled"
             if not entry["time"]:
@@ -399,6 +403,15 @@ class Vault:
         self._store_version(actor, code, chart, version, note or ("%s added" % kind))
         self.append_audit(actor["email"], "clinical_added", code, "%s id=%s version=%d" % (kind, entry["id"], version))
         return version
+
+    @staticmethod
+    def _check_date(value: str) -> None:
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", value or ""):
+            raise VaultError("Use a date in YYYY-MM-DD format.", 422)
+        try:
+            datetime.date.fromisoformat(value)
+        except ValueError:
+            raise VaultError("Use a real calendar date in YYYY-MM-DD format.", 422)
 
     def _decrypt(self, code: str, row: sqlite3.Row) -> dict:
         if _sha(bytes(row["ciphertext"])) != row["sha256"]:

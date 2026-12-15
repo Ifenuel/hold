@@ -5,6 +5,7 @@
 <div class="wrap">
   <div class="sec-head st-top-pad"><span class="num">AUDIT</span><h2>Audit log and backup</h2><span class="tail">{{ actor.name }} · admin</span></div>
   {% if msg %}<div class="alert">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="alert">{{ err }}</div>{% endif %}
   <div class="panel"><p>Chain: {% if log.chain.ok %}<span class="pill pass">valid</span>{% else %}<span class="pill fail">BROKEN at entry {{ log.chain.broken_at }}</span>{% endif %} {{ log.chain.entries }} entries, each carrying the hash of the one before it.</p></div>
   <div class="actions st-gap">
     <form method="post" action="/vault/backup"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn primary" type="submit">Make encrypted backup</button></form>
