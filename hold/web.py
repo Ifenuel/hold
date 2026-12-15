@@ -350,6 +350,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return templates.TemplateResponse(request, "hospitals.html", _ctx(request))
 
     @app.get("/team/suppliers", response_class=HTMLResponse)
+    @app.get("/app/suppliers", response_class=HTMLResponse)
     def team_suppliers_page(request: Request, msg: str = ""):
         actor = _team_actor(request)
         if not actor:
