@@ -4,19 +4,24 @@ I built Hold because small clinics, firms and suppliers lose money to fake email
 
 Hold checks one email in plain words and gives a verdict: HOLD, CHECK or OK. It keeps proof in a PDF pack that a bank, a lawyer or the police can read. It also protects patient records, checks the office server and blocks risky mail before delivery when it sits in front of the mail server.
 
-Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also run on a clinic or office server, or even a USB stick. On the cloud workspace, a team signs in, keeps its suppliers and cases together, runs always-on mailbox and domain watches, and gets alerts. On a local install, the email, the evidence and the supplier list stay on the machine.
+Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also run on a clinic or office server, or even a USB stick. On the cloud workspace, a team signs in, keeps its suppliers and cases together, runs always-on mailbox and domain watches, and gets alert emails and webhook alerts. On a local install, the email, the evidence and the supplier list stay on the machine.
 
-## What Hold does
+## What Hold does now
 
 - **Checks the sender.** It reads the full email headers, checks SPF, DKIM and DMARC against live DNS, checks the domain age through RDAP, looks for lookalike domains, and checks the Reply-To, Return-Path and display name.
 - **Checks the money.** It finds bank accounts, amounts, change-of-account wording and pressure words. It compares the account in the email with the account I saved for that supplier. A different account stops the payment.
 - **Checks stolen mailboxes.** SPF, DKIM and DMARC can all pass when a criminal steals a real mailbox. Hold still holds a signed sender that asks for a new bank account, flags a new mailbox on the same domain, a fake `Re:` with no thread headers, a reply chain from another domain and a QR code payment request.
 - **Reads QR codes in email images.** Hold decodes attached and inline images with zxing-cpp and Pillow. It pulls out the payee, UPI ID, bank account, bank name and amount, compares the account with the saved supplier account, and shows the decoded text in the finding and the evidence pack. A QR link that opens another domain is flagged too.
-- **Reads every attached file and file link for malware.** Hold checks the real file type, not only the name. When a locked PDF arrives with the password written in the same email, Hold tries that password in memory and scans the opened content; it never saves the password in the file record. It flags a link that says `.pdf` but opens an HTML page or installer, file-sharing buckets and downloads, PDFs with JavaScript, launch actions or embedded files, a fake PDF that is not a PDF, macros, archives with hidden payloads and files with two endings like `invoice.pdf.exe`. It reads the bytes as data and never opens or runs the file. For external links, Hold also reads a small part of the destination as data (up to 2 MB, three links per check). It catches a link that promises a document but opens a web page, a file behind a link that has malware signs, and an unknown page that asks for a password. It never runs the page or file, blocks private network addresses, and skips normal document viewers like Google Drive, SharePoint and DocuSign. For Office files (`docx`, `xlsx`, `pptx`), it checks for hidden macro projects, embedded programs and external templates.
-- **Keeps evidence.** Hold stores the original email, a SHA-256 hash, a hash-chained custody log, a JSON report, a PDF evidence pack and a one-page bank recall letter with the case details filled in.
+- **Reads every attached file and file link for malware.** Hold checks the real file type, not only the name. It flags a file with two endings like `invoice.pdf.exe`, an archive with a hidden program, a script, a PDF with JavaScript, launch actions or embedded files, and a fake PDF that is not a PDF.
+- **Checks Office files for hidden content.** For `.docx`, `.xlsx` and `.pptx` files, Hold checks for a hidden macro project, embedded programs or web pages, and an outside template or link to a macro file.
+- **Opens locked PDFs safely when the email gives the password.** If the sender wrote the password in the same email, Hold reads it, tries it in memory, and scans the opened PDF for scripts, launch actions, embedded files and links. It does not save the password in the file record. If the password is unknown, Hold notes that the PDF is locked and does not false-flag it.
+- **Reads where links really go.** For up to three external links in an email, Hold fetches a small part of the destination as data: up to 2 MB from each link, following up to four redirects. It never runs JavaScript, never opens a file and blocks private network addresses and odd ports. It catches a link that promises a document but opens a web page, a file behind a link with malware signs, and an unknown page that asks for a password. It skips known document viewers such as Google Drive, SharePoint, DocuSign, Dropbox and Box.
+- **Keeps evidence.** Hold stores the original email, a SHA-256 hash, a hash-chained custody log, a JSON report, a PDF evidence pack and a one-page bank recall letter with the case details filled in. The JSON report includes the link read results.
 - **Gives staff a call step.** Save the supplier phone number I already know, print a one-page call sheet with the questions to ask, and log the call outcome with the case and notes. If the supplier made no request, the email is fraud.
 - **Blocks mail before delivery.** As an SMTP mail gateway, Hold checks each message before the mail server sees it. A HOLD message gets a 550 rejection. Clean mail is forwarded. With `--block-check`, CHECK mail is blocked too.
 - **Watches a mailbox.** Over IMAP, Hold checks unread mail and moves risky messages into `Hold/Hold` and `Hold/Review` folders. This happens after delivery; it does not block at the gateway.
+- **Checks a mailbox or domain on a schedule.** A mailbox watch checks unread mail with the same engine and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and writes an alert with the registration date and registrar. Watches run through a scheduler that calls `/api/cron/watch`.
+- **Sends alerts.** When a watch finds a risk, Hold records the alert in the workspace, calls the workspace webhook if one is set, and emails the alert address saved in Settings through Brevo. Hold also sends a welcome email when a workspace is created and a new-workspace notice to the owner address.
 - **Protects patient records.** The encrypted vault has role sign-in for admin, doctor, nurse and reception, AES-256-GCM charts, visit notes, lab results, appointments, record versions, a hash-chained audit log, encrypted backup with restore check, and JSON and PDF export.
 - **Checks the server.** The server guard looks at SSH settings, open ports, firewall, empty password accounts, world-writable files, risky cron jobs, data folder permissions, backup age, disk space and pending updates. It gives exact next steps and a PDF report.
 - **Finds lookalike domains.** The radar builds variants of my domain and checks which ones are registered.
@@ -37,9 +42,15 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also r
 
 **A safer server and mail path.** The gateway blocks risky mail before delivery. The guard shows the weak places on the server and how to fix them. The watcher gives a small team labels in Gmail without a mail administrator.
 
-**A shared cloud workspace for the team.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches. It starts free. Larger testing on a monthly or custom plan is arranged through the Email me button on `/pricing` and in Settings. Settings fills in the workspace id. The team gets an invoice by email, and the plan limits are raised after payment is confirmed. No card is charged from the site.
+**A shared cloud workspace with clear plans.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches.
 
-**Alerts before the payment leaves.** A mailbox watch reads only unread mail over IMAP, checks each message with the same engine, and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and writes an alert with the registration date and registrar. Every alert is kept in the workspace and sent to the team webhook if one is set. A scheduled runner calls `/api/cron/watch` with the cron secret; an external scheduler can call the same endpoint every few minutes, and the Vercel cron entry runs a daily check as a fallback.
+- **Free:** $0, 25 checks a month, 2 members, 3 suppliers, 1 watch, 1 API key.
+- **Team:** $49 a month, 1,000 checks, 10 members, 50 suppliers, 10 watches, 5 API keys.
+- **Bank:** custom price, 25,000 checks, 50 members, 500 suppliers, 50 watches, 20 API keys.
+
+Larger plans are arranged through the **Email me** button on `/pricing` and in Settings. Settings fills in the workspace id. The team gets an invoice by email, and the plan limits are raised after payment is confirmed. No card is charged from the site.
+
+**Alerts before the payment leaves.** A mailbox watch reads only unread mail over IMAP, checks each message with the same engine, and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains. Every alert is kept in the workspace and sent to the team webhook and alert email if set. A scheduled runner calls `/api/cron/watch` with the cron secret; GitHub Actions and Vercel cron both call it.
 
 **Lower cost than a security team, without locking out the cloud.** Hold runs as a hosted cloud app at hold-woad.vercel.app, and it can also run on a small office computer or fully offline. The payment check, supplier list, mailbox watcher, server guard, patient vault and evidence pack sit in one place. A small clinic or supplier gets the first real check it has ever had.
 
@@ -68,6 +79,17 @@ The `demo` folder has three real phishing emails from PhishingPot (CC BY-NC 4.0,
 - `real-cloud-suspension.eml`: a fake cloud storage suspension from a domain with no SPF, DKIM or DMARC. Verdict HOLD. No SPF, no DKIM, no DMARC, links to another domain, pressure words.
 - `real-payout-lure.eml`: a fake crypto payout claim. Verdict HOLD. Broken DKIM, DMARC failed, links to another domain.
 
+After the last file and link checks, I tested these live:
+
+- A real LinkedIn email: **OK, 0 flags**.
+- A real friend's offer email with a fake `.pdf` link to an HTML installer: **HOLD, high fake-file finding**.
+- A real public PDF link: read, **clean**.
+- A link that says `Offer letter.pdf` but opens a plain web page: **HOLD, high fake-file finding**.
+- A locked PDF with JavaScript and the password in the email: **HOLD, high active-content finding**.
+- A locked clean PDF with the password in the email: opened in memory, **clean**.
+- A locked PDF with no password: noted, **not false-flagged**.
+- Fifteen real PDF files, including Google Docs exports, UNILAG documents and my CU Boulder I-20: **zero flags**.
+
 Hold is one check, not a final verdict by itself. When money is on the line, call the person on the number I already have.
 
 ## Tools I used
@@ -77,11 +99,13 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | Python 3.11 | The language of the project. |
 | FastAPI and uvicorn | The web app. |
 | Jinja2 | The HTML pages. |
+| httpx | Reads the destination of up to three external email links as data (2 MB each), sends Brevo email alerts, and makes registry requests. |
 | dnspython | TXT, MX and A lookups for SPF, DKIM and DMARC records. |
 | dkimpy and cryptography | DKIM signature checks against the key in DNS. |
 | RDAP (rdap.org) and WHOIS | Real registry data for domain date and registrar. No API key. |
 | ReportLab | The PDF evidence pack, recall letter, call sheet and reports. |
-| pypdf | Reads the PDF object tree to find JavaScript, launch actions and embedded files without false flags from normal font names. |
+| pypdf | Reads the PDF object tree for JavaScript, launch actions and embedded files without false flags from normal font names. It also opens a locked PDF in memory when the password is written in the same email. |
+| Python zipfile and XML checks | Reads `.docx`, `.xlsx` and `.pptx` packages for hidden macro projects, embedded programs and external templates. |
 | zxing-cpp 3.2.2 and Pillow | Reads QR codes in attached and inline email images and extracts the payment details. |
 | SQLite and PostgreSQL | Stores suppliers, calls and cases locally, or in Postgres on a hosted server. |
 | hashlib and HMAC | SHA-256 for the email, record versions and the custody chain; signed vault session cookies. |
@@ -89,14 +113,15 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | imaplib | Mailbox watcher: reads unread mail over IMAP and moves risky mail to Hold folders. |
 | asyncio and smtplib | Mail gateway: checks SMTP mail and blocks risky mail with a 550 reply before delivery. |
 | Subprocess and /proc | Server guard: reads SSH settings, listening ports, cron jobs, permissions and disk state. |
+| Brevo | Sends workspace welcome email, new-workspace notice and HOLD/CHECK alert emails when configured. |
 | OWASP ZAP 2.17.1 | Active scan of the local app. Result: 0 high, 0 medium, 1 low. |
 | bandit | Python code scan. Result: 0 high, 3 medium, 19 low; the medium findings are the mail gateway binding to all interfaces so a mail server can reach it. |
 | OSV | Vulnerability database check for the pinned dependency. Result: 0 advisories. |
-| pytest | 81 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, and lost temp-file recovery. |
+| pytest | 81 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, locked PDFs, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, and lost temp-file recovery. |
 
 The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md).
 
-No email is sent to a third-party checker. Hold only asks DNS and RDAP. The message stays on your machine or in your own database.
+Hold does not upload emails or attachments to an outside malware checker. It reads the files itself. For up to three external links in a check, Hold fetches the destination as data from the site the link points to, such as a file-sharing host; it never runs that page or file. It blocks private network addresses. It does not fetch remote images or remote QR images. Hold sends alert and workspace emails through Brevo only when email is configured.
 
 ## Run it
 
@@ -129,7 +154,7 @@ On the website, upload the original `.eml` file or paste the full email with hea
 
 ## Check an email from Gmail
 
-The Gmail add-on runs Hold on an email that is already open. It does not block mail before your inbox, and it does not delete anything. You decide what to do next.
+The Gmail add-on runs Hold on an email that is already open. It does not block mail before your inbox, and it does not delete anything. You decide what to do next. The card shows a loading state until the result arrives.
 
 1. Open the email in Gmail on a computer.
 2. On the right side of the email, click the **Hold** icon (the H).
@@ -185,7 +210,7 @@ What the vault does not do yet: it checks one clinic at a time and does not run 
 
 ## Where data lives
 
-On a local install, cases, suppliers and the patient vault stay in files and SQLite on that machine. On cloud hosting, serverless disks are wiped between requests, so set `HOLD_DB_URL` to a Postgres connection string and Hold keeps cases, suppliers, the original email and the custody log in the `hold_app` schema. The evidence PDF and recall letter are rebuilt from the saved case when the temp file is gone.
+On a local install, cases, suppliers and the patient vault stay in files and SQLite on that machine. On cloud hosting, serverless disks are wiped between requests, so set `HOLD_DB_URL` to a Postgres connection string and Hold keeps cases, suppliers, the original email and the custody log in the `hold_app` schema. The evidence PDF and recall letter are rebuilt from the saved case when the temp file is gone. Keep `.env` and `.env.*` out of Git. Use `.env.example` for the variable names and keep real keys and database passwords in the hosting environment or the local `.env` only.
 
 ## Mailbox watcher
 
@@ -199,9 +224,9 @@ The Gmail add-on in `addon/` checks an email I already have open.
 
 ## Cloud team workspace and watches
 
-Open `/team` to create a workspace or sign in. `/app` redirects to the same workspace pages. The owner can add members on `/team/members`, create API keys on `/team/keys`, set a webhook and see the larger-plan email button on `/team/settings`, and add watches on `/team/watches`. Team suppliers live on `/team/suppliers`. Suppliers saved while signed in belong to that workspace and are used for every team check.
+Open `/team` to create a workspace or sign in. `/app` redirects to the same workspace pages. The owner can add members on `/team/members`, create API keys on `/team/keys`, set a webhook and alert email and see the larger-plan email button on `/team/settings`, and add watches on `/team/watches`. Team suppliers live on `/team/suppliers`. Suppliers saved while signed in belong to that workspace and are used for every team check.
 
-The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report URL, evidence PDF URL and the checks left for the workspace.
+The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report JSON URL, evidence PDF URL and the checks left for the workspace. The JSON report includes `link_scans`.
 
 How a larger plan is switched on: the customer uses the Email me button on `/pricing` or in Settings and asks for a monthly or custom plan invoice. The workspace id is in Settings and in the email button. After the invoice is paid, the deployment owner activates the plan with the master API key. No payment link is shown on the site, and no card is charged automatically.
 
@@ -214,6 +239,8 @@ curl -X POST -H "X-API-Key: $HOLD_API_KEY" -H "Content-Type: application/json" \
 Both admin calls need the master `HOLD_API_KEY`; workspace keys cannot list organisations or change a plan. Larger plans are handled by email and invoice; the site never stores card details.
 
 Set `CRON_SECRET` on the deployment and call `GET /api/cron/watch` with `Authorization: Bearer <secret>` or `?secret=<secret>`. The scheduled runner checks every active mailbox and domain watch across all workspaces and records each result on the watch. With `HOLD_DB_URL` set, workspaces, watches, alerts and keys are stored in Postgres in the `hold_app` schema. Watch mailbox passwords are stored encrypted with the vault key.
+
+Alert email is sent through Brevo when `HOLD_BREVO_API_KEY` and a verified `HOLD_MAIL_FROM` are set. If no alert email is saved for the workspace, Hold keeps the alert on the site and calls the webhook if one is set.
 
 On a server, the local CLI watcher still runs with:
 
@@ -252,10 +279,24 @@ Before building, I checked the field. None of these do the whole job on one free
 - Rspamd and other gateway filters stop mail as it arrives. They need a mail server and a mail administrator, which a small clinic or shop does not have.
 - Velociraptor and similar incident-response tools collect from machines at enterprise scale. They do not read a hospital's patient-record store or give a clinic a one-button report in plain words.
 - OpenEMR and similar open health record systems hold patient records, but they depend on a working database backup, and none of them give the same case: encrypted charts, hash-chained audit log, encrypted backup check and an email custody pack in one local app.
+- VirusTotal and large sandboxes can scan a password-protected file when the password is supplied, but they upload the document to an outside service. Hold reads files locally and does not upload them to a malware checker.
 
 The place Hold fits: the small clinic or firm that has no security team and no one to read headers. It runs as a cloud workspace for the team, or from one folder or USB stick where local data is needed, and it hands over proof a bank, the police or a data protection officer can read.
 
-What is still not done, plainly: Hold does not dial the supplier for me; it prints the call sheet and keeps the call log, and a person makes the call. It does not block mail inside a free personal Gmail inbox without mail routing, does not make a bit-level disk image, and a HOLD is evidence for a decision, not a legal finding. Automated checks give evidence for a decision; they are not a legal finding. A QR code that is loaded from the internet instead of attached to the email is not downloaded, for privacy and safety; Hold flags it as unreadable. A picture of a QR code that is blurry or cut off cannot be read. Hold reads up to three external links and up to 2 MB from each; a link that times out, asks for a login, or is larger than that is not fully inspected. A password-protected PDF is noted. Hold opens it only when the sender wrote the password in the same email or the PDF uses an empty owner password; a locked PDF with an unknown password is not read. A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass. When money is on the line, call the person on the number I already have.
+What is still not done, plainly:
+
+- Hold does not dial the supplier for me; it prints the call sheet and keeps the call log, and a person makes the call.
+- Hold does not block mail inside a free personal Gmail inbox without mail routing. The Gmail add-on checks a message after it arrives, and the IMAP watcher labels risky mail after delivery; only the mail gateway blocks before delivery, and it needs a server with port 25 or a mail routing rule.
+- A HOLD is evidence for a decision, not a legal finding.
+- A QR code loaded from the internet instead of attached to the email is not downloaded, for privacy and safety; Hold flags it as unreadable. A blurry or cut-off QR image cannot be read.
+- Hold reads up to three external links and up to 2 MB from each; a link that times out, asks for a login, or is larger than that is not fully inspected.
+- A locked PDF is opened only when the sender wrote the password in the same email or the PDF uses an empty owner password. A locked PDF with an unknown password is noted and not read. Password-protected Office files are not unlocked.
+- A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass. When money is on the line, call the person on the number I already have.
+- Hold does not make a bit-level disk image.
+- The mail gateway has no STARTTLS of its own yet. Run it on the mail server or a private network, and let the mail server or a TLS proxy handle encryption on the public side.
+- The server guard is read-only. It reports weak spots, it does not patch software or remove viruses.
+- The patient vault does not run its own scheduled backup service, and a Postgres vault needs the database's own backup tool.
+- Hold has not had an outside human security review or a paid clinic pilot yet.
 
 ## Install it on your own server
 
@@ -333,6 +374,8 @@ It installs Hold to `/opt/hold`, creates a virtual environment, copies `.env.exa
 ## API
 
 - `POST /api/v1/check` with a `.eml` file or `{"raw": "..."}` JSON and an `X-Api-Key` header: returns verdict, score, findings and case link
+- `GET /api/v1/orgs`, `POST /api/v1/orgs/{id}/plan` with the master API key: list workspaces and change a plan
+- `GET /api/cron/watch` with the cron secret: run active mailbox and domain watches
 - `GET /healthz` returns `{"ok": true}`
 - `GET /` the check page
 - `POST /check` with a `.eml` file or `raw` text

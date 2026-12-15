@@ -1,11 +1,11 @@
 #!/bin/sh
 # Security tools for Hold, run together.
-#   1. bandit      reads our Python for risky calls
+#   1. bandit      reads my Python for risky calls
 #   2. OSV check   checks the pinned dependency against the public vulnerability database
 #   3. tests       the full Hold test suite
 set -e
 cd "$(dirname "$0")/.."
-echo "== bandit: our own code"
+echo "== bandit: my own code"
 python3 -m bandit -q -r hold -f txt || true
 echo "== pinned dependency against OSV"
 python3 - <<'PY'

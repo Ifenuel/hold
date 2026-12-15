@@ -5,11 +5,23 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 42 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 81 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
-chain, the supplier call sheet, the patient vault, the mail gateway and the server guard.
+chain, the supplier call sheet, the patient vault, the mail gateway, the server guard,
+attachment checks, external link checks and locked PDFs.
 
 QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached or inline images and does not fetch remote images.
+
+PDF checks use pypdf to walk the PDF object tree for JavaScript, launch actions and embedded
+files. If an email includes the password for a locked PDF, Hold tries that password in memory
+and scans the opened PDF; it never saves the password in the file record and never guesses a
+password. Office `.docx`, `.xlsx` and `.pptx` packages are read for hidden macros, embedded
+programs and external templates.
+
+For up to three external links in an email, Hold fetches the destination as data with httpx
+(up to 2 MB each, up to four redirects). It never runs a page or a file and blocks private
+network addresses. It does not upload the email or attachments to VirusTotal or another
+outside malware checker.
 
 `sh tools/security_scan.sh` runs three things:
 
@@ -20,7 +32,8 @@ QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached or inline imag
   firewall.
 - **OSV** checks the pinned package in `requirements.txt` against the public vulnerability
   database. Current result: 1 pinned package checked (`psycopg2-binary==2.9.10`), 0
-  advisories. The other requirements are unpinned and are resolved by the hosting build. QR reading uses zxing-cpp 3.2.2 and Pillow; both run offline in the app.
+  advisories. The other requirements are unpinned and are resolved by the hosting build.
+  QR reading uses zxing-cpp 3.2.2 and Pillow; PDF and link checks use pypdf and httpx.
 - **pytest** runs the attack cases in `tests/test_hold.py`.
 
 ## What I ran against the running site
@@ -55,6 +68,10 @@ block and clean forward, server guard report, and the Gmail add-on card in Gmail
 - a reply chain from another domain gets CHECK
 - a QR code payment request gets CHECK, and the decoded payee, account and amount appear in the finding
 - the phone number on the call sheet is the saved number, not a number in the email
+- a link that says `.pdf` but opens an HTML page gets HOLD
+- a locked PDF with JavaScript and the password in the email gets HOLD
+- a real public PDF link is read and passes clean
+- a locked clean PDF with the password in the email opens in memory and passes clean
 
 ## Limits
 
@@ -62,6 +79,11 @@ A scanner cannot read the mind of a real person whose mailbox was stolen. If a s
 mailbox sends a perfect email that keeps the same bank account, has no bad link and asks
 for nothing unusual, it can pass. That is why Hold tells staff to call the saved number
 before money moves. The call sheet and the call log exist for that step.
+
+Hold reads up to three external links and up to 2 MB from each. A locked PDF is read only
+when the password is written in the same email or the PDF uses an empty owner password.
+A locked PDF with an unknown password is noted and not read. Password-protected Office
+files are not unlocked.
 
 ## Before a clinic pilot
 
