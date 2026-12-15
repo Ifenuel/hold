@@ -1,0 +1,14 @@
+<nav class="team-tabs" aria-label="Workspace">
+  <a href="/app" class="{% if tab == 'dash' %}on{% endif %}">Dashboard</a>
+  <a href="/suppliers" class="{% if tab == 'sup' %}on{% endif %}">Suppliers</a>
+  <a href="/app/watches" class="{% if tab == 'watch' %}on{% endif %}">Watches</a>
+  <a href="/app/alerts" class="{% if tab == 'alerts' %}on{% endif %}">Alerts{% if unread_alerts %} ({{ unread_alerts }}){% endif %}</a>
+  <a href="/app/members" class="{% if tab == 'members' %}on{% endif %}">Members</a>
+  <a href="/app/keys" class="{% if tab == 'keys' %}on{% endif %}">API keys</a>
+  <a href="/app/settings" class="{% if tab == 'settings' %}on{% endif %}">Settings</a>
+  <a href="/pricing" class="{% if tab == 'pricing' %}on{% endif %}">Pricing</a>
+  <form method="post" action="/app/logout" style="margin-left:auto">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn small" type="submit">Sign out</button>
+  </form>
+</nav>

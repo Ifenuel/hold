@@ -6,6 +6,7 @@ import hmac
 import os
 import secrets
 import time
+from urllib.parse import quote_plus
 
 from .vault import Vault, VaultError, DEMOGRAPHIC, CLINICAL
 from pathlib import Path
@@ -21,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 from . import config
 from .service import Hold
 from .callsheet import OUTCOMES, build_call_sheet
+from .team import Team, TeamError, PLANS
 
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = HERE.parent / "demo"
@@ -71,6 +73,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return response
     hold = Hold(data_dir, online=online)
     vault = Vault(hold.data_dir)
+    team = Team(hold.data_dir, vault.key)
 
     def _session(uid: int) -> str:
         msg = "%d.%d" % (uid, int(time.time()) + 8 * 3600)
@@ -93,6 +96,29 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return vault.user_by_id(int(uid))
         except Exception:
             return None
+
+    def _team_actor(request: Request):
+        return team.user_from_session(request.cookies.get("hold_team_session", ""))
+
+    def _team_org_id(request: Request) -> str:
+        actor = _team_actor(request)
+        return actor["org_id"] if actor else ""
+
+    def _team_ctx(request: Request, actor: dict, **kw):
+        org = team.get_org(actor["org_id"])
+        usage = team.usage(actor["org_id"])
+        base = dict(user=actor, org=org, usage=usage, plan=usage["plan"],
+                    unread_alerts=team.unread_alerts(actor["org_id"]),
+                    can_manage=actor.get("role") in ("owner", "admin"))
+        base.update(kw)
+        return _ctx(request, **base)
+
+    def _case_allowed(request: Request, case_id: str) -> bool:
+        org_id = hold.case_org(case_id)
+        if not org_id:
+            return True
+        actor = _team_actor(request)
+        return bool(actor and actor["org_id"] == org_id)
 
     def _chart_from_form(form) -> dict:
         return {k: form.get(k, "") for k in DEMOGRAPHIC + CLINICAL}
@@ -152,13 +178,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/case/{case_id}", response_class=HTMLResponse)
     def case_page(request: Request, case_id: str):
+        if not _case_allowed(request, case_id):
+            raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
         if not report:
             raise HTTPException(404, "Case not found")
         return templates.TemplateResponse(request, "report.html", _ctx(request, r=report, case_id=case_id))
 
     @app.get("/case/{case_id}/evidence.pdf")
-    def case_pdf(case_id: str):
+    def case_pdf(request: Request, case_id: str):
+        if not _case_allowed(request, case_id):
+            raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         p = hold.pdf_path(case_id)
         if p.exists():
             return FileResponse(str(p), media_type="application/pdf", filename="hold-evidence-%s.pdf" % case_id)
@@ -171,7 +201,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                         headers={"Content-Disposition": 'attachment; filename="hold-evidence-%s.pdf"' % case_id})
 
     @app.get("/case/{case_id}/recall-letter.pdf")
-    def case_recall_pdf(case_id: str):
+    def case_recall_pdf(request: Request, case_id: str):
+        if not _case_allowed(request, case_id):
+            raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
         if not report:
             raise HTTPException(404, "Case not found")
@@ -181,18 +213,25 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                         headers={"Content-Disposition": 'attachment; filename="hold-recall-%s.pdf"' % case_id})
 
     @app.get("/case/{case_id}/report.json")
-    def case_json(case_id: str):
+    def case_json(request: Request, case_id: str):
+        if not _case_allowed(request, case_id):
+            raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
         if not report:
             raise HTTPException(404, "Case not found")
         return JSONResponse(report)
 
     @app.post("/api/v1/check")
-    async def api_check(request: Request, file: UploadFile | None = File(None)):
+    async def api_check(request: Request, file: UploadFile | None = File(None), expected_account: str = Form(""),
+                        expected_bank: str = Form(""), expected_domain: str = Form(""), supplier: str = Form("")):
         wanted = os.environ.get("HOLD_API_KEY", "")
         given = request.headers.get("x-api-key", "")
-        if not wanted or not hmac.compare_digest(given, wanted):
-            return JSONResponse({"detail": "A valid X-Api-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        is_master = bool(wanted and given and hmac.compare_digest(given, wanted))
+        org = None
+        if not is_master:
+            org, _keyrow = team.api_key_org(given)
+            if not org:
+                return JSONResponse({"detail": "A valid X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
         data = b""
         name = ""
         if file is not None and file.filename:
@@ -203,18 +242,67 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 body = await request.json()
             except Exception:
                 body = {}
-            raw = (body or {}).get("raw", "")
-            if isinstance(raw, str) and raw.strip():
-                data = raw.encode("utf-8", errors="replace")
-                name = "api-email.eml"
+            if isinstance(body, dict):
+                raw = body.get("raw", "")
+                if isinstance(raw, str) and raw.strip():
+                    data = raw.encode("utf-8", errors="replace")
+                    name = "api-email.eml"
+                expected_account = body.get("expected_account", expected_account) or expected_account
+                expected_bank = body.get("expected_bank", expected_bank) or expected_bank
+                expected_domain = body.get("expected_domain", expected_domain) or expected_domain
+                supplier = body.get("supplier", supplier) or supplier
         if not data or len(data) > MAX_BYTES:
             return JSONResponse({"detail": "Send a .eml file or raw email text under 2 MB."}, status_code=422, headers=SECURITY_HEADERS)
         if b"From:" not in data[:20000] and b"from:" not in data[:20000]:
             return JSONResponse({"detail": "That does not look like a full email with headers."}, status_code=422, headers=SECURITY_HEADERS)
-        report = hold.check(data, name)
-        return JSONResponse({"case_id": report["case_id"], "verdict": report["verdict"], "score": report["score"],
-                             "headline": report["headline"], "summary": report["summary"], "findings": report["findings"],
-                             "report_url": "/case/" + report["case_id"]}, headers=SECURITY_HEADERS)
+        extra = []
+        if expected_account or expected_bank or expected_domain or supplier:
+            extra.append({"id": 0, "name": supplier or "Expected supplier", "domain": expected_domain.strip().lower(),
+                          "email": "", "bank": expected_bank.strip(), "account": expected_account.strip(), "phone": ""})
+        if org:
+            try:
+                team.consume_check(org["id"])
+            except TeamError as exc:
+                return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=SECURITY_HEADERS)
+        report = hold.check(data, name, org_id=org["id"] if org else "", extra_suppliers=extra)
+        if org and report["verdict"] in ("HOLD", "CHECK"):
+            subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
+            sender = (report.get("email") or {}).get("from_addr", "") or "unknown sender"
+            team.add_alert(org["id"], report["case_id"], "api", report["verdict"],
+                           "%s email: %s" % (report["verdict"], subject[:180]),
+                           "%s — from %s. Score %s. Case %s." % (subject, sender, report["score"], report["case_id"]))
+        out = {"case_id": report["case_id"], "verdict": report["verdict"], "score": report["score"],
+               "headline": report["headline"], "summary": report["summary"], "findings": report["findings"],
+               "report_url": "/case/" + report["case_id"],
+               "evidence_pdf_url": "/case/" + report["case_id"] + "/evidence.pdf",
+               "report_json_url": "/case/" + report["case_id"] + "/report.json"}
+        if org:
+            usage = team.usage(org["id"])
+            out["checks_left"] = usage["checks_left"]
+            out["org_id"] = org["id"]
+        return JSONResponse(out, headers=SECURITY_HEADERS)
+
+    def _cron_ok(request: Request) -> bool:
+        secret = os.environ.get("HOLD_CRON_SECRET", "") or os.environ.get("CRON_SECRET", "")
+        if not secret:
+            return False
+        given = request.headers.get("x-cron-secret", "")
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            given = auth.split(" ", 1)[1].strip()
+        if not given:
+            given = request.query_params.get("secret", "")
+        return bool(given) and hmac.compare_digest(given, secret)
+
+    @app.api_route("/api/cron/watch", methods=["GET", "POST"])
+    def cron_watch(request: Request):
+        secret = os.environ.get("HOLD_CRON_SECRET", "") or os.environ.get("CRON_SECRET", "")
+        if not secret:
+            return JSONResponse({"detail": "Cron secret is not set on the server."}, status_code=503, headers=SECURITY_HEADERS)
+        if not _cron_ok(request):
+            return JSONResponse({"detail": "A valid cron secret is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        results = team.run_watches(hold, online=hold.online)
+        return JSONResponse({"ok": True, "ran": len(results), "results": results}, headers=SECURITY_HEADERS)
 
     @app.get("/hospitals", response_class=HTMLResponse)
     def hospitals_page(request: Request):
@@ -222,9 +310,14 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/suppliers", response_class=HTMLResponse)
     def suppliers_page(request: Request, msg: str = ""):
-        rows = hold.suppliers()
+        actor = _team_actor(request)
+        org_id = actor["org_id"] if actor else ""
+        rows = hold.suppliers(org_id)
         for s in rows:
             s["calls"] = hold.calls(int(s["id"]), 5)
+        if actor:
+            org = team.get_org(actor["org_id"])
+            return templates.TemplateResponse(request, "suppliers.html", _team_ctx(request, actor, suppliers=rows, msg=msg, outcomes=OUTCOMES, team_org=org))
         return templates.TemplateResponse(request, "suppliers.html", _ctx(request, suppliers=rows, msg=msg, outcomes=OUTCOMES))
 
     @app.post("/suppliers/add")
@@ -232,8 +325,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
+        actor = _team_actor(request)
+        org_id = actor["org_id"] if actor else ""
+        if actor:
+            try:
+                team.require_write(actor)
+            except TeamError as exc:
+                return RedirectResponse("/suppliers?msg=" + str(exc).replace(" ", "+"), status_code=303)
+            if len(hold.suppliers(org_id)) >= team.usage(org_id)["suppliers_limit"]:
+                return RedirectResponse("/pricing", status_code=303)
         if name.strip():
-            hold.add_supplier(name, domain, email, bank, account, phone)
+            hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
             return RedirectResponse("/suppliers?msg=Supplier+saved", status_code=303)
         return RedirectResponse("/suppliers?msg=Type+a+supplier+name", status_code=303)
 
@@ -242,12 +344,21 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        hold.delete_supplier(supplier_id)
+        actor = _team_actor(request)
+        org_id = actor["org_id"] if actor else ""
+        if actor:
+            try:
+                team.require_write(actor)
+            except TeamError as exc:
+                return RedirectResponse("/suppliers?msg=Your+role+cannot+change+suppliers", status_code=303)
+        hold.delete_supplier(supplier_id, org_id=org_id)
         return RedirectResponse("/suppliers?msg=Supplier+removed", status_code=303)
 
     @app.get("/suppliers/{supplier_id}/call-sheet.pdf")
-    def supplier_call_sheet(supplier_id: int, case_id: str = ""):
-        s = hold.supplier(supplier_id)
+    def supplier_call_sheet(request: Request, supplier_id: int, case_id: str = ""):
+        actor = _team_actor(request)
+        org_id = actor["org_id"] if actor else ""
+        s = hold.supplier(supplier_id, org_id)
         if not s:
             raise HTTPException(404, "Supplier not found")
         pdf = build_call_sheet(s, hold.calls(supplier_id), case_id)
@@ -261,12 +372,335 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        if not hold.supplier(supplier_id):
+        actor = _team_actor(request)
+        org_id = actor["org_id"] if actor else ""
+        if actor:
+            try:
+                team.require_write(actor)
+            except TeamError as exc:
+                return RedirectResponse("/suppliers?msg=Your+role+cannot+log+calls", status_code=303)
+        if not hold.supplier(supplier_id, org_id):
             raise HTTPException(404, "Supplier not found")
         if outcome not in OUTCOMES:
             return RedirectResponse("/suppliers?msg=Choose+a+call+outcome", status_code=303)
         hold.log_call(supplier_id, outcome, notes, case_id)
         return RedirectResponse("/suppliers?msg=Call+logged#supplier-%s" % supplier_id, status_code=303)
+
+    # ------------------------------------------------------------ team workspace
+    TEAM_COOKIE = "hold_team_session"
+
+    def _set_team_cookie(resp, user, request: Request):
+        resp.set_cookie(TEAM_COOKIE, team.session_token(user), httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", max_age=7 * 86400, path="/")
+        return resp
+
+    @app.get("/app", response_class=HTMLResponse)
+    def team_home(request: Request, msg: str = "", err: str = "", plan: str = ""):
+        actor = _team_actor(request)
+        if actor:
+            cases = hold.cases(10, actor["org_id"])
+            return templates.TemplateResponse(request, "team_dashboard.html",
+                                              _team_ctx(request, actor, cases=cases, msg=msg, err=err))
+        plan_note = ""
+        if plan in ("team", "bank"):
+            plan_note = "Sign in or create a workspace first. Then open Settings and request the %s plan." % ("Team" if plan == "team" else "Bank")
+        return templates.TemplateResponse(request, "team_login.html",
+                                          _ctx(request, msg=msg, err=err, plan_note=plan_note))
+
+    @app.post("/app/signup")
+    def team_signup(request: Request, org_name: str = Form(""), name: str = Form(""), email: str = Form(""),
+                    password: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        try:
+            org, user = team.create_org(org_name, name, email, password)
+        except TeamError as exc:
+            return templates.TemplateResponse(request, "team_login.html",
+                                              _ctx(request, msg="", err=str(exc), plan_note=""), status_code=exc.status)
+        resp = RedirectResponse("/app?msg=Workspace+created.+Add+a+watch+or+check+an+email.", status_code=303)
+        return _set_team_cookie(resp, user, request)
+
+    @app.post("/app/login")
+    def team_login(request: Request, email: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        user = team.auth(email, password)
+        if not user:
+            return templates.TemplateResponse(request, "team_login.html",
+                                              _ctx(request, msg="", err="Wrong email or password.", plan_note=""), status_code=401)
+        resp = RedirectResponse("/app", status_code=303)
+        return _set_team_cookie(resp, user, request)
+
+    @app.post("/app/logout")
+    def team_logout(request: Request, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        resp = RedirectResponse("/app?msg=Signed+out.", status_code=303)
+        resp.delete_cookie(TEAM_COOKIE, path="/")
+        return resp
+
+    @app.post("/app/check")
+    async def team_check(request: Request, file: UploadFile | None = File(None), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/app?err=" + quote_plus(str(exc)), status_code=303)
+        data = b""
+        name = ""
+        if file is not None and file.filename:
+            data = await file.read(MAX_BYTES + 1)
+            name = file.filename
+        if not data:
+            return RedirectResponse("/app?err=" + quote_plus("Choose an email file to check."), status_code=303)
+        if len(data) > MAX_BYTES:
+            return RedirectResponse("/app?err=" + quote_plus("That file is too big. Keep it under 2 MB."), status_code=303)
+        if b"From:" not in data[:20000] and b"from:" not in data[:20000]:
+            return RedirectResponse("/app?err=" + quote_plus("That does not look like a full email with headers. Download the original .eml."), status_code=303)
+        try:
+            team.consume_check(actor["org_id"])
+        except TeamError as exc:
+            return RedirectResponse("/app?err=" + quote_plus(str(exc)), status_code=303)
+        report = hold.check(data, name, org_id=actor["org_id"])
+        if report["verdict"] in ("HOLD", "CHECK"):
+            subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
+            sender = (report.get("email") or {}).get("from_addr", "") or "unknown sender"
+            team.add_alert(actor["org_id"], report["case_id"], "check", report["verdict"],
+                           "%s email: %s" % (report["verdict"], subject[:180]),
+                           "%s — from %s. Score %s. Case %s." % (subject, sender, report["score"], report["case_id"]))
+        return RedirectResponse("/case/" + report["case_id"], status_code=303)
+
+    @app.get("/pricing", response_class=HTMLResponse)
+    def pricing(request: Request):
+        actor = _team_actor(request)
+        return templates.TemplateResponse(request, "pricing.html",
+                                          _team_ctx(request, actor, tab="pricing") if actor else _ctx(request, tab="pricing"))
+
+    @app.get("/app/watches", response_class=HTMLResponse)
+    def team_watches_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        watchers = team.watchers(actor["org_id"])
+        return templates.TemplateResponse(request, "team_watches.html",
+                                          _team_ctx(request, actor, watchers=watchers, msg=msg, err=err))
+
+    @app.post("/app/watches/domain")
+    def team_watch_domain(request: Request, label: str = Form(""), domain: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.add_domain_watch(actor, label, domain)
+        except TeamError as exc:
+            return RedirectResponse("/app/watches?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/watches?msg=Domain+watch+added.", status_code=303)
+
+    @app.post("/app/watches/mailbox")
+    def team_watch_mailbox(request: Request, label: str = Form(""), host: str = Form(""), port: str = Form("993"),
+                           username: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.add_mailbox_watch(actor, label, host, int(port or 993), username, password)
+        except ValueError:
+            return RedirectResponse("/app/watches?err=" + quote_plus("Use port 993 for secure IMAP, or 143."), status_code=303)
+        except TeamError as exc:
+            return RedirectResponse("/app/watches?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/watches?msg=Mailbox+watch+added.+Run+it+now+or+wait+for+the+scheduled+runner.", status_code=303)
+
+    @app.post("/app/watches/{watch_id}/run")
+    def team_watch_run(request: Request, watch_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/app/watches?err=" + quote_plus(str(exc)), status_code=303)
+        results = team.run_watches(hold, online=hold.online, watch_id=watch_id, org_id=actor["org_id"])
+        if not results:
+            return RedirectResponse("/app/watches?err=" + quote_plus("Watch not found."), status_code=303)
+        r = results[0]
+        if not r.get("ok"):
+            return RedirectResponse("/app/watches?err=" + quote_plus("Watch error: " + str(r.get("error", "unknown"))), status_code=303)
+        if r.get("kind") == "domain":
+            msg = "Watch ran: %d variants checked, %d new lookalike(s)." % (r.get("checked", 0), r.get("new_domains", 0))
+        else:
+            msg = "Watch ran: %d new mail checked, %d alert(s)." % (r.get("checked", 0), r.get("alerts", 0))
+            if r.get("limited"):
+                msg += " Monthly check limit reached; remaining mail waits."
+        return RedirectResponse("/app/watches?msg=" + quote_plus(msg), status_code=303)
+
+    @app.post("/app/watches/{watch_id}/delete")
+    def team_watch_delete(request: Request, watch_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.delete_watch(actor, watch_id)
+        except TeamError as exc:
+            return RedirectResponse("/app/watches?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/watches?msg=Watch+removed.", status_code=303)
+
+    @app.get("/app/alerts", response_class=HTMLResponse)
+    def team_alerts_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        alerts = team.alerts(actor["org_id"], 100)
+        return templates.TemplateResponse(request, "team_alerts.html",
+                                          _team_ctx(request, actor, alerts=alerts, msg=msg, err=err))
+
+    @app.post("/app/alerts/read")
+    def team_alerts_read(request: Request, alert_id: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.mark_alerts_read(actor, int(alert_id) if alert_id.strip() else None)
+        except (TeamError, ValueError) as exc:
+            return RedirectResponse("/app/alerts?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/alerts?msg=Alerts+marked+read.", status_code=303)
+
+    @app.get("/app/members", response_class=HTMLResponse)
+    def team_members_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        return templates.TemplateResponse(request, "team_members.html",
+                                          _team_ctx(request, actor, members=team.members(actor["org_id"]), msg=msg, err=err))
+
+    @app.post("/app/members/add")
+    def team_member_add(request: Request, email: str = Form(""), name: str = Form(""), role: str = Form("analyst"),
+                        password: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.add_member(actor, email, name, role, password)
+        except TeamError as exc:
+            return RedirectResponse("/app/members?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/members?msg=Member+added.", status_code=303)
+
+    @app.post("/app/members/{user_id}/remove")
+    def team_member_remove(request: Request, user_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.remove_member(actor, user_id)
+        except TeamError as exc:
+            return RedirectResponse("/app/members?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/members?msg=Member+removed.", status_code=303)
+
+    @app.get("/app/keys", response_class=HTMLResponse)
+    def team_keys_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        keys = team.list_api_keys(actor["org_id"])
+        return templates.TemplateResponse(request, "team_keys.html",
+                                          _team_ctx(request, actor, keys=keys, new_key="", msg=msg, err=err))
+
+    @app.post("/app/keys/create")
+    def team_key_create(request: Request, name: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            made = team.create_api_key(actor, name)
+        except TeamError as exc:
+            return RedirectResponse("/app/keys?err=" + quote_plus(str(exc)), status_code=303)
+        keys = team.list_api_keys(actor["org_id"])
+        return templates.TemplateResponse(request, "team_keys.html",
+                                          _team_ctx(request, actor, keys=keys, new_key=made["key"],
+                                                    msg="API key created. Copy it now.", err=""))
+
+    @app.post("/app/keys/{key_id}/revoke")
+    def team_key_revoke(request: Request, key_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.revoke_api_key(actor, key_id)
+        except TeamError as exc:
+            return RedirectResponse("/app/keys?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/keys?msg=API+key+revoked.", status_code=303)
+
+    @app.get("/app/settings", response_class=HTMLResponse)
+    def team_settings_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        requests = team.upgrade_requests(actor["org_id"])
+        return templates.TemplateResponse(request, "team_settings.html",
+                                          _team_ctx(request, actor, requests=requests, msg=msg, err=err))
+
+    @app.post("/app/settings")
+    def team_settings_save(request: Request, webhook_url: str = Form(""), alert_email: str = Form(""),
+                           csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.update_settings(actor, webhook_url, alert_email)
+        except TeamError as exc:
+            return RedirectResponse("/app/settings?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/settings?msg=Settings+saved.", status_code=303)
+
+    @app.post("/app/upgrade")
+    def team_upgrade_request(request: Request, plan: str = Form("team"), note: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/app", status_code=303)
+        try:
+            team.request_upgrade(actor, plan, note)
+        except TeamError as exc:
+            return RedirectResponse("/app/settings?err=" + quote_plus(str(exc)), status_code=303)
+        return RedirectResponse("/app/settings?msg=Upgrade+request+saved.+We+will+contact+you+with+payment+details.", status_code=303)
 
     @app.get("/vault")
     def vault_home(request: Request):

@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Hold — pricing{% endblock %}
+{% block navprice %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="hero st-24">
+    <div>
+      <div class="kicker">Pricing</div>
+      <h1 class="st-25">Plans for a team.</h1>
+      <p class="sub st-26">Start free. Move to Team when more people, suppliers or always-on watches need the same workspace. Banks and large organisations use Bank with their own limits and private setup.</p>
+    </div>
+  </div>
+  <div class="plan-grid">
+    <div class="plan-card">
+      <div class="pc-name">Free</div>
+      <div class="pc-price">$0</div>
+      <div class="pc-note">For one small team testing Hold.</div>
+      <ul>
+        <li>25 email checks / month</li>
+        <li>2 team members</li>
+        <li>3 saved suppliers</li>
+        <li>1 watch (mailbox or domain)</li>
+        <li>1 API key</li>
+        <li>Cloud workspace and evidence packs</li>
+      </ul>
+      <a class="btn primary" href="/app">Start free</a>
+    </div>
+    <div class="plan-card featured">
+      <div class="pc-name">Team</div>
+      <div class="pc-price">$49 <span style="font-size:13px;color:var(--muted)">/ month</span></div>
+      <div class="pc-note">For finance and operations teams.</div>
+      <ul>
+        <li>1,000 email checks / month</li>
+        <li>10 team members</li>
+        <li>50 saved suppliers</li>
+        <li>10 watches</li>
+        <li>5 API keys</li>
+        <li>Webhook alerts and priority support</li>
+      </ul>
+      <a class="btn primary" href="/app?plan=team">Request Team</a>
+    </div>
+    <div class="plan-card">
+      <div class="pc-name">Bank</div>
+      <div class="pc-price">Custom</div>
+      <div class="pc-note">For banks, hospitals and large groups.</div>
+      <ul>
+        <li>25,000 email checks / month</li>
+        <li>50 team members</li>
+        <li>500 saved suppliers</li>
+        <li>50 watches</li>
+        <li>20 API keys</li>
+        <li>Private cloud or on-premise setup</li>
+      </ul>
+      <a class="btn" href="/app?plan=bank">Talk to us</a>
+    </div>
+  </div>
+  <div class="panel" style="margin-top:18px">
+    <div class="kicker">How payment works</div>
+    <p class="team-note" style="margin-top:8px">Create a workspace first. In Settings, request Team or Bank and Hold records your request on the workspace. Card checkout is connected to the workspace when the plan is activated, and the plan limits switch on as soon as payment is confirmed. No card is charged automatically from this page.</p>
+  </div>
+</div>
+{% endblock %}

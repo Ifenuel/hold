@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="/static/hold.css">
 <link rel="stylesheet" href="/static/templates.css">
 <link rel="stylesheet" href="/static/vault.css">
+<link rel="stylesheet" href="/static/team.css">
 </head>
 <body>
 <div class="top">
@@ -19,17 +20,18 @@
       <a href="/suppliers" class="{% block navsup %}{% endblock %}">SUPPLIERS</a>
       <a href="/hospitals" class="{% block navhosp %}{% endblock %}">HOSPITALS</a>
       <a href="/vault" class="{% block navvault %}{% endblock %}">VAULT</a>
-      <a href="/#how" class="hide-sm">HOW IT WORKS</a>
-      <a href="/#problem" class="hide-sm">WHY</a>
+      <a href="/app" class="{% block navteam %}{% endblock %}">TEAM</a>
+      <a href="/pricing" class="hide-sm {% block navprice %}{% endblock %}">PRICING</a>
     </nav>
   </div>
 </div>
 {% block body %}{% endblock %}
 <footer>
   <div class="wrap">
-    <span>HOLD v0.2 — email checks and patient records vault. On your own machine or server, data stays there.</span>
+    <span>HOLD v0.3 — email checks, team workspace, watches and patient records vault. <a href="/app">Team workspace</a> · <a href="/pricing">Pricing</a> · runs in the cloud or on your own server.</span>
     <span>DNS queries + RDAP registry lookups only. Automated checks support a decision, they are not a legal finding.</span>
   </div>
 </footer>
+<script src="/static/team.js" defer></script>
 </body>
 </html>

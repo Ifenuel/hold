@@ -4,7 +4,7 @@ I built Hold because small clinics, firms and suppliers lose money to fake email
 
 Hold checks one email in plain words and gives a verdict: HOLD, CHECK or OK. It keeps proof in a PDF pack that a bank, a lawyer or the police can read. It also protects patient records, checks the office server and blocks risky mail before delivery when it sits in front of the mail server.
 
-Hold runs on one clinic or office server, or even a USB stick. The core checks need no cloud account. The email, the evidence and the supplier list stay on the machine.
+Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also run on a clinic or office server, or even a USB stick. On the cloud workspace, a team signs in, keeps its suppliers and cases together, runs always-on mailbox and domain watches, and gets alerts. On a local install, the email, the evidence and the supplier list stay on the machine.
 
 ## What Hold does
 
@@ -35,6 +35,10 @@ Hold runs on one clinic or office server, or even a USB stick. The core checks n
 **Patient records that stay private and recoverable.** The vault encrypts charts before they reach the database. Reception sees demographics and appointments only. Every edit keeps an old version. Every action goes into an audit chain. One command makes an encrypted backup and checks the restore. If a laptop or server is stolen, the records are not plain files.
 
 **A safer server and mail path.** The gateway blocks risky mail before delivery. The guard shows the weak places on the server and how to fix them. The watcher gives a small team labels in Gmail without a mail administrator.
+
+**A shared cloud workspace for the team.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches. It starts free and moves to Team or Bank when the team needs more checks, seats, suppliers, watches or API keys. The plans are presented on `/pricing`; an owner can request an upgrade from Settings. Card checkout is connected to the workspace before a paid plan is activated, and no card is charged automatically from the pricing page.
+
+**Alerts before the payment leaves.** A mailbox watch reads only unread mail over IMAP, checks each message with the same engine, and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and writes an alert with the registration date and registrar. Every alert is kept in the workspace and sent to the team webhook if one is set. A scheduled runner calls `/api/cron/watch` with the cron secret; an external scheduler can call the same endpoint every few minutes, and the Vercel cron entry runs a daily check as a fallback.
 
 **Lower cost than a security team, without locking out the cloud.** Hold runs as a hosted cloud app at hold-woad.vercel.app, and it can also run on a small office computer or fully offline. The payment check, supplier list, mailbox watcher, server guard, patient vault and evidence pack sit in one place. A small clinic or supplier gets the first real check it has ever had.
 
@@ -191,6 +195,20 @@ Hold can read a mailbox over IMAP, check every unread email, and move the risky 
 
 The Gmail add-on in `addon/` checks an email I already have open.
 
+## Cloud team workspace and watches
+
+Open `/app` to create a workspace or sign in. The owner can add members on `/app/members`, create API keys on `/app/keys`, set a webhook and request a plan upgrade on `/app/settings`, and add watches on `/app/watches`. Suppliers saved while signed in belong to that workspace and are used for every team check.
+
+The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report URL, evidence PDF URL and the checks left for the workspace.
+
+Set `CRON_SECRET` on the deployment and call `GET /api/cron/watch` with `Authorization: Bearer <secret>` or `?secret=<secret>`. The scheduled runner checks every active mailbox and domain watch across all workspaces and records each result on the watch. With `HOLD_DB_URL` set, workspaces, watches, alerts and keys are stored in Postgres in the `hold_app` schema. Watch mailbox passwords are stored encrypted with the vault key.
+
+On a server, the local CLI watcher still runs with:
+
+```
+*/5 * * * * cd /srv/hold && python -m hold.cli watch --once >> /var/log/hold-watch.log 2>&1
+```
+
 ## Lookalike radar
 
 `python -m hold.cli radar yourdomain.com` builds the usual imitations of my domain: one letter added, one letter removed, a hyphen or prefix like `verify-`, and other endings like `.ng`, `.com.ng`, `.co` and `.xyz`. It checks every variant against RDAP and lists the ones that are registered, with their creation date and registrar. A live run on example.com checked 25 variants and found 5 registered lookalikes. If RDAP has no record for a domain ending, Hold asks the registry WHOIS server instead.
@@ -223,7 +241,7 @@ Before building, I checked the field. None of these do the whole job on one free
 - Velociraptor and similar incident-response tools collect from machines at enterprise scale. They do not read a hospital's patient-record store or give a clinic a one-button report in plain words.
 - OpenEMR and similar open health record systems hold patient records, but they depend on a working database backup, and none of them give the same case: encrypted charts, hash-chained audit log, encrypted backup check and an email custody pack in one local app.
 
-The place Hold fits: the small clinic or firm that has no security team, no cloud budget and no one to read headers. It runs from one folder or USB stick, keeps the data on the machine, and hands over proof a bank, the police or a data protection officer can read.
+The place Hold fits: the small clinic or firm that has no security team and no one to read headers. It runs as a cloud workspace for the team, or from one folder or USB stick where local data is needed, and it hands over proof a bank, the police or a data protection officer can read.
 
 What is still not done, plainly: Hold does not dial the supplier for me; it prints the call sheet and keeps the call log, and a person makes the call. It does not block mail inside a free personal Gmail inbox without mail routing, does not make a bit-level disk image, and a HOLD is evidence for a decision, not a legal finding. Automated checks give evidence for a decision; they are not a legal finding. A QR code that is loaded from the internet instead of attached to the email is not downloaded, for privacy and safety; Hold flags it as unreadable. A picture of a QR code that is blurry or cut off cannot be read. A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass. When money is on the line, call the person on the number I already have.
 

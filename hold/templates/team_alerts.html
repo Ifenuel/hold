@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Hold — alerts{% endblock %}
+{% block navteam %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="team-head">
+    <div><div class="kicker">What needs attention</div><h1>Alerts</h1></div>
+    <div class="team-meta"><span class="chip">{{ unread_alerts }} unread</span></div>
+  </div>
+  {% set tab = "alerts" %}
+  {% include "team_tabs.html" %}
+  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
+  {% if alerts %}
+  <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
+    <form method="post" action="/app/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small" type="submit">Mark all read</button></form>
+  </div>
+  <div class="team-list">
+    {% for a in alerts %}
+    <div class="team-row" style="{% if not a.read %}border-color:rgba(255,178,36,.45){% endif %}">
+      <div class="tr-main">
+        <div class="tr-title">{{ a.title }} <span class="chip {{ a.severity }}">{{ a.severity }}</span>{% if not a.read %}<span class="chip">new</span>{% endif %}</div>
+        <div class="tr-sub">{{ a.body }}</div>
+        <div class="tr-sub">{{ (a.created_at|string)[:16] }} UTC · {{ a.kind }}{% if a.delivery %} · {{ a.delivery }}{% endif %}{% if a.case_id %} · case {{ a.case_id }}{% endif %}</div>
+      </div>
+      <div class="tr-actions">
+        {% if a.case_id %}<a class="btn small" href="/case/{{ a.case_id }}">Open case</a>{% endif %}
+        {% if not a.read %}<form method="post" action="/app/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="alert_id" value="{{ a.id }}"><button class="btn small" type="submit">Mark read</button></form>{% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="panel muted">No alerts yet. Watches and team checks that return HOLD or CHECK create an alert here.</div>
+  {% endif %}
+</div>
+{% endblock %}

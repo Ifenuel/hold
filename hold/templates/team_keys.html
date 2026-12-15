@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Hold — API keys{% endblock %}
+{% block navteam %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="team-head">
+    <div><div class="kicker">Machine access</div><h1>API keys</h1></div>
+    <div class="team-meta"><span class="chip">{{ usage.api_keys }} / {{ usage.api_keys_limit }} keys</span></div>
+  </div>
+  {% set tab = "keys" %}
+  {% include "team_tabs.html" %}
+  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
+  {% if new_key %}
+  <div class="panel" style="border-color:var(--amber);margin-bottom:18px">
+    <div class="kicker">Copy this key now</div>
+    <p class="team-note" style="margin-top:6px">Hold shows the full key once. Save it somewhere safe; only the prefix stays visible here.</p>
+    <code class="key-reveal" id="newkey">{{ new_key }}</code>
+    <div style="margin-top:12px"><button class="btn small" type="button" data-copy="#newkey">Copy key</button></div>
+  </div>
+  {% endif %}
+
+  {% if can_manage %}
+  <div class="panel" style="margin-bottom:18px">
+    <div class="kicker">Create a key</div>
+    <form method="post" action="/app/keys/create" class="team-form-inline" style="margin-top:12px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div><label for="kname">Key name</label><input id="kname" type="text" name="name" placeholder="Finance portal" required></div>
+      <div style="flex:0 0 auto"><button class="btn primary" type="submit">Create API key</button></div>
+    </form>
+  </div>
+  {% endif %}
+
+  <div class="team-list">
+    {% for k in keys %}
+    <div class="team-row">
+      <div class="tr-main">
+        <div class="tr-title">{{ k.name }} <span class="chip">hld_{{ k.prefix }}_…</span></div>
+        <div class="tr-sub">Created {{ (k.created_at|string)[:16] }}{% if k.last_used %} · last used {{ (k.last_used|string)[:16] }}{% else %} · never used{% endif %}</div>
+      </div>
+      <div class="tr-actions">
+        {% if can_manage %}
+        <form method="post" action="/app/keys/{{ k.id }}/revoke" data-confirm="Revoke this key?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Revoke</button></form>
+        {% endif %}
+      </div>
+    </div>
+    {% else %}
+    <div class="panel muted">No API keys yet. Create one for a portal, script or bank workflow.</div>
+    {% endfor %}
+  </div>
+
+  <div class="panel" style="margin-top:18px">
+    <div class="kicker">How to call it</div>
+    <p class="team-note" style="margin-top:8px">Send the key in the <code>X-API-Key</code> header with a file or text. Optional fields check the payment details against what you expect: <code>expected_account</code>, <code>expected_bank</code>, <code>expected_domain</code>. The check uses your saved team suppliers.</p>
+    <div class="codebox">curl -X POST https://hold-woad.vercel.app/api/v1/check \
+  -H "X-API-Key: hld_..." \
+  -F "file=@invoice.eml" \
+  -F "expected_account=0123456789" \
+  -F "expected_bank=Zenith Bank" \
+  -F "expected_domain=acmesupplies.com"</div>
+    <p class="team-note" style="margin-top:10px">A JSON response gives the verdict, score, findings, case ID, report URL and evidence PDF URL. HOLD and CHECK verdicts also create an alert and call your webhook if one is set.</p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,589 @@
+"""Cloud team workspace for Hold: organisations, members, API keys, watches, alerts and plans."""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import sqlite3
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+PLANS = {
+    "free": {"name": "Free", "price": "$0", "checks": 25, "members": 2, "suppliers": 3, "watches": 1, "api_keys": 1},
+    "team": {"name": "Team", "price": "$49 / month", "checks": 1000, "members": 10, "suppliers": 50, "watches": 10, "api_keys": 5},
+    "bank": {"name": "Bank", "price": "Custom", "checks": 25000, "members": 50, "suppliers": 500, "watches": 50, "api_keys": 20},
+}
+ROLES = ("owner", "admin", "analyst", "viewer")
+WRITE_ROLES = ("owner", "admin", "analyst")
+MANAGE_ROLES = ("owner", "admin")
+
+SQLITE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS orgs (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT DEFAULT '', plan TEXT DEFAULT 'free',
+    period TEXT DEFAULT '', checks_used INTEGER DEFAULT 0, webhook_url TEXT DEFAULT '',
+    alert_email TEXT DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, email TEXT UNIQUE NOT NULL,
+    name TEXT DEFAULT '', role TEXT NOT NULL DEFAULT 'viewer', salt TEXT NOT NULL, pw_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_api_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, name TEXT DEFAULT '', prefix TEXT NOT NULL,
+    key_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, last_used TEXT DEFAULT '', active INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS org_watches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT DEFAULT '',
+    config TEXT DEFAULT '', active INTEGER DEFAULT 1, last_run TEXT DEFAULT '', last_status TEXT DEFAULT '',
+    last_message TEXT DEFAULT '', state TEXT DEFAULT '{}', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_alerts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, case_id TEXT DEFAULT '', kind TEXT DEFAULT '',
+    severity TEXT DEFAULT '', title TEXT NOT NULL, body TEXT DEFAULT '', delivery TEXT DEFAULT '',
+    created_at TEXT NOT NULL, read INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS org_upgrade_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
+    created_at TEXT NOT NULL, status TEXT DEFAULT 'new'
+);
+"""
+
+PG_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS orgs (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT DEFAULT '', plan TEXT DEFAULT 'free',
+        period TEXT DEFAULT '', checks_used INTEGER DEFAULT 0, webhook_url TEXT DEFAULT '',
+        alert_email TEXT DEFAULT '', created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS org_users (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, email TEXT UNIQUE NOT NULL, name TEXT DEFAULT '',
+        role TEXT NOT NULL DEFAULT 'viewer', salt TEXT NOT NULL, pw_hash TEXT NOT NULL, created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS org_api_keys (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, name TEXT DEFAULT '', prefix TEXT NOT NULL,
+        key_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, last_used TEXT DEFAULT '', active INTEGER DEFAULT 1)""",
+    """CREATE TABLE IF NOT EXISTS org_watches (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT DEFAULT '',
+        config TEXT DEFAULT '', active INTEGER DEFAULT 1, last_run TEXT DEFAULT '', last_status TEXT DEFAULT '',
+        last_message TEXT DEFAULT '', state TEXT DEFAULT '{}', created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS org_alerts (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, case_id TEXT DEFAULT '', kind TEXT DEFAULT '',
+        severity TEXT DEFAULT '', title TEXT NOT NULL, body TEXT DEFAULT '', delivery TEXT DEFAULT '',
+        created_at TEXT NOT NULL, read INTEGER DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS org_upgrade_requests (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
+        created_at TEXT NOT NULL, status TEXT DEFAULT 'new')""",
+]
+
+
+class TeamError(Exception):
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _period() -> str:
+    return time.strftime("%Y-%m", time.gmtime())
+
+
+def _hash_pw(password: str, salt: bytes) -> bytes:
+    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+
+
+class Team:
+    def __init__(self, data_dir: str | Path, key: bytes):
+        self.data_dir = Path(data_dir)
+        self.db_path = self.data_dir / "hold.db"
+        self.key = key
+        self.pg_url = (os.environ.get("HOLD_DB_URL", "") or os.environ.get("HOLD_VAULT_DB_URL", "")).strip()
+        self._ensure_store()
+        self._init_schema()
+
+    def _ensure_store(self) -> None:
+        from . import store
+
+        if self.pg_url:
+            store._pg().close()
+        else:
+            store.connect(self.db_path).close()
+
+    def _connect(self):
+        if self.pg_url:
+            import psycopg2
+            from psycopg2.extras import RealDictCursor
+
+            con = psycopg2.connect(self.pg_url, connect_timeout=10, cursor_factory=RealDictCursor)
+            cur = con.cursor()
+            cur.execute("CREATE SCHEMA IF NOT EXISTS hold_app")
+            cur.execute("SET search_path TO hold_app")
+            con.commit()
+            cur.close()
+            return con, True
+        con = sqlite3.connect(str(self.db_path), timeout=10)
+        con.row_factory = sqlite3.Row
+        return con, False
+
+    def _exec(self, sql: str, params=()):
+        con, pg = self._connect()
+        cur = con.cursor()
+        cur.execute(sql.replace("?", "%s") if pg else sql, params)
+        return con, cur
+
+    def _one(self, sql: str, params=()):
+        con, cur = self._exec(sql, params)
+        row = cur.fetchone()
+        con.close()
+        return dict(row) if row else None
+
+    def _all(self, sql: str, params=()):
+        con, cur = self._exec(sql, params)
+        rows = cur.fetchall()
+        con.close()
+        return [dict(r) for r in rows]
+
+    def _write(self, sql: str, params=()) -> int:
+        con, cur = self._exec(sql, params)
+        con.commit()
+        con.close()
+        return cur.rowcount
+
+    def _insert(self, sql: str, params=()) -> int:
+        con, cur = self._exec(sql + " RETURNING id", params)
+        row = cur.fetchone()
+        con.commit()
+        con.close()
+        val = row["id"] if isinstance(row, dict) else row[0]
+        return int(val)
+
+    def _init_schema(self) -> None:
+        if self.pg_url:
+            con, pg = self._connect()
+            cur = con.cursor()
+            for stmt in PG_SCHEMA:
+                cur.execute(stmt)
+            con.commit()
+            con.close()
+        else:
+            con = sqlite3.connect(str(self.db_path), timeout=10)
+            con.executescript(SQLITE_SCHEMA)
+            con.commit()
+            con.close()
+
+    # ------------------------------------------------------------------ orgs
+    def create_org(self, org_name: str, name: str, email: str, password: str) -> tuple[dict, dict]:
+        org_name = (org_name or "").strip()[:120]
+        name = (name or "").strip()[:120]
+        email = (email or "").strip().lower()
+        if not org_name:
+            raise TeamError("Type the organisation name.")
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            raise TeamError("Type a valid email address.")
+        if len(password or "") < 8:
+            raise TeamError("Use a password with at least 8 characters.")
+        if self._one("SELECT id FROM org_users WHERE email=?", (email,)):
+            raise TeamError("An account with this email already exists. Sign in instead.", 409)
+        org_id = "ORG-" + secrets.token_hex(4).upper()
+        now = _now()
+        self._write(
+            "INSERT INTO orgs (id, name, email, plan, period, checks_used, webhook_url, alert_email, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (org_id, org_name, email, "free", _period(), 0, "", email, now),
+        )
+        salt = secrets.token_bytes(16)
+        pw_hash = _hash_pw(password, salt)
+        uid = self._insert(
+            "INSERT INTO org_users (org_id, email, name, role, salt, pw_hash, created_at) VALUES (?,?,?,?,?,?,?)",
+            (org_id, email, name or email.split("@")[0], "owner", base64.b64encode(salt).decode(), base64.b64encode(pw_hash).decode(), now),
+        )
+        user = {"id": uid, "org_id": org_id, "email": email, "name": name or email.split("@")[0], "role": "owner"}
+        return self.get_org(org_id), user
+
+    def get_org(self, org_id: str) -> dict | None:
+        org = self._one("SELECT * FROM orgs WHERE id=?", (org_id,))
+        if not org:
+            return None
+        if org.get("period") != _period():
+            self._write("UPDATE orgs SET period=?, checks_used=0 WHERE id=?", (_period(), org_id))
+            org = self._one("SELECT * FROM orgs WHERE id=?", (org_id,))
+        return org
+
+    def plan_for(self, org: dict) -> dict:
+        return PLANS.get((org or {}).get("plan"), PLANS["free"])
+
+    def usage(self, org_id: str) -> dict:
+        org = self.get_org(org_id)
+        if not org:
+            raise TeamError("Workspace not found.", 404)
+        plan = self.plan_for(org)
+        suppliers = self._one("SELECT COUNT(*) AS n FROM suppliers WHERE org_id=?", (org_id,)) or {"n": 0}
+        members = self._one("SELECT COUNT(*) AS n FROM org_users WHERE org_id=?", (org_id,)) or {"n": 0}
+        watches = self._one("SELECT COUNT(*) AS n FROM org_watches WHERE org_id=? AND active=1", (org_id,)) or {"n": 0}
+        keys = self._one("SELECT COUNT(*) AS n FROM org_api_keys WHERE org_id=? AND active=1", (org_id,)) or {"n": 0}
+        used = int(org.get("checks_used") or 0)
+        limit = int(plan["checks"])
+        return {
+            "org": org, "plan": plan,
+            "checks_used": used, "checks_limit": limit, "checks_left": max(limit - used, 0),
+            "suppliers": int(suppliers["n"]), "suppliers_limit": int(plan["suppliers"]),
+            "members": int(members["n"]), "members_limit": int(plan["members"]),
+            "watches": int(watches["n"]), "watches_limit": int(plan["watches"]),
+            "api_keys": int(keys["n"]), "api_keys_limit": int(plan["api_keys"]),
+        }
+
+    def consume_check(self, org_id: str) -> dict:
+        org = self.get_org(org_id)
+        if not org:
+            raise TeamError("Workspace not found.", 404)
+        plan = self.plan_for(org)
+        used = int(org.get("checks_used") or 0)
+        if used >= int(plan["checks"]):
+            raise TeamError("Monthly check limit reached on the %s plan. Upgrade in Settings to keep checking." % plan["name"], 402)
+        self._write("UPDATE orgs SET checks_used=checks_used+1 WHERE id=?", (org_id,))
+        return self.get_org(org_id)
+
+    def update_settings(self, actor: dict, webhook_url: str, alert_email: str) -> None:
+        self._require_manage(actor)
+        webhook_url = (webhook_url or "").strip()[:500]
+        alert_email = (alert_email or "").strip().lower()[:200]
+        if webhook_url:
+            self._check_webhook_url(webhook_url)
+        if alert_email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", alert_email):
+            raise TeamError("Type a valid alert email or leave it empty.")
+        self._write("UPDATE orgs SET webhook_url=?, alert_email=? WHERE id=?", (webhook_url, alert_email, actor["org_id"]))
+
+    def _check_webhook_url(self, url: str) -> None:
+        p = urllib.parse.urlparse(url)
+        if p.scheme not in ("https", "http") or not p.hostname:
+            raise TeamError("Type a full webhook URL that starts with https://.")
+        host = p.hostname.lower()
+        if host in ("localhost",) or host.endswith(".local") or host.endswith(".internal"):
+            raise TeamError("Use a public webhook URL.")
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
+                raise TeamError("Use a public webhook URL.")
+        except ValueError:
+            pass
+
+    # --------------------------------------------------------------- members
+    def auth(self, email: str, password: str) -> dict | None:
+        email = (email or "").strip().lower()
+        u = self._one("SELECT * FROM org_users WHERE email=?", (email,))
+        if not u:
+            return None
+        salt = base64.b64decode(u["salt"])
+        expected = base64.b64decode(u["pw_hash"])
+        got = _hash_pw(password or "", salt)
+        if not hmac.compare_digest(got, expected):
+            return None
+        org = self.get_org(u["org_id"])
+        if not org:
+            return None
+        return {"id": int(u["id"]), "org_id": u["org_id"], "email": u["email"], "name": u["name"], "role": u["role"]}
+
+    def user_by_id(self, uid: int) -> dict | None:
+        return self._one("SELECT id, org_id, email, name, role FROM org_users WHERE id=?", (int(uid),))
+
+    def members(self, org_id: str) -> list[dict]:
+        return self._all("SELECT id, org_id, email, name, role, created_at FROM org_users WHERE org_id=? ORDER BY id", (org_id,))
+
+    def add_member(self, actor: dict, email: str, name: str, role: str, password: str) -> dict:
+        self._require_manage(actor)
+        if role not in ("admin", "analyst", "viewer"):
+            raise TeamError("Choose admin, analyst or viewer.")
+        if actor.get("role") == "admin" and role == "admin":
+            raise TeamError("Only the owner can add another admin.", 403)
+        email = (email or "").strip().lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            raise TeamError("Type a valid email address.")
+        if len(password or "") < 8:
+            raise TeamError("Use a password with at least 8 characters.")
+        if self._one("SELECT id FROM org_users WHERE email=?", (email,)):
+            raise TeamError("That email is already in use.", 409)
+        usage = self.usage(actor["org_id"])
+        if usage["members"] >= usage["members_limit"]:
+            raise TeamError("Your plan allows %d members. Upgrade to add more." % usage["members_limit"], 402)
+        salt = secrets.token_bytes(16)
+        pw_hash = _hash_pw(password, salt)
+        uid = self._insert(
+            "INSERT INTO org_users (org_id, email, name, role, salt, pw_hash, created_at) VALUES (?,?,?,?,?,?,?)",
+            (actor["org_id"], email, (name or email.split("@")[0]).strip()[:120], role,
+             base64.b64encode(salt).decode(), base64.b64encode(pw_hash).decode(), _now()),
+        )
+        return {"id": uid, "org_id": actor["org_id"], "email": email, "name": name or email.split("@")[0], "role": role}
+
+    def remove_member(self, actor: dict, user_id: int) -> None:
+        self._require_manage(actor)
+        u = self._one("SELECT id, org_id, role FROM org_users WHERE id=?", (int(user_id),))
+        if not u or u["org_id"] != actor["org_id"]:
+            raise TeamError("Member not found.", 404)
+        if u["role"] == "owner":
+            raise TeamError("The owner cannot be removed.")
+        if int(u["id"]) == int(actor["id"]):
+            raise TeamError("You cannot remove your own account.")
+        self._write("DELETE FROM org_users WHERE id=? AND org_id=?", (int(user_id), actor["org_id"]))
+
+    def _require_manage(self, actor: dict) -> None:
+        if not actor or actor.get("role") not in MANAGE_ROLES:
+            raise TeamError("Only an owner or admin can do this.", 403)
+
+    def require_write(self, actor: dict) -> None:
+        if not actor or actor.get("role") not in WRITE_ROLES:
+            raise TeamError("Your role can view cases but cannot change this workspace.", 403)
+
+    # --------------------------------------------------------------- sessions
+    def session_token(self, user: dict) -> str:
+        exp = int(time.time()) + 7 * 86400
+        msg = "%d.%d" % (int(user["id"]), exp)
+        sig = hmac.new(self.key, ("team:" + msg).encode(), hashlib.sha256).hexdigest()
+        return msg + "." + sig
+
+    def user_from_session(self, raw: str) -> dict | None:
+        if not raw:
+            return None
+        parts = raw.rsplit(".", 1)
+        if len(parts) != 2:
+            return None
+        msg, sig = parts
+        good = hmac.new(self.key, ("team:" + msg).encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good):
+            return None
+        try:
+            uid, exp = msg.split(".")
+            if int(exp) < time.time():
+                return None
+            return self.user_by_id(int(uid))
+        except Exception:
+            return None
+
+    # --------------------------------------------------------------- API keys
+    def _key_hash(self, key: str) -> str:
+        return hashlib.sha256(("hold-api:" + key).encode()).hexdigest()
+
+    def create_api_key(self, actor: dict, name: str) -> dict:
+        self._require_manage(actor)
+        usage = self.usage(actor["org_id"])
+        if usage["api_keys"] >= usage["api_keys_limit"]:
+            raise TeamError("Your plan allows %d API keys. Upgrade to add more." % usage["api_keys_limit"], 402)
+        prefix = secrets.token_hex(4)
+        secret = secrets.token_urlsafe(24)
+        full = "hld_%s_%s" % (prefix, secret)
+        key_hash = self._key_hash(full)
+        now = _now()
+        kid = self._insert(
+            "INSERT INTO org_api_keys (org_id, name, prefix, key_hash, created_at, last_used, active) VALUES (?,?,?,?,?,?,?)",
+            (actor["org_id"], (name or "API key").strip()[:80], prefix, key_hash, now, "", 1),
+        )
+        return {"id": kid, "name": name or "API key", "prefix": prefix, "key": full, "created_at": now}
+
+    def list_api_keys(self, org_id: str) -> list[dict]:
+        return self._all("SELECT id, org_id, name, prefix, created_at, last_used, active FROM org_api_keys WHERE org_id=? AND active=1 ORDER BY id DESC", (org_id,))
+
+    def revoke_api_key(self, actor: dict, key_id: int) -> None:
+        self._require_manage(actor)
+        self._write("UPDATE org_api_keys SET active=0 WHERE id=? AND org_id=?", (int(key_id), actor["org_id"]))
+
+    def api_key_org(self, key: str) -> tuple[dict | None, dict | None]:
+        key = (key or "").strip()
+        if not key:
+            return None, None
+        row = self._one("SELECT * FROM org_api_keys WHERE key_hash=? AND active=1", (self._key_hash(key),))
+        if not row:
+            return None, None
+        org = self.get_org(row["org_id"])
+        if not org:
+            return None, None
+        self._write("UPDATE org_api_keys SET last_used=? WHERE id=?", (_now(), int(row["id"])))
+        return org, row
+
+    # ----------------------------------------------------------------- watches
+    def _encrypt_config(self, cfg: dict) -> str:
+        nonce = secrets.token_bytes(12)
+        blob = AESGCM(self.key).encrypt(nonce, json.dumps(cfg, sort_keys=True).encode("utf-8"), b"hold-watch")
+        return base64.b64encode(nonce + blob).decode("ascii")
+
+    def _decrypt_config(self, text: str) -> dict:
+        raw = base64.b64decode(text or "")
+        if len(raw) < 13:
+            return {}
+        plain = AESGCM(self.key).decrypt(raw[:12], raw[12:], b"hold-watch")
+        return json.loads(plain.decode("utf-8"))
+
+    def add_domain_watch(self, actor: dict, label: str, domain: str) -> dict:
+        self.require_write(actor)
+        domain = (domain or "").strip().lower().rstrip(".")
+        if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+            raise TeamError("Type a valid domain, such as clinic.com.")
+        return self._add_watch(actor, "domain", label or domain, {"domain": domain})
+
+    def add_mailbox_watch(self, actor: dict, label: str, host: str, port: int, username: str, password: str) -> dict:
+        self.require_write(actor)
+        host = (host or "").strip().lower()
+        username = (username or "").strip()
+        password = (password or "").strip()
+        if not host or not username or not password:
+            raise TeamError("Type the mail server, username and app password.")
+        if int(port or 993) not in (143, 993):
+            raise TeamError("Use port 993 for secure IMAP, or 143.")
+        return self._add_watch(actor, "mailbox", label or username, {
+            "host": host, "port": int(port or 993), "username": username, "password": password,
+        })
+
+    def _add_watch(self, actor: dict, kind: str, label: str, cfg: dict) -> dict:
+        usage = self.usage(actor["org_id"])
+        if usage["watches"] >= usage["watches_limit"]:
+            raise TeamError("Your plan allows %d watch. Upgrade to add more." % usage["watches_limit"], 402)
+        now = _now()
+        wid = self._insert(
+            "INSERT INTO org_watches (org_id, kind, label, config, active, last_run, last_status, last_message, state, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (actor["org_id"], kind, (label or kind).strip()[:100], self._encrypt_config(cfg), 1, "", "", "", "{}", now),
+        )
+        return {"id": wid, "kind": kind, "label": label or kind}
+
+    def watchers(self, org_id: str) -> list[dict]:
+        rows = self._all("SELECT * FROM org_watches WHERE org_id=? AND active=1 ORDER BY id DESC", (org_id,))
+        out = []
+        for r in rows:
+            try:
+                cfg = self._decrypt_config(r.get("config", ""))
+            except Exception:
+                cfg = {}
+            safe = {k: v for k, v in cfg.items() if k != "password"}
+            out.append({
+                "id": int(r["id"]), "org_id": r["org_id"], "kind": r["kind"], "label": r.get("label", ""),
+                "active": int(r.get("active") or 0), "last_run": r.get("last_run", ""), "last_status": r.get("last_status", ""),
+                "last_message": r.get("last_message", ""), "created_at": r.get("created_at", ""), "config": safe,
+            })
+        return out
+
+    def watch_raw(self, watch_id: int, org_id: str | None = None) -> dict | None:
+        if org_id is None:
+            row = self._one("SELECT * FROM org_watches WHERE id=?", (int(watch_id),))
+        else:
+            row = self._one("SELECT * FROM org_watches WHERE id=? AND org_id=?", (int(watch_id), org_id))
+        if not row:
+            return None
+        try:
+            row["config_data"] = self._decrypt_config(row.get("config", ""))
+        except Exception:
+            row["config_data"] = {}
+        return row
+
+    def delete_watch(self, actor: dict, watch_id: int) -> None:
+        self.require_write(actor)
+        self._write("DELETE FROM org_watches WHERE id=? AND org_id=?", (int(watch_id), actor["org_id"]))
+
+    def update_watch(self, watch_id: int, status: str, message: str = "", state: dict | None = None, last_run: str | None = None) -> None:
+        last_run = last_run or _now()
+        if state is None:
+            self._write("UPDATE org_watches SET last_run=?, last_status=?, last_message=? WHERE id=?",
+                        (last_run, status[:40], (message or "")[:400], int(watch_id)))
+        else:
+            self._write("UPDATE org_watches SET last_run=?, last_status=?, last_message=?, state=? WHERE id=?",
+                        (last_run, status[:40], (message or "")[:400], json.dumps(state), int(watch_id)))
+
+    def active_watches(self) -> list[dict]:
+        rows = self._all("SELECT * FROM org_watches WHERE active=1 ORDER BY id")
+        for r in rows:
+            try:
+                r["config_data"] = self._decrypt_config(r.get("config", ""))
+            except Exception:
+                r["config_data"] = {}
+        return rows
+
+    def run_watches(self, hold, online: bool = True, watch_id: int | None = None, org_id: str | None = None) -> list[dict]:
+        from .watches import run_watch
+
+        if watch_id is not None:
+            w = self.watch_raw(watch_id, org_id)
+            rows = [w] if w else []
+        else:
+            rows = self.active_watches()
+        results = []
+        for w in rows:
+            org = self.get_org(w["org_id"])
+            if not org:
+                continue
+            try:
+                res = run_watch(hold, self, org, w, online=online)
+                results.append({"watch_id": int(w["id"]), "org_id": w["org_id"], "kind": w["kind"], "ok": True, **res})
+            except TeamError as exc:
+                self.update_watch(w["id"], "error", str(exc))
+                results.append({"watch_id": int(w["id"]), "org_id": w["org_id"], "kind": w["kind"], "ok": False, "error": str(exc)})
+            except Exception as exc:
+                msg = "%s: %s" % (type(exc).__name__, exc)
+                self.update_watch(w["id"], "error", msg)
+                results.append({"watch_id": int(w["id"]), "org_id": w["org_id"], "kind": w["kind"], "ok": False, "error": msg})
+        return results
+
+    # ----------------------------------------------------------------- alerts
+    def add_alert(self, org_id: str, case_id: str, kind: str, severity: str, title: str, body: str, deliver: bool = True) -> dict:
+        org = self.get_org(org_id)
+        now = _now()
+        delivery = ""
+        if deliver and org and org.get("webhook_url"):
+            delivery = self._send_webhook(org["webhook_url"], {
+                "event": "hold.alert", "org_id": org_id, "org_name": org.get("name", ""), "case_id": case_id,
+                "kind": kind, "severity": severity, "title": title, "body": body, "created_at": now,
+                "report_url": "https://hold-woad.vercel.app/case/%s" % case_id if case_id else "",
+            })
+        aid = self._insert(
+            "INSERT INTO org_alerts (org_id, case_id, kind, severity, title, body, delivery, created_at, read) VALUES (?,?,?,?,?,?,?,?,?)",
+            (org_id, case_id or "", kind[:40], severity[:20], title[:300], (body or "")[:4000], delivery[:300], now, 0),
+        )
+        return {"id": aid, "org_id": org_id, "case_id": case_id, "kind": kind, "severity": severity, "title": title, "body": body, "delivery": delivery, "created_at": now}
+
+    def _send_webhook(self, url: str, payload: dict) -> str:
+        try:
+            self._check_webhook_url(url)
+            req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), method="POST",
+                                         headers={"Content-Type": "application/json", "User-Agent": "Hold/1.0"})
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return "webhook %s" % getattr(resp, "status", 200)
+        except Exception as exc:
+            return "webhook failed: %s" % str(exc)[:180]
+
+    def alerts(self, org_id: str, limit: int = 50) -> list[dict]:
+        return self._all("SELECT * FROM org_alerts WHERE org_id=? ORDER BY id DESC LIMIT ?", (org_id, int(limit)))
+
+    def unread_alerts(self, org_id: str) -> int:
+        row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE org_id=? AND read=0", (org_id,))
+        return int(row["n"]) if row else 0
+
+    def mark_alerts_read(self, actor: dict, alert_id: int | None = None) -> None:
+        self.require_write(actor)
+        if alert_id:
+            self._write("UPDATE org_alerts SET read=1 WHERE id=? AND org_id=?", (int(alert_id), actor["org_id"]))
+        else:
+            self._write("UPDATE org_alerts SET read=1 WHERE org_id=?", (actor["org_id"],))
+
+    # ------------------------------------------------------------------ plans
+    def request_upgrade(self, actor: dict, plan: str, note: str = "") -> int:
+        self._require_manage(actor)
+        if plan not in ("team", "bank"):
+            raise TeamError("Choose the Team or Bank plan.")
+        return self._insert(
+            "INSERT INTO org_upgrade_requests (org_id, plan, note, created_at, status) VALUES (?,?,?,?,?)",
+            (actor["org_id"], plan, (note or "").strip()[:1000], _now(), "new"),
+        )
+
+    def upgrade_requests(self, org_id: str | None = None) -> list[dict]:
+        if org_id:
+            return self._all("SELECT * FROM org_upgrade_requests WHERE org_id=? ORDER BY id DESC", (org_id,))
+        return self._all("SELECT * FROM org_upgrade_requests ORDER BY id DESC LIMIT 100")
+
+    def set_plan(self, org_id: str, plan: str) -> None:
+        if plan not in PLANS:
+            raise TeamError("Unknown plan.")
+        self._write("UPDATE orgs SET plan=? WHERE id=?", (plan, org_id))

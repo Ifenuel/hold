@@ -10,7 +10,7 @@ from . import config
 from .engine import analyze
 from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
-from .store import add_supplier, delete_supplier, get_case, get_case_record, list_calls, list_cases, list_suppliers, log_call, save_case
+from .store import add_supplier, delete_supplier, get_case, get_case_org, get_case_record, list_calls, list_cases, list_suppliers, log_call, save_case
 
 
 class Hold:
@@ -20,17 +20,18 @@ class Hold:
         self.online = (not config.OFFLINE) if online is None else online
 
     # Suppliers the user pays
-    def suppliers(self) -> list[dict]:
-        return list_suppliers(self.db_path)
+    def suppliers(self, org_id: str = "") -> list[dict]:
+        return list_suppliers(self.db_path, org_id)
 
-    def add_supplier(self, name: str, domain: str = "", email: str = "", bank: str = "", account: str = "", phone: str = "") -> dict:
-        return add_supplier(self.db_path, name, domain, email, bank, account, phone)
+    def add_supplier(self, name: str, domain: str = "", email: str = "", bank: str = "", account: str = "", phone: str = "",
+                     org_id: str = "") -> dict:
+        return add_supplier(self.db_path, name, domain, email, bank, account, phone, org_id=org_id)
 
-    def delete_supplier(self, supplier_id: int) -> bool:
-        return delete_supplier(self.db_path, supplier_id)
+    def delete_supplier(self, supplier_id: int, org_id: str = "") -> bool:
+        return delete_supplier(self.db_path, supplier_id, org_id=org_id)
 
-    def supplier(self, supplier_id: int) -> dict | None:
-        for s in self.suppliers():
+    def supplier(self, supplier_id: int, org_id: str = "") -> dict | None:
+        for s in self.suppliers(org_id):
             if int(s["id"]) == int(supplier_id):
                 return s
         return None
@@ -42,8 +43,11 @@ class Hold:
         return list_calls(self.db_path, supplier_id, limit)
 
     # Cases
-    def cases(self, limit: int = 20) -> list[dict]:
-        return list_cases(self.db_path, limit)
+    def cases(self, limit: int = 20, org_id: str = "") -> list[dict]:
+        return list_cases(self.db_path, limit, org_id)
+
+    def case_org(self, case_id: str) -> str:
+        return get_case_org(self.db_path, case_id)
 
     def case(self, case_id: str) -> dict | None:
         report, _original, saved_chain = get_case_record(self.db_path, case_id)
@@ -71,13 +75,14 @@ class Hold:
     def pdf_path(self, case_id: str) -> Path:
         return self.case_dir(case_id) / "evidence.pdf"
 
-    def check(self, raw: bytes, filename: str = "") -> dict:
+    def check(self, raw: bytes, filename: str = "", org_id: str = "", extra_suppliers: list[dict] | None = None) -> dict:
         case_id = "H-" + time.strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:6].upper()
         cdir = self.case_dir(case_id)
         cdir.mkdir(parents=True, exist_ok=True)
         (cdir / "original.eml").write_bytes(raw)
 
-        report = analyze(raw, suppliers=self.suppliers(), online=self.online, filename=filename)
+        suppliers = self.suppliers(org_id) + list(extra_suppliers or [])
+        report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename)
         report["case_id"] = case_id
         log = CustodyLog(cdir / "chain.jsonl")
         log.append(case_id, "received", "Original email stored as original.eml. bytes=%d sha256=%s" % (len(raw), report["sha256"]))
@@ -88,7 +93,7 @@ class Hold:
         report["custody"] = log.read()
         report["custody_valid"] = log.verify()
         save_case(self.db_path, case_id, now_iso(), filename, report["sha256"], report["verdict"], report["score"], report,
-                  original=raw, chain=report["custody"])
+                  original=raw, chain=report["custody"], org_id=org_id)
         build_pdf(report, case_id, str(cdir / "evidence.pdf"), report["custody"])
         return report
 

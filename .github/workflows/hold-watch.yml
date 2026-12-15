@@ -1,0 +1,16 @@
+name: Hold watches
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run active Hold watches
+        run: |
+          curl -fsS --max-time 90 \
+            -H "Authorization: Bearer ${{ secrets.HOLD_CRON_SECRET }}" \
+            https://hold-woad.vercel.app/api/cron/watch

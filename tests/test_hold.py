@@ -890,3 +890,220 @@ def test_qr_payment_reads_upi_payee_and_amount():
     assert qr["account"] == "acme.supplies@upi"
     assert qr["amount"] == "250000"
     assert any(f["code"] == "qr_payment" and "acme.supplies@upi" in f["detail"] for f in rep["findings"])
+
+
+# --- cloud team workspace ---
+
+def _csrf(text):
+    import re as _re
+    return _re.search(r'name="csrf_token" value="([^"]+)"', text).group(1)
+
+
+def test_team_org_auth_roles_and_limits(tmp_path):
+    from hold.team import Team, TeamError
+
+    team = Team(tmp_path, b"k" * 32)
+    org, owner = team.create_org("Lagoon Clinic", "Ada Obi", "ada@lagoon.ng", "strongpass1")
+    assert org["id"].startswith("ORG-") and org["plan"] == "free"
+    assert owner["role"] == "owner"
+    user = team.auth("ada@lagoon.ng", "strongpass1")
+    assert user and user["org_id"] == org["id"]
+    tok = team.session_token(user)
+    assert team.user_from_session(tok)["id"] == owner["id"]
+    assert team.user_from_session(tok + "x") is None
+    analyst = team.add_member(owner, "tunde@lagoon.ng", "Tunde", "analyst", "strongpass2")
+    assert analyst["role"] == "analyst"
+    with pytest.raises(TeamError):
+        team.add_member(owner, "third@lagoon.ng", "Third", "viewer", "strongpass3")
+    with pytest.raises(TeamError):
+        team.add_member(analyst, "x@lagoon.ng", "X", "viewer", "strongpass4")
+    k1 = team.create_api_key(owner, "first")
+    assert k1["key"].startswith("hld_")
+    assert team.api_key_org(k1["key"])[0]["id"] == org["id"]
+    with pytest.raises(TeamError):
+        team.create_api_key(owner, "second")
+    team.revoke_api_key(owner, k1["id"])
+    assert team.api_key_org(k1["key"]) == (None, None)
+    team.request_upgrade(owner, "team", "need 10 seats")
+    assert team.upgrade_requests(org["id"])[0]["plan"] == "team"
+    team.set_plan(org["id"], "team")
+    assert team.usage(org["id"])["checks_limit"] == 1000
+
+
+def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    monkeypatch.setenv("HOLD_API_KEY", "master-123")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/app")
+    assert r.status_code == 200 and "Create your team" in r.text
+    tok = _csrf(r.text)
+    r = c.post("/app/signup", data={"org_name": "Lagoon Clinic", "name": "Ada Obi", "email": "ada@lagoon.ng", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/app")
+    dash = c.get("/app")
+    assert dash.status_code == 200 and "Lagoon Clinic" in dash.text and "Free plan" in dash.text and "0 / 25" in dash.text
+    tok = _csrf(dash.text)
+
+    # team supplier scoped to org, hidden from public suppliers page
+    r = c.post("/suppliers/add", data={"name": "Zeta Logistics Ltd", "domain": "zeta.com", "bank": "Zenith Bank", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    sup = c.get("/suppliers")
+    assert "Zeta Logistics Ltd" in sup.text and "Team workspace" in sup.text
+    other = TestClient(app)
+    assert "Zeta Logistics Ltd" not in other.get("/suppliers").text
+
+    # team quick check counts usage, creates alert and protects the case
+    up = c.post("/app/check", data={"csrf_token": tok}, files={"file": ("lure.eml", raw("real-payment-lure.eml"), "message/rfc822")}, follow_redirects=False)
+    assert up.status_code == 303 and up.headers["location"].startswith("/case/")
+    loc = up.headers["location"]
+    case_id = loc.rsplit("/", 1)[-1]
+    assert c.get(loc).status_code == 200
+    assert other.get(loc).status_code == 403
+    assert other.get(loc + "/evidence.pdf").status_code == 403
+    assert case_id not in c.get("/").text
+
+    # API key scoped to org, expected fields, usage and alert
+    created = c.post("/app/keys/create", data={"name": "Finance portal", "csrf_token": tok})
+    assert created.status_code == 200 and "hld_" in created.text
+    import re as _re
+    key = _re.search(r"hld_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+", created.text).group(0)
+    r = c.post("/api/v1/check", headers={"x-api-key": key},
+               files={"file": ("invoice.eml", raw("real-payment-lure.eml"), "message/rfc822")},
+               data={"expected_account": "9999999999", "expected_bank": "GTBank", "expected_domain": "zeta.com"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["verdict"] in ("HOLD", "CHECK")
+    assert body["checks_left"] == 23 and body["org_id"]
+    assert c.get("/app").text.count("/ 25") >= 1
+    alerts_page = c.get("/app/alerts")
+    assert alerts_page.status_code == 200 and "email:" in alerts_page.text
+    assert "Zeta" not in other.get("/app/alerts").text
+
+    # unpriced API key rejected, public master key still works
+    assert c.post("/api/v1/check", headers={"x-api-key": "wrong"}, json={"raw": raw("real-payment-lure.eml").decode("utf-8", "replace")}).status_code == 401
+    assert other.post("/api/v1/check", headers={"x-api-key": "master-123"}, json={"raw": raw("real-payment-lure.eml").decode("utf-8", "replace")}).status_code == 200
+
+    # settings validation and upgrade request
+    bad = c.post("/app/settings", data={"webhook_url": "http://127.0.0.1:9/hook", "csrf_token": tok}, follow_redirects=False)
+    assert bad.status_code == 303 and "err=" in bad.headers["location"]
+    good = c.post("/app/settings", data={"webhook_url": "https://example.com/hook", "alert_email": "security@lagoon.ng", "csrf_token": tok}, follow_redirects=False)
+    assert good.status_code == 303 and "msg=" in good.headers["location"]
+    upg = c.post("/app/upgrade", data={"plan": "team", "note": "10 seats", "csrf_token": tok}, follow_redirects=False)
+    assert upg.status_code == 303
+    assert "team" in c.get("/app/settings").text.lower()
+    assert c.get("/pricing").status_code == 200
+
+    # mark alerts read
+    read = c.post("/app/alerts/read", data={"csrf_token": tok}, follow_redirects=False)
+    assert read.status_code == 303
+    assert "Mark all read" not in c.get("/app/alerts").text or "0 unread" in c.get("/app/alerts").text
+
+
+def test_team_member_permissions_and_free_limits(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    app = create_app(str(tmp_path), online=False)
+    owner = TestClient(app)
+    r = owner.get("/app")
+    tok = _csrf(r.text)
+    owner.post("/app/signup", data={"org_name": "Apex Foods", "name": "Owner", "email": "owner@apex.ng", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    tok = _csrf(owner.get("/app").text)
+    r = owner.post("/app/members/add", data={"email": "viewer@apex.ng", "name": "Viewer", "role": "viewer", "password": "strongpass2", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=" in r.headers["location"]
+    r = owner.post("/app/members/add", data={"email": "third@apex.ng", "name": "Third", "role": "viewer", "password": "strongpass3", "csrf_token": tok}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+
+    viewer = TestClient(app)
+    login = _csrf(viewer.get("/app").text)
+    r = viewer.post("/app/login", data={"email": "viewer@apex.ng", "password": "strongpass2", "csrf_token": login}, follow_redirects=False)
+    assert r.status_code == 303
+    vt = _csrf(viewer.get("/app").text)
+    r = viewer.post("/suppliers/add", data={"name": "Nope", "csrf_token": vt}, follow_redirects=False)
+    assert "msg=Your+role" in r.headers["location"]
+    r = viewer.post("/app/keys/create", data={"name": "Nope", "csrf_token": vt}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = viewer.post("/app/check", data={"csrf_token": vt}, files={"file": ("lure.eml", raw("real-payment-lure.eml"), "message/rfc822")}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+
+    # free limits: one key, one watch
+    assert owner.post("/app/keys/create", data={"name": "k1", "csrf_token": tok}).status_code == 200
+    r = owner.post("/app/keys/create", data={"name": "k2", "csrf_token": tok}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+    r = owner.post("/app/watches/domain", data={"label": "main", "domain": "apex.ng", "csrf_token": tok}, follow_redirects=False)
+    assert "msg=" in r.headers["location"]
+    r = owner.post("/app/watches/domain", data={"label": "second", "domain": "apex2.ng", "csrf_token": tok}, follow_redirects=False)
+    assert "err=" in r.headers["location"]
+
+
+def test_team_watches_mailbox_and_domain(tmp_path):
+    from hold.team import Team
+    from hold.watches import run_watch
+
+    class FakeIMAP:
+        def __init__(self, mails):
+            self.mails = mails
+        def select(self, box):
+            return ("OK", [b"1"])
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return ("OK", [b" ".join(str(k).encode() for k in sorted(self.mails))])
+            if cmd == "fetch":
+                uid = int(args[0])
+                if uid in self.mails:
+                    return ("OK", [(b"1 (RFC822)", self.mails[uid])])
+            return ("OK", [b""])
+        def logout(self):
+            return ("BYE", [b""])
+
+    team = Team(tmp_path / "mail", b"m" * 32)
+    org, owner = team.create_org("Mail Co", "Owner", "owner@mail.co", "strongpass1")
+    hold = Hold(tmp_path / "mail", online=False)
+    team.add_mailbox_watch(owner, "Finance inbox", "imap.mail.co", 993, "finance@mail.co", "app-password")
+    w = team.watch_raw(team.watchers(org["id"])[0]["id"])
+    mails = {7: raw("real-payment-lure.eml"), 8: raw("real-cloud-suspension.eml")}
+    res = run_watch(hold, team, org, w, imap_factory=lambda cfg: FakeIMAP(mails))
+    assert res["checked"] == 2 and res["alerts"] >= 1
+    assert team.watchers(org["id"])[0]["last_status"] == "ok"
+    assert team.unread_alerts(org["id"]) >= 1
+    assert team.usage(org["id"])["checks_used"] == 2
+    w2 = team.watch_raw(w["id"])
+    assert '"last_uid": 8' in (w2.get("state") or "")
+    res2 = run_watch(hold, team, org, w2, imap_factory=lambda cfg: FakeIMAP(mails))
+    assert res2["checked"] == 0
+
+    # domain watch with injected registry lookup
+    team2 = Team(tmp_path / "domain", b"d" * 32)
+    org2, owner2 = team2.create_org("Domain Co", "Owner", "owner@domain.co", "strongpass1")
+    team2.add_domain_watch(owner2, "Main", "example.com")
+    wd = team2.watch_raw(team2.watchers(org2["id"])[0]["id"])
+    def lookup(name):
+        if name == "example.com":
+            return {"ok": True, "created": "1995-08-14", "age_days": 11000, "registrar": "IANA"}
+        if name == "verify-example.com":
+            return {"ok": True, "created": "2026-12-01", "age_days": 14, "registrar": "Test Registrar"}
+        return {"ok": False}
+    rd = run_watch(hold, team2, org2, wd, lookup=lookup)
+    assert rd["new_domains"] == 1
+    alerts = team2.alerts(org2["id"])
+    assert alerts[0]["severity"] == "high" and "verify-example.com" in alerts[0]["title"]
+    rd2 = run_watch(hold, team2, org2, team2.watch_raw(wd["id"]), lookup=lookup)
+    assert rd2["new_domains"] == 0
+
+
+def test_cron_endpoint_secret(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    monkeypatch.delenv("HOLD_CRON_SECRET", raising=False)
+    monkeypatch.delenv("CRON_SECRET", raising=False)
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    assert c.get("/api/cron/watch").status_code == 503
+    monkeypatch.setenv("HOLD_CRON_SECRET", "cron-secret-1")
+    assert c.get("/api/cron/watch").status_code == 401
+    r = c.get("/api/cron/watch?secret=cron-secret-1")
+    assert r.status_code == 200 and r.json()["ok"] is True
+    assert c.get("/api/cron/watch", headers={"authorization": "Bearer cron-secret-1"}).status_code == 200

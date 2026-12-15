@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Hold — {{ org.name }} workspace{% endblock %}
+{% block navteam %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="team-head">
+    <div>
+      <div class="kicker">Team workspace</div>
+      <h1>{{ org.name }}</h1>
+    </div>
+    <div class="team-meta">
+      <span class="chip">{{ plan.name }} plan</span>
+      <span class="chip">{{ user.role }}</span>
+      <span class="chip">{{ org.id }}</span>
+    </div>
+  </div>
+  {% set tab = "dash" %}
+  {% include "team_tabs.html" %}
+  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
+  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
+
+  <div class="usage-grid">
+    <div class="usage-card">
+      <div class="un">{{ usage.checks_used }} / {{ usage.checks_limit }}</div>
+      <div class="ul">Checks this month</div>
+      <div class="meter {% if usage.checks_used >= usage.checks_limit %}full{% endif %}"><span style="width:{{ [100, (usage.checks_used * 100 / usage.checks_limit) if usage.checks_limit else 100]|min }}%"></span></div>
+    </div>
+    <div class="usage-card"><div class="un">{{ usage.suppliers }} / {{ usage.suppliers_limit }}</div><div class="ul">Saved suppliers</div></div>
+    <div class="usage-card"><div class="un">{{ usage.watches }} / {{ usage.watches_limit }}</div><div class="ul">Active watches</div></div>
+    <div class="usage-card"><div class="un">{{ usage.members }} / {{ usage.members_limit }}</div><div class="ul">Team members</div></div>
+  </div>
+
+  <section style="margin-top:24px">
+    <div class="sec-head"><span class="num">01</span><h2>Quick check</h2><span class="tail">Uses your team suppliers</span></div>
+    <div class="panel">
+      <form method="post" action="/app/check" enctype="multipart/form-data" class="team-quick">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div><label for="eml">Original email (.eml) or pasted email with headers</label><input id="eml" type="file" name="file" accept=".eml,.txt,message/rfc822" required></div>
+        <div><button class="btn primary" type="submit">Check this email</button></div>
+      </form>
+      <p class="team-note" style="margin-top:12px">Files named .eml are read as sent. Other files and pasted text are supported from the main check page. Every check counts toward the monthly limit.</p>
+    </div>
+  </section>
+
+  <section style="margin-top:24px">
+    <div class="sec-head"><span class="num">02</span><h2>Recent cases</h2><span class="tail">{{ cases|length }} shown</span></div>
+    {% if cases %}
+    <div class="team-list">
+      {% for c in cases %}
+      <div class="team-row">
+        <div class="tr-main">
+          <div class="tr-title"><a href="/case/{{ c.id }}">{{ c.id }}</a> <span class="chip {{ c.verdict }}">{{ c.verdict }}</span></div>
+          <div class="tr-sub">{{ (c.created_at|string)[:16] }} · score {{ c.score }} · {{ c.filename or "email" }}</div>
+        </div>
+        <div class="tr-actions">
+          <a class="btn small" href="/case/{{ c.id }}">Open case</a>
+          <a class="btn small" href="/case/{{ c.id }}/evidence.pdf">Evidence PDF</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="panel muted">No team cases yet. Upload an email above and it appears here.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
