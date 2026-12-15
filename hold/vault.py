@@ -348,7 +348,7 @@ class Vault:
         con = self.connect()
         rows = con.execute(
             "SELECT p.code, p.created_at, MAX(v.version) AS version, MAX(v.created_at) AS updated_at "
-            "FROM patients p LEFT JOIN versions v ON v.patient_code = p.code GROUP BY p.code ORDER BY p.code"
+            "FROM patients p LEFT JOIN versions v ON v.patient_code = p.code GROUP BY p.code, p.created_at ORDER BY p.code"
         ).fetchall()
         con.close()
         return [dict(r) for r in rows]

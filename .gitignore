@@ -19,3 +19,4 @@ data/
 .vercel/
 .vercel
 .env*
+.vault_key_backup
