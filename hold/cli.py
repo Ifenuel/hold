@@ -65,6 +65,26 @@ def main(argv=None) -> int:
     vb.add_argument("--data-dir", default=None)
     vb.add_argument("--copy-to", default=None, help="second folder or mounted USB drive for the backup copy")
 
+    sr = sub.add_parser("radar", help="look for domains that imitate a domain you own")
+    sr.add_argument("domain")
+    sr.add_argument("--json", action="store_true")
+
+    si = sub.add_parser("suppliers-import", help="import suppliers from a CSV: name,domain,email,bank,account")
+    si.add_argument("file")
+    si.add_argument("--data-dir", default=None)
+
+    sw = sub.add_parser("watch", help="check unread mail over IMAP and move risky mail to Hold folders")
+    sw.add_argument("--once", action="store_true")
+    sw.add_argument("--limit", type=int, default=30)
+    sw.add_argument("--hold-folder", default="Hold/Hold")
+    sw.add_argument("--check-folder", default="Hold/Review")
+
+    sk = sub.add_parser("kit", help="offline first-response scan of one folder or mounted drive")
+    ksub = sk.add_subparsers(dest="kaction")
+    ks = ksub.add_parser("scan")
+    ks.add_argument("path")
+    ks.add_argument("--out", default="kit-out")
+
     sv = sub.add_parser("serve", help="run the local web app")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
@@ -99,6 +119,57 @@ def main(argv=None) -> int:
             print("No suppliers saved.")
         for r in rows:
             print("#%s  %s  |  %s  |  %s  |  %s" % (r["id"], r["name"], r["domain"] or "-", r["bank"] or "-", r["account"] or "-"))
+        return 0
+    if args.cmd == "radar":
+        from .radar import radar
+
+        res = radar(args.domain)
+        if args.json:
+            print(json.dumps(res, indent=2))
+        else:
+            print("Radar for %s — %s variants checked, %s registered lookalikes" % (res["domain"], res["checked"], len(res["found"])))
+            for f in res["found"]:
+                print("  %s  created %s  age %s days  %s" % (f["domain"], (f.get("created") or "?")[:10], f.get("age_days"), f.get("registrar", "")))
+            if not res["found"]:
+                print("  None of the variants are registered.")
+        return 2 if res["found"] else 0
+    if args.cmd == "suppliers-import":
+        import csv
+
+        from .service import Hold
+
+        app = Hold(args.data_dir)
+        n = 0
+        with open(args.file, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                if (row.get("name") or "").strip():
+                    app.add_supplier(row.get("name", ""), row.get("domain", ""), row.get("email", ""), row.get("bank", ""), row.get("account", ""))
+                    n += 1
+        print("Imported %d suppliers" % n)
+        return 0
+    if args.cmd == "watch":
+        from .imapwatch import connect_from_env, watch_once
+        from .service import Hold
+
+        conn = connect_from_env()
+        out = watch_once(Hold(None), conn, limit=args.limit, hold_folder=args.hold_folder, check_folder=args.check_folder)
+        print("Seen %d unread: %d HOLD, %d CHECK, %d OK" % (out["seen"], len(out["hold"]), len(out["check"]), len(out["ok"])))
+        for e in out["hold"] + out["check"]:
+            print("  %s %s %s — %s" % (e["verdict"], e["case_id"], e["from"], e["subject"][:60]))
+        try:
+            conn.logout()
+        except Exception:
+            pass
+        return 2 if out["hold"] else (1 if out["check"] else 0)
+    if args.cmd == "kit":
+        from .kit import scan
+
+        if args.kaction == "scan":
+            rep = scan(args.path, args.out)
+            print("Kit scan %s: %d files, verdict %s" % (rep["case_id"], rep["files_scanned"], rep["verdict"]))
+            print("Report: %s/kit-report.pdf and kit-report.json" % args.out)
+            return 2 if rep["verdict"] == "HOLD" else (1 if rep["verdict"] == "CHECK" else 0)
+        print("Use: hold kit scan PATH --out OUTDIR")
         return 0
     if args.cmd == "vault":
         import getpass

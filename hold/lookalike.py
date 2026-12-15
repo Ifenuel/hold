@@ -133,6 +133,52 @@ def bank_name_in(text: str) -> list[str]:
     return hits
 
 
+def _whois(reg: str) -> dict:
+    """Fallback for domain endings without RDAP: ask the registry WHOIS server."""
+    import socket
+
+    out = {"created": "", "registrar": ""}
+    sock = None
+    try:
+        sock = socket.create_connection(("whois.iana.org", 43), timeout=4)
+        sock.sendall((reg.split(".")[-1] + "\r\n").encode())
+        reply = sock.recv(4096).decode("utf-8", errors="ignore")
+        sock.close()
+        server = ""
+        for line in reply.splitlines():
+            if line.lower().startswith("whois:"):
+                server = line.split(":", 1)[1].strip()
+                break
+        if not server:
+            return out
+        sock = socket.create_connection((server, 43), timeout=4)
+        sock.sendall((reg + "\r\n").encode())
+        chunks = []
+        while True:
+            data = sock.recv(4096)
+            if not data:
+                break
+            chunks.append(data)
+            if sum(len(x) for x in chunks) > 200000:
+                break
+        text = b"".join(chunks).decode("utf-8", errors="ignore")
+        for line in text.splitlines():
+            low = line.lower()
+            if not out["created"] and any(k in low for k in ("creation date", "created on", "created:", "registered on", "registration date")):
+                out["created"] = line.split(":", 1)[-1].strip()
+            if not out["registrar"] and low.startswith("registrar:"):
+                out["registrar"] = line.split(":", 1)[-1].strip()
+    except Exception:
+        pass
+    finally:
+        try:
+            if sock:
+                sock.close()
+        except Exception:
+            pass
+    return out
+
+
 def rdap_info(domain: str) -> dict:
     """Registration date and registrar from RDAP. Real registry data, no API key."""
     reg = registrable_domain(domain)
@@ -189,6 +235,23 @@ def rdap_info(domain: str) -> dict:
             out["error"] = "no registration date in RDAP reply"
     except Exception as e:
         out["error"] = "RDAP lookup failed: " + type(e).__name__
+    if not out["ok"]:
+        w = _whois(reg)
+        if w.get("created"):
+            out["created"] = w["created"]
+            out["registrar"] = out["registrar"] or w.get("registrar", "")
+            for fmt in ("%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%d", "%d-%b-%Y", "%Y/%m/%d"):
+                try:
+                    dt = datetime.strptime(out["created"][:26].replace(" ", "T") if fmt.startswith("%Y-%m-%dT") else out["created"][:10], fmt)
+                    dt = dt.replace(tzinfo=timezone.utc)
+                    out["age_days"] = max(0, (datetime.now(timezone.utc) - dt).days)
+                    out["ok"] = True
+                    out["error"] = ""
+                    break
+                except Exception:
+                    continue
+            if not out["ok"]:
+                out["error"] = "WHOIS date could not be read: " + out["created"][:30]
     if out["ok"]:
         _rdap_cache[reg] = dict(out)
     return out

@@ -52,8 +52,9 @@ The tools that check DMARC and lookalike domains exist for large companies with 
 | hashlib | SHA-256 hashing for the email and the custody chain. |
 | cryptography | AES-256-GCM encryption for patient charts and encrypted backups, plus the scrypt password hashing in the vault. |
 | HMAC and hashlib | Signed session cookie for the vault, SHA-256 hashes for record versions and the audit chain. |
+| imaplib | Mailbox watcher: reads unread mail over IMAP and moves risky mail to Hold folders. |
 | OWASP ZAP 2.17.1 | Active scan of the local app before release. Result: 0 high, 0 medium, 1 low (the scan ran on 127.0.0.1, so ZAP notes the local address itself). |
-| pytest | 24 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
+| pytest | 30 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
 
 No email is sent to a third-party checker. Hold only asks DNS and RDAP, and keeps the message on your machine.
 
@@ -126,6 +127,52 @@ To run a daily backup automatically, add this line to the server's crontab:
 
 What the vault does not do yet: it checks one clinic at a time and does not run a full scheduled backup service by itself.
 
+## Mailbox watcher
+
+Hold can read a mailbox over IMAP, check every unread email, and move the risky ones into folders that act as labels in Gmail: `Hold/Hold` for a red HOLD and `Hold/Review` for CHECK. The mail is moved after it arrives; Hold does not block it at your mail gateway. Set `HOLD_IMAP_HOST`, `HOLD_IMAP_PORT`, `HOLD_IMAP_USER` and `HOLD_IMAP_PASSWORD` in the environment. For Gmail, use an app password from your Google account, never your real password. Then run it every five minutes from cron:
+
+```
+*/5 * * * * cd /srv/hold && python -m hold.cli watch --once >> /var/log/hold-watch.log 2>&1
+```
+
+The Gmail add-on in `addon/` stays for checking an email you already have open.
+
+## Lookalike radar
+
+`python -m hold.cli radar yourdomain.com` builds the usual imitations of your domain: one letter added, one letter removed, a hyphen or prefix like `verify-`, and other endings like `.ng`, `.com.ng`, `.co` and `.xyz`. It checks every variant against RDAP and lists the ones that are registered, with their creation date and registrar. A live run on example.com checked 25 variants and found 5 registered lookalikes. If RDAP has no record for a domain ending, Hold asks the registry WHOIS server instead.
+
+## Bank recall letter
+
+Every checked email case now has a bank recall letter as PDF: `/case/{id}/recall-letter.pdf`. It carries the case ID, the original email hash, the bank account and amount from the fake email, the sender, the subject and the findings. The account name, bank name, date and signature stay blank for the account holder to fill and sign. It asks the bank to freeze the beneficiary account and start a recall.
+
+## Offline first-response kit
+
+For a hospital or clinic hit by ransomware or a patient-record leak, run the kit from a USB stick on the affected computer's drive or a mounted copy:
+
+```bash
+python -m hold.cli kit scan /media/usb/affected-drive --out /tmp/kit-report
+```
+
+It walks the folder, hashes every file with SHA-256, looks for ransomware notes, files with ransomware endings, files holding patient details in plain text, and files changed in the last 24 hours. It writes `kit-report.pdf`, `kit-report.json` and a hash-chained `custody.jsonl`. It reads files; it does not make a bit-level disk image, so a real investigation should copy the drive with a write blocker too.
+
+## Supplier list import
+
+`python -m hold.cli suppliers-import suppliers.csv` adds suppliers in bulk. The file has one header row: `name,domain,email,bank,account`.
+
+## Who else does this, and what is left
+
+Before building, I checked the field. None of these do the whole job on one free, local machine, but each covers part of it:
+
+- MXRay (August 2026) reads `.eml`, `.pst` and other mail files for forensics and spoof checks. It is an analyst tool, not a small-firm check with a verdict, supplier account memory or a recall letter.
+- Sublime Security, Abnormal Security and Microsoft Defender for Office are strong BEC defences, but they are paid cloud services for large companies and keep the mail on their servers.
+- Rspamd and other gateway filters stop mail as it arrives. They need a mail server and a mail administrator, which a small clinic or shop does not have.
+- Velociraptor and similar incident-response tools collect from machines at enterprise scale. They do not read a hospital's patient-record store or give a clinic a one-button report in plain words.
+- OpenEMR and similar open health record systems hold patient records, but they depend on a working database backup, and none of them give the same case: encrypted charts, hash-chained audit log, encrypted backup check and an email custody pack in one local app.
+
+The place Hold fits: the small clinic or firm that has no security team, no cloud budget and no one to read headers. It runs from one folder or USB stick, keeps the data on the machine, and hands over proof a bank, the police or a data protection officer can read.
+
+What is still not done, plainly: Hold does not call the supplier for you, does not block mail before delivery, does not make a bit-level disk image, and a HOLD is evidence for a decision, not a legal finding. When money is on the line, call the person on the number you already have.
+
 ## How it did on real emails
 
 I ran Hold on 118 real phishing emails from the PhishingPot dataset with live DNS and RDAP checks on. 76 came back HOLD, 39 came back CHECK, and 3 came back OK. The three OK ones had no failed authentication check, no mismatched links and no payment demand. Hold is one check, not a verdict by itself. The full run is the same engine this page uses.
@@ -185,9 +232,7 @@ Every form carries a one-time token in a cookie and a hidden field. A post witho
 
 ## What v0.2 does not do yet
 
-I check one email at a time for now. Hold does not connect to a mailbox and does not block mail at a gateway. It does not call the supplier for you either. It does not scan a computer, a network or a mailbox; it does not tell you whether files on a hospital computer are encrypted. RDAP registration data is missing for some domain endings, and the supplier list starts empty until you add the people you pay. An automated check gives you evidence to support a decision; it is not a legal finding. When money is on the line, call the person on the number you already have.
-
-Next, using the same custody code and report format: an offline USB kit that images one machine for a hospital hit by ransomware or a patient-record leak, a mailbox add-in, a lookalike radar for your own domain, and a bank recall letter built from the pack.
+I check one email at a time in the checker and in the mailbox watcher, so very large mailboxes need a limit. Hold does not connect to the supplier's bank, does not freeze accounts and does not verify that the receiving server's DMARC was enforced. RDAP and WHOIS data are missing for some domain endings, the supplier list starts empty until you add people, and the kit scans files without making a bit-level disk image. An automated check gives evidence to support a decision; it is not a legal finding. When money is on the line, call the person on the number you already have.
 
 ## Sources
 

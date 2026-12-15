@@ -160,6 +160,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(404, "Evidence pack not found")
         return FileResponse(str(p), media_type="application/pdf", filename="hold-evidence-%s.pdf" % case_id)
 
+    @app.get("/case/{case_id}/recall-letter.pdf")
+    def case_recall_pdf(case_id: str):
+        from .recall import build_recall_letter
+
+        report = hold.case(case_id)
+        if not report:
+            raise HTTPException(404, "Case not found")
+        out = hold.case_dir(case_id) / "recall-letter.pdf"
+        build_recall_letter(report, str(out))
+        return FileResponse(str(out), media_type="application/pdf", filename="hold-recall-%s.pdf" % case_id)
+
     @app.get("/case/{case_id}/report.json")
     def case_json(case_id: str):
         report = hold.case(case_id)

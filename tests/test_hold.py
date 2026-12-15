@@ -458,3 +458,78 @@ def test_vault_pdf_and_offsite_backup(tmp_path):
     pdf = tmp_path / "out.pdf"
     v.export_pdf(admin, code, str(pdf))
     assert pdf.read_bytes()[:4] == b"%PDF"
+
+
+def test_radar_variants_and_fake_lookup():
+    from hold.radar import radar, make_variants
+    v = make_variants("clinic.com")
+    assert "verify-clinic.com" in v and "clinic.com" not in v
+    fakes = {"clinic.com": {"ok": True, "created": "2018-01-01T00:00:00Z", "age_days": 3000, "registrar": "Real"},
+             "verify-clinic.com": {"ok": True, "created": "2026-12-01T00:00:00Z", "age_days": 14, "registrar": "Bad"}}
+    r = radar("clinic.com", lookup=lambda d: fakes.get(d, {"ok": False, "error": "not found"}))
+    assert [x["domain"] for x in r["found"]] == ["verify-clinic.com"]
+    assert r["checked"] == len(v)
+
+
+def test_recall_letter_pdf(tmp_path):
+    from hold.recall import build_recall_letter
+    rep = {"case_id": "H-1", "checked_at": "2026-12-15T00:00:00Z", "sha256": "abc", "verdict": "HOLD", "score": 50,
+           "payments": {"accounts": [{"account": "0123456789", "bank": "Zenith"}], "amounts": []},
+           "email": {"from_name": "A", "from_addr": "a@x.test", "subject": "Invoice", "date": "today"},
+           "findings": [{"title": "DMARC failed", "detail": "spoofed"}]}
+    p = tmp_path / "recall.pdf"
+    build_recall_letter(rep, str(p))
+    assert p.read_bytes()[:4] == b"%PDF"
+
+
+def test_imap_watch_moves_risky_mail(tmp_path):
+    from hold.imapwatch import watch_once
+    from hold.service import Hold
+
+    raw_email = (
+        b"From: X <x@evil.example>\r\nTo: a@clinic.example\r\nSubject: patient records\r\n"
+        b"Message-ID: <m1@evil.example>\r\n\r\nYour patient records will be published. Pay 0.5 bitcoin within 48 hours.\r\n"
+    )
+
+    class FakeConn:
+        def __init__(self):
+            self.copied = []
+            self.flagged = []
+        def select(self, box): return ("OK", [b"1"])
+        def list(self, ref, folder): return ("OK", [b'x'])
+        def search(self, charset, what): return ("OK", [b"1"])
+        def fetch(self, num, spec): return ("OK", [(b"1", raw_email)])
+        def copy(self, num, folder): self.copied.append((num, folder)); return ("OK", [b"x"])
+        def store(self, num, flags, val): self.flagged.append(num); return ("OK", [b"x"])
+
+    conn = FakeConn()
+    out = watch_once(Hold(tmp_path, online=False), conn)
+    assert out["seen"] == 1 and len(out["hold"]) == 1
+    assert conn.copied == [(b"1", "Hold/Hold")]
+
+
+def test_kit_scan(tmp_path):
+    from hold.kit import scan
+
+    target = tmp_path / "drive"
+    target.mkdir()
+    (target / "README_DECRYPT.txt").write_text("Your files have been encrypted. Pay the ransom in bitcoin.")
+    (target / "data.enc").write_bytes(b"xxxx")
+    (target / "patients.csv").write_text("patient name,diagnosis\nAda,fever\n")
+    out = tmp_path / "out"
+    rep = scan(target, out)
+    assert rep["verdict"] == "HOLD"
+    assert rep["counts"]["ransom_note"] == 1 and rep["counts"]["ransom_extension"] == 1
+    assert rep["counts"]["plaintext_patient_file"] >= 1
+    assert rep["custody_valid"]["ok"] is True
+    assert (out / "kit-report.pdf").read_bytes()[:4] == b"%PDF"
+
+
+def test_suppliers_csv_import(tmp_path):
+    from hold.cli import main
+    csv_file = tmp_path / "suppliers.csv"
+    csv_file.write_text("name,domain,email,bank,account\nAcme,acme.com,ap@acme.com,Zenith,0123456789\n")
+    assert main(["suppliers-import", str(csv_file), "--data-dir", str(tmp_path / "data")]) == 0
+    from hold.service import Hold
+    rows = Hold(tmp_path / "data").suppliers()
+    assert len(rows) == 1 and rows[0]["account"] == "0123456789"
