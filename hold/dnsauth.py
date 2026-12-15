@@ -54,6 +54,37 @@ def _a_or_aaaa(name: str, ip: ipaddress._BaseAddress) -> bool:
         return False
 
 
+def _a_exists(name: str) -> bool:
+    try:
+        _resolver.resolve(name, "A")
+        return True
+    except Exception:
+        return False
+
+
+def _spf_expand(text: str, ip: ipaddress._BaseAddress, sender: str, domain: str) -> str:
+    """Expand the common SPF macros used by real senders, including %{ir}."""
+    ip_text = str(ip)
+    if ip.version == 4:
+        reverse = ".".join(reversed(ip_text.split(".")))
+    else:
+        reverse = ".".join(reversed(ip_text.replace(":", "")))
+    values = {
+        "i": ip_text,
+        "ir": reverse,
+        "d": domain,
+        "o": domain,
+        "s": sender,
+        "h": domain,
+    }
+
+    def repl(match):
+        key = match.group(1).lower()
+        return values.get(key, match.group(0))
+
+    return re.sub(r"%\{([a-z]+)(?::[^}]*)?\}", repl, text or "", flags=re.I)
+
+
 def _mx_hosts(name: str) -> list[str]:
     try:
         ans = _resolver.resolve(name, "MX")
@@ -138,7 +169,10 @@ def _spf_eval(domain: str, ip: ipaddress._BaseAddress, sender: str, lookups: lis
             lookups.append(body)
             if len(lookups) > 10:
                 return "permerror", "more than 10 DNS lookups", rec
-            continue
+            spec = body.split(":", 1)[1] if ":" in body else ""
+            target = _spf_expand(spec, ip, sender, domain).rstrip(".")
+            if target and _a_exists(target):
+                matched = True
         elif mech == "ptr":
             continue
         if matched:

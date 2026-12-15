@@ -124,6 +124,31 @@ def test_spf_pass_and_fail(monkeypatch):
     assert r["result"] == "none"
 
 
+def test_spf_exists_macro(monkeypatch):
+    monkeypatch.setattr(dnsauth, "_txt", _fake_txt({"mailer.test": ["v=spf1 exists:%{ir}._spf.example -all"]}))
+    monkeypatch.setattr(dnsauth, "_a_exists", lambda name: name == "153.16.35.193._spf.example")
+    r = dnsauth.check_spf("193.35.16.153", "bounce@mailer.test")
+    assert r["result"] == "pass"
+
+
+def test_security_newsletter_is_not_a_credential_lure():
+    newsletter = (
+        "From: Polaris Bank Limited <info@polarisbanklimited.com>\r\n"
+        "To: customer@example.com\r\n"
+        "Subject: Don't Let Scammers Ruin Your Festive Joy!\r\n"
+        "Message-ID: <news@example.com>\r\n"
+        "\r\n"
+        "Never share your password or OTP with anyone. Logging in through our official website keeps your account safe. "
+        "A strange payment request should be reported. If you see a strange request, contact support immediately. "
+        "An OTP expires after five minutes. Take a minute today to review your account.\r\n"
+    ).encode()
+    r = analyze(newsletter, suppliers=[], own_domains=[], online=False)
+    codes = {f["code"] for f in r["findings"]}
+    assert "credential_lure" not in codes
+    assert "urgency" not in codes
+    assert r["verdict"] == "OK"
+
+
 def test_spf_softfail(monkeypatch):
     monkeypatch.setattr(dnsauth, "_txt", _fake_txt({"acme.com": ["v=spf1 ip4:203.0.113.10 ~all"]}))
     r = dnsauth.check_spf("203.0.113.99", "billing@acme.com")

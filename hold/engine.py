@@ -132,7 +132,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "From: %s. Reply-To: %s." % (doc.from_addr, doc.reply_to_addr),
                                  "Check the mailbox name before you reply. If bank details changed, call the sender."))
 
-    if doc.return_path_domain and doc.from_domain and not same_org(doc.return_path_domain, doc.from_domain):
+    auth_all_pass = spf["result"] == "pass" and dkim_res["status"] == "pass" and bool(dmarc.get("pass"))
+    if doc.return_path_domain and doc.from_domain and not same_org(doc.return_path_domain, doc.from_domain) and not auth_all_pass:
         findings.append(_finding("return_path_mismatch", "low", "The hidden sender is not the same as the From address",
                                  "Return-Path: %s. From: %s." % (doc.return_path, doc.from_addr),
                                  "Common for mailing lists. Note it and judge with other checks."))
@@ -276,10 +277,18 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "Attachment: %s." % ", ".join(risky),
                                  "Do not open it. Keep the email as evidence and report it."))
 
-    # Pressure and greeting.
-    if is_payment and urgency:
+    # Pressure and greeting. Only count pressure that sits next to money or in the subject.
+    payment_context = ("pay", "payment", "invoice", "transfer", "remittance", "beneficiary", "account number",
+                       "subscription", "billing", "deposit", "wire", "refund", "amount", "ngn", "₦", "$")
+    subject_low = (doc.subject or "").lower()
+    urgent_hits = []
+    for h in urgency:
+        ctx = (h.get("context") or "").lower()
+        if h["word"] in subject_low or any(w in ctx for w in payment_context):
+            urgent_hits.append(h)
+    if is_payment and urgent_hits:
         findings.append(_finding("urgency", "low", "The email pushes you to act fast",
-                                 "Pressure words found: %s." % ", ".join(h["word"] for h in urgency[:5]),
+                                 "Pressure words found: %s." % ", ".join(h["word"] for h in urgent_hits[:5]),
                                  "Take your time. Real suppliers accept a phone call."))
     if is_payment and find_generic_greeting(doc.body_text):
         findings.append(_finding("generic_greeting", "low", "It greets you like a stranger",
@@ -315,13 +324,24 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         findings.append(_finding("extortion", "high", "The email demands a ransom or a crypto payment",
                                  "Words found: %s." % ", ".join(ext_hits[:5]),
                                  "Do not pay. Keep the email as evidence and call your security team or the police."))
-    cred_terms = ["password", "reset your password", "verify your account", "sign in", "log in", "login", "microsoft 365", "office 365", "webmail", "mailbox is full", "it support", "helpdesk", "account will be closed", "account locked", "mailbox will be"]
-    cred_hits = [t for t in cred_terms if t in low_text]
+    strong_cred = ["enter your password", "provide your password", "send your password",
+                   "confirm your password", "update your password", "reset your password", "verify your password",
+                   "password has expired", "password will expire", "password expires", "your password is",
+                   "login to your account", "log in to your account", "sign in to your account",
+                   "click here to login", "click here to sign in", "click below to login", "click below to sign in",
+                   "sign in at", "log in at", "login at", "sign in here", "log in here", "login here",
+                   "verify your account", "confirm your account", "account will be closed", "account locked",
+                   "account suspended", "mailbox is full", "mailbox will be", "webmail login",
+                   "microsoft 365 login", "office 365 login"]
+    weak_cred = ["password", "login", "sign in", "log in", "verify your account", "account locked", "account suspended"]
+    strong_hits = [t for t in strong_cred if t in low_text]
+    weak_hits = [t for t in weak_cred if t in low_text]
     link_bad = any(l["mismatch"] for l in links_out)
-    if len(cred_hits) >= 2:
+    if strong_hits or (link_bad and weak_hits) or (risky and len(weak_hits) >= 2):
         sev = "high" if (link_bad or risky) else "medium"
+        shown = strong_hits or weak_hits
         findings.append(_finding("credential_lure", sev, "The email tries to get a password or a sign-in",
-                                 "Words found: %s." % ", ".join(cred_hits[:5]),
+                                 "Words found: %s." % ", ".join(shown[:5]),
                                  "Do not click. Go to the site by typing its address yourself and tell your IT team."))
 
     # Keep one finding per code, strongest severity first.
