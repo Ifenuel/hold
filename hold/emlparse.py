@@ -50,6 +50,7 @@ class EmailDoc:
     attachments: list[dict] = field(default_factory=list)
     list_unsubscribe: bool = False
     images: list[dict] = field(default_factory=list)
+    remote_images: list[str] = field(default_factory=list)
     has_html: bool = False
     from_parse_failed: bool = False
     dkim_headers: list[str] = field(default_factory=list)
@@ -194,6 +195,10 @@ def parse_email(raw: bytes) -> EmailDoc:
 
     for h in html_parts:
         doc.has_html = True
+        for m in re.finditer(r'<img\b[^>]{0,500}\bsrc\s*=\s*["\'](https?://[^"\']+)["\']', h, re.I):
+            url = m.group(1).strip()
+            if url and url not in doc.remote_images and len(doc.remote_images) < 10:
+                doc.remote_images.append(url)
         for m in re.finditer(r"data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)", h, re.I):
             if len(doc.images) >= 10:
                 break

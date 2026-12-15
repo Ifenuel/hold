@@ -5,12 +5,14 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 99 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 107 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
 chain, the supplier call sheet, the patient vault, the mail gateway, the server guard,
-attachment checks, image and disk image checks, external link checks and locked files.
+attachment checks, image and disk image checks, PE ransomware markers, zip bombs, firmware
+volume detection, remote QR images, SMS and call text checks, AI style cues, endpoint audit
+checks, external link checks and locked files.
 
-QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached or inline images and does not fetch remote images.
+QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached, inline and up to three remote images fetched safely when the check runs online. Each remote image is capped at 1.5 MB. Hold does not run scripts or open files from a QR link page; it reads the page as data with the same link reader used for normal links.
 
 PDF checks use pypdf to walk the PDF object tree for JavaScript, launch actions and embedded
 files. If an email includes the password for a locked PDF, Hold tries that password in memory

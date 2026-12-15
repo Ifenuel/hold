@@ -9,10 +9,11 @@ from .domains import registrable_domain, same_org
 from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
+from .aidetect import detect_ai_style
 from .filescan import extract_passwords, scan_attachment
 from .iploc import lookup_ip
-from .linkscan import inspect_link
-from .qr import decode_qr_images, summarize_qr
+from .linkscan import _default_fetch, inspect_link
+from .qr import decode_qr_images, decode_remote_qr_images, summarize_qr
 from .payments import (
     find_accounts,
     find_amounts,
@@ -109,6 +110,12 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     amounts = find_amounts(doc.subject + "\n" + doc.body_text)
     accounts = find_accounts(doc.body_text)
     qr_codes = decode_qr_images(doc.images)
+    remote_qr_note = ""
+    if online and doc.remote_images:
+        remote_codes, checked_remote = decode_remote_qr_images(doc.remote_images, _default_fetch)
+        qr_codes.extend(remote_codes)
+        if checked_remote:
+            remote_qr_note = "Remote images checked: %d" % checked_remote
     qr_facts = summarize_qr(qr_codes)
     qr_payments = [q for q in qr_facts if q["kind"] == "payment"]
     qr_links = [q for q in qr_facts if q["kind"] == "link"]
@@ -373,11 +380,16 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
 
     # Look at what external links really open. Read bytes only; never run them.
     link_scans = []
-    if online and external_links:
+    if online and (external_links or qr_links):
         candidates = []
-        for l in external_links:
+        for l in links_out:
             url = l.get("url", "")
-            if not url.startswith(("http://", "https://")) or url in flagged_urls or l.get("source") == "qr code":
+            if not url.startswith(("http://", "https://")) or url in flagged_urls:
+                continue
+            if l.get("source") == "qr code":
+                candidates.append((-1, l))
+                continue
+            if not (l["domain"] and doc.from_domain and not same_org(l["domain"], doc.from_domain)):
                 continue
             if _benign_link_domain(l["domain"]):
                 if not (l.get("file_host") or l.get("url_ext") or l.get("text_ext")):
@@ -502,8 +514,10 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         "server_seen": auth_results_summary(doc.auth_results), "auth_results_raw": doc.auth_results[:800],
         "sender_ip": doc.sender_ip,
         "ip_location": ip_location,
+        "remote_images_note": remote_qr_note,
         "envelope_from": envelope_from,
     }
+    ai_style = detect_ai_style((doc.subject or "") + "\n" + (doc.body_text or ""))
     payments = {
         "is_payment": is_payment,
         "keywords": [h["word"] for h in pw][:10],
@@ -517,7 +531,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     }
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
                                          "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts,
-                                         "link_scans": link_scans},
+                                         "link_scans": link_scans, "ai_style": ai_style},
                    filename=filename, online=online)
 
 

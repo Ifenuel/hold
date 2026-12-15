@@ -63,6 +63,12 @@
         <div class="row"><div class="rk">Subject</div><div class="rv">{{ r.email.subject or "(none)" }}</div></div>
         <div class="row"><div class="rk">Date</div><div class="rv">{{ r.email.date or "—" }}</div></div>
         <div class="row"><div class="rk">Sender IP</div><div class="rv mono">{{ r.email.sender_ip or "—" }}</div></div>
+        {% if r.ai_style %}
+        <div class="row"><div class="rk">AI writing style check</div><div class="rv">{% if r.ai_style.level == 'high' %}Many style cues{% elif r.ai_style.level == 'medium' %}Some style cues{% else %}No strong style cues{% endif %}{% if r.ai_style.signals %} · {{ r.ai_style.signals[:5]|join(", ") }}{% endif %}<div class="muted">{{ r.ai_style.note }}</div></div></div>
+        {% endif %}
+        {% if r.auth.remote_images_note %}
+        <div class="row"><div class="rk">Remote images</div><div class="rv">{{ r.auth.remote_images_note }}. Hold read them as data and checked them for QR codes.</div></div>
+        {% endif %}
         {% if r.auth.ip_location %}
         <div class="row"><div class="rk">IP location estimate</div><div class="rv">{% if r.auth.ip_location.ok %}{{ r.auth.ip_location.city or "—" }}{% if r.auth.ip_location.region and r.auth.ip_location.region != r.auth.ip_location.city %}, {{ r.auth.ip_location.region }}{% endif %}, {{ r.auth.ip_location.country }} · {{ r.auth.ip_location.provider or "unknown provider" }}{% if r.auth.ip_location.asn %} · AS{{ r.auth.ip_location.asn }}{% endif %}{% if r.auth.ip_location.datacenter %} <span class="pill warn">data centre / mail host</span>{% endif %}{% if r.auth.ip_location.proxy %} <span class="pill warn">VPN / proxy</span>{% endif %}<div class="muted">{{ r.auth.ip_location.note }}</div>{% else %}<span class="muted">{{ r.auth.ip_location.note }}</span>{% endif %}</div></div>
         {% endif %}

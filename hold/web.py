@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, mailer
 from .service import Hold, DailyLimitError
+from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import Team, TeamError, PLANS
 
@@ -620,6 +621,18 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                            "%s email: %s" % (report["verdict"], subject[:180]),
                            "%s — from %s. Score %s. Case %s." % (subject, sender, report["score"], report["case_id"]))
         return RedirectResponse("/case/" + report["case_id"], status_code=303)
+
+    @app.get("/message", response_class=HTMLResponse)
+    def message_page(request: Request):
+        return templates.TemplateResponse(request, "message.html", _ctx(request, result=None, text="", kind="sms", phone=""))
+
+    @app.post("/message", response_class=HTMLResponse)
+    def message_check(request: Request, text: str = Form(""), kind: str = Form("sms"), phone: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        result = analyze_message(text, kind=kind, phone=phone)
+        return templates.TemplateResponse(request, "message.html", _ctx(request, result=result, text=text[:8000], kind=kind, phone=phone[:40]))
 
     @app.get("/limits", response_class=HTMLResponse)
     def limits_page(request: Request, err: str = "", msg: str = ""):

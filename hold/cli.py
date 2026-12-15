@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .filescan import scan_file_path
 from .service import Hold, DailyLimitError
+from .textguard import analyze_message
+from .endpoint import audit_endpoint
 
 
 def _print_report(r: dict) -> None:
@@ -107,6 +109,16 @@ def main(argv=None) -> int:
     su.add_argument("--data-dir", default=None)
     su.add_argument("--backup-dir", action="append", default=[])
     su.add_argument("--assume-firewall", action="store_true", help="skip the firewall check when you know it is on")
+
+    sm = sub.add_parser("message", help="check the words in an SMS or call transcript")
+    sm.add_argument("text", help="message text, or - to read it from standard input")
+    sm.add_argument("--kind", choices=["sms", "call"], default="sms")
+    sm.add_argument("--phone", default="")
+    sm.add_argument("--json", action="store_true")
+
+    se = sub.add_parser("endpoint", help="local read-only audit of browser stores, startup items and running remote tools")
+    se.add_argument("--home", default=None)
+    se.add_argument("--json", action="store_true")
 
     sv = sub.add_parser("serve", help="run the local web app")
     sv.add_argument("--host", default="127.0.0.1")
@@ -282,6 +294,46 @@ def main(argv=None) -> int:
             print("Error: %s" % exc)
             return 1
         return 0
+    if args.cmd == "message":
+        import sys
+        raw = sys.stdin.read() if args.text == "-" else args.text
+        r = analyze_message(raw, kind=args.kind, phone=args.phone)
+        if args.json:
+            print(json.dumps(r, indent=2))
+        else:
+            print()
+            print("  %s" % r["verdict"])
+            for f in r["findings"]:
+                print("  [%s] %s" % (f["severity"].upper(), f["title"]))
+                print("      %s" % f["detail"])
+                print("      -> %s" % f["advice"])
+            if r.get("caller_note"):
+                print("  Note: %s" % r["caller_note"])
+            print("  AI style: %s (%s)" % (r["ai_style"]["level"], r["ai_style"]["note"]))
+            if not r["findings"]:
+                print("  No known scam sign found. This does not prove the message is safe.")
+            print()
+        return 2 if r["verdict"] == "HOLD" else (1 if r["verdict"] == "CHECK" else 0)
+    if args.cmd == "endpoint":
+        r = audit_endpoint(home=args.home)
+        if args.json:
+            print(json.dumps(r, indent=2))
+        else:
+            print()
+            print("  %s  endpoint audit" % r["verdict"])
+            print("  Browser or password stores found: %d" % len(r["stores"]))
+            for s0 in r["stores"][:14]:
+                print("    %s%s" % (s0["path"], "  [readable by other users]" if s0["world_readable"] else ""))
+            print("  Running processes checked: %d" % r["processes_checked"])
+            for f in r["findings"]:
+                print("  [%s] %s" % (f["severity"].upper(), f["title"]))
+                print("      %s" % f["detail"])
+                print("      -> %s" % f["advice"])
+            if not r["findings"]:
+                print("  No exposed store, risky startup item or remote tool found.")
+            print("  Note: %s" % r["note"])
+            print()
+        return 2 if r["verdict"] == "HOLD" else (1 if r["verdict"] == "CHECK" else 0)
     if args.cmd == "serve":
         import uvicorn
 

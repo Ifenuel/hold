@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Hold — check an SMS or call text{% endblock %}
+{% block navmessage %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="hero st-24">
+    <div>
+      <div class="kicker">Message and call check</div>
+      <h1 class="st-25">Check a suspicious SMS or call transcript.</h1>
+      <p class="sub st-26">Paste the words you received or heard. Hold checks them for scam signs and AI writing style cues. It cannot listen to a call or read your phone inbox.</p>
+    </div>
+  </div>
+  <div class="panel mt-18">
+    <form method="post" action="/message" class="quick-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field">
+        <label for="msg-kind">Where did it come from?</label>
+        <select id="msg-kind" name="kind">
+          <option value="sms" {% if kind == 'sms' %}selected{% endif %}>SMS or chat message</option>
+          <option value="call" {% if kind == 'call' %}selected{% endif %}>Phone call or voicemail transcript</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="msg-phone">Caller number or sender number (optional)</label>
+        <input id="msg-phone" name="phone" type="text" maxlength="40" value="{{ phone }}" placeholder="Example: 0803 000 0000">
+      </div>
+      <div class="field">
+        <label for="msg-text">Message words</label>
+        <textarea id="msg-text" name="text" maxlength="8000" placeholder="Paste the SMS or the words from the call here.">{{ text }}</textarea>
+      </div>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">Check message</button>
+        <span class="small">Hold does not call back and does not use the number in the message.</span>
+      </div>
+    </form>
+  </div>
+  {% if result %}
+  <div class="panel mt-18">
+    <div class="kicker">Result</div>
+    <h2 class="st-20">{{ result.verdict }}</h2>
+    {% if result.caller_note %}<p class="team-note mt-8">{{ result.caller_note }}</p>{% endif %}
+    {% if result.findings %}
+      {% for f in result.findings %}
+      <div class="panel mt-14">
+        <strong>{{ f.title }}</strong>
+        <p class="team-note mt-8">{{ f.detail }}</p>
+        <p class="team-note mt-8"><strong>Next step:</strong> {{ f.advice }}</p>
+      </div>
+      {% endfor %}
+    {% else %}
+      <p class="team-note mt-8">No known scam sign found. This does not prove the message is safe. Never share a code, PIN or password.</p>
+    {% endif %}
+    {% if result.ai_style %}
+    <p class="team-note mt-14"><strong>AI writing style check:</strong> {% if result.ai_style.level == 'high' %}Many style cues{% elif result.ai_style.level == 'medium' %}Some style cues{% else %}No strong style cues{% endif %}{% if result.ai_style.signals %} ({{ result.ai_style.signals[:5]|join(", ") }}){% endif %}. {{ result.ai_style.note }}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

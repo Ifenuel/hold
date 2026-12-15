@@ -16,7 +16,7 @@ from pathlib import Path
 DANGEROUS_EXT = {
     ".exe", ".scr", ".com", ".pif", ".bat", ".cmd", ".js", ".jse", ".vbs", ".vbe",
     ".wsf", ".wsh", ".ps1", ".psm1", ".lnk", ".hta", ".msi", ".msp",
-    ".jar", ".reg", ".cpl", ".diagcab", ".application", ".gadget",
+    ".jar", ".reg", ".cpl", ".diagcab", ".application", ".gadget", ".efi",
 }
 DISK_IMAGE_EXT = {".img", ".iso", ".dd", ".raw", ".vhd", ".vhdx", ".vmdk"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".ico", ".heic", ".avif"}
@@ -347,6 +347,11 @@ def _scan_disk_image_bytes(data: bytes, name: str) -> tuple[list[dict], list[str
             notes.append("Boot signature found but the partition table is empty")
     if data[512:520] == b"EFI PART":
         notes.append("GPT partition table signature found")
+    if b"_FVH" in data[:4096]:
+        findings.append(_finding("medium", "firmware_volume_unverified", "The disk image contains a UEFI firmware volume",
+                                 "%s has a UEFI firmware volume signature. Hold cannot verify its signature or Secure Boot chain." % name,
+                                 "Do not flash or boot this image. Ask the sender for a signed copy from the vendor."))
+        notes.append("UEFI firmware volume signature found; signatures were not verified")
     iso_names = _iso_entries(data)
     if iso_names:
         notes.append("ISO 9660 file list read: %d files" % len(iso_names))
@@ -383,6 +388,74 @@ def _scan_disk_image_bytes(data: bytes, name: str) -> tuple[list[dict], list[str
     if not notes:
         notes.append("Disk image read-only scan ran; it was not mounted and no file was run")
     return findings, notes, kind
+
+
+
+_RANSOM_PE_MARKERS = (
+    b"vssadmin delete shadows", b"vssadmin.exe delete shadows", b"delete shadows /all",
+    b"wmic shadowcopy delete", b"wbadmin delete catalog", b"bcdedit /set",
+    b"recoveryenabled no", b"wevtutil cl", b"cipher /w", b"powershell -enc",
+    b"powershell.exe -nop", b"certutil -urlcache", b"bitsadmin /transfer",
+    b"schtasks /create", b"currentversion\\run", b"your files have been encrypted",
+    b"decrypt your files", b".onion", b"torproject", b"bitcoin", b"monero",
+)
+
+
+def _pe_findings(data: bytes, name: str) -> tuple[list[dict], list[str]]:
+    """Parse a Windows PE file as data and look for ransomware and loader behaviour."""
+    findings: list[dict] = []
+    notes: list[str] = []
+    if len(data) < 64 or data[:2] != b"MZ":
+        return findings, notes
+    try:
+        pe_off = struct.unpack("<I", data[0x3C:0x40])[0]
+    except Exception:
+        return findings, notes
+    if pe_off <= 0 or pe_off + 24 > len(data) or data[pe_off:pe_off + 4] != b"PE\x00\x00":
+        notes.append("MZ header found but there is no valid PE header")
+        return findings, notes
+    try:
+        sections = struct.unpack("<H", data[pe_off + 6:pe_off + 8])[0]
+        opt_size = struct.unpack("<H", data[pe_off + 20:pe_off + 22])[0]
+        sec_off = pe_off + 24 + opt_size
+        high_entropy = []
+        last_end = 0
+        for i in range(min(sections, 64)):
+            p = sec_off + i * 40
+            if p + 40 > len(data):
+                break
+            raw_size = struct.unpack("<I", data[p + 16:p + 20])[0]
+            raw_ptr = struct.unpack("<I", data[p + 20:p + 24])[0]
+            sec_name = data[p:p + 8].rstrip(b"\x00").decode("latin1", errors="ignore")
+            if raw_size and raw_ptr and raw_ptr + raw_size <= len(data):
+                last_end = max(last_end, raw_ptr + raw_size)
+                chunk = data[raw_ptr:raw_ptr + min(raw_size, 512 * 1024)]
+                if len(chunk) >= 4096 and _entropy(chunk) > 7.25:
+                    high_entropy.append(sec_name or "?")
+        notes.append("PE file parsed: %d section(s)" % sections)
+        low = data.lower()
+        hits = sorted({m.decode("latin1", errors="ignore") for m in _RANSOM_PE_MARKERS if m in low})
+        if hits:
+            strong_ransom = any(x in hits for x in ("vssadmin delete shadows", "vssadmin.exe delete shadows", "delete shadows /all", "wmic shadowcopy delete", "wbadmin delete catalog", "bcdedit /set", "recoveryenabled no", "your files have been encrypted", "decrypt your files"))
+            sev = "high" if strong_ransom or len(hits) >= 3 else "medium"
+            findings.append(_finding(sev, "pe_suspicious_commands", "The program contains ransomware or loader commands",
+                                     "%s has %s inside its code or data." % (name, ", ".join(hits[:6])),
+                                     "Do not run it. Keep the email as evidence and report it."))
+        if high_entropy:
+            findings.append(_finding("medium", "pe_packed", "The program is packed or encrypted",
+                                     "%s has high-entropy sections (%s). Packed programs hide their code from scanners." % (name, ", ".join(high_entropy[:4])),
+                                     "Do not run it unless you trust the sender and expected this file."))
+        if last_end and len(data) > last_end + 4096:
+            overlay = data[last_end:]
+            if any(m in overlay.lower()[:65536] for m in (b"mz", b"pk\x03\x04", b"<script", b"powershell")):
+                findings.append(_finding("high", "pe_overlay_payload", "The program hides another program or script after its code",
+                                         "%s has %d extra bytes after its last section with an embedded program or script." % (name, len(overlay)),
+                                         "Do not run it. Keep the email as evidence and report it."))
+            else:
+                notes.append("PE file has %d extra bytes after its last section" % len(overlay))
+    except Exception:
+        notes.append("PE header could not be parsed")
+    return findings, notes
 
 
 def _ext(name: str) -> str:
@@ -446,6 +519,11 @@ def scan_attachment(name: str, content_type: str, data: bytes, passwords: list[s
                                  "Do not open it. Keep the email as evidence and report it."))
         kind = "executable"
 
+    if head.startswith(b"mz"):
+        pe_findings, pe_notes = _pe_findings(data, name)
+        findings.extend(pe_findings)
+        detail_bits.extend(pe_notes)
+
     if ext in DANGEROUS_EXT:
         findings.append(_finding("high", "dangerous_attachment", "The attached file can run code on your computer",
                                  "%s has the extension %s, which can run a program or script." % (name, ext),
@@ -475,6 +553,14 @@ def scan_attachment(name: str, content_type: str, data: bytes, passwords: list[s
             try:
                 with zipfile.ZipFile(io.BytesIO(data)) as z:
                     names = z.namelist()[:300]
+                    infos = z.infolist()[:300]
+                    total_unpacked = sum(max(0, i.file_size) for i in infos)
+                    largest = max((i.file_size for i in infos), default=0)
+                    ratio = (total_unpacked / max(1, sum(max(1, i.compress_size) for i in infos)))
+                    if total_unpacked > 200_000_000 or (largest > 10_000_000 and ratio > 200):
+                        findings.append(_finding("high", "archive_bomb", "The archive can expand into a huge file",
+                                                 "%s lists %d bytes when unpacked (ratio %.0f). This is a zip bomb or a very large file bomb." % (name, total_unpacked, ratio),
+                                                 "Do not extract it. Keep the email as evidence and report it."))
                     bad = [n for n in names if _ext(n) in DANGEROUS_EXT or _ext(n) in WEB_EXT or _ext(n) in MACRO_EXT]
                     if bad:
                         findings.append(_finding("high", "archive_payload", "The archive contains a file that can run code",

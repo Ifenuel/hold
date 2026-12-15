@@ -1974,3 +1974,111 @@ def test_eicar_test_marker_in_file_and_disk_image_is_held():
     img = bytearray(2048); img[510:512] = b"\x55\xaa"; img[1024:1024 + len(marker)] = marker
     d = scan_attachment("evidence.img", "", bytes(img))
     assert any(f["code"] == "disk_image_malware_marker" and f["severity"] == "high" for f in d["findings"])
+
+
+# --- extra coverage: PE heuristics, archives, firmware, remote QR, AI style, SMS/call, endpoint ---
+
+def _synthetic_pe(extra: bytes = b"") -> bytes:
+    import struct
+    head = bytearray(0x200)
+    head[0:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x80)
+    head[0x80:0x84] = b"PE\x00\x00"
+    struct.pack_into("<H", head, 0x84, 0x14C)
+    struct.pack_into("<H", head, 0x86, 1)
+    struct.pack_into("<H", head, 0x94, 224)
+    sec = 0x80 + 24 + 224
+    head[sec:sec + 5] = b".text"
+    code = b"vssadmin delete shadows /all /quiet your files have been encrypted" + extra
+    struct.pack_into("<I", head, sec + 16, len(code))
+    struct.pack_into("<I", head, sec + 20, 0x200)
+    return bytes(head) + code
+
+
+def test_pe_ransomware_command_markers_are_flagged():
+    from hold.filescan import scan_attachment
+    sc = scan_attachment("locker.bin", "application/octet-stream", _synthetic_pe())
+    codes = {f["code"] for f in sc["findings"]}
+    assert "pe_suspicious_commands" in codes
+    assert any(f["severity"] == "high" for f in sc["findings"] if f["code"] == "pe_suspicious_commands")
+
+
+def test_zip_bomb_is_flagged_without_extracting():
+    import io, zipfile
+    from hold.filescan import scan_attachment
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("zeros.txt", b"0" * 11_000_000)
+    sc = scan_attachment("bomb.zip", "application/zip", buf.getvalue())
+    assert any(f["code"] == "archive_bomb" and f["severity"] == "high" for f in sc["findings"])
+
+
+def test_firmware_volume_is_noted_and_not_verified():
+    from hold.filescan import scan_attachment
+    img = bytearray(65536)
+    img[510:512] = b"\x55\xaa"
+    img[40:44] = b"_FVH"
+    sc = scan_attachment("bios.img", "", bytes(img))
+    assert any(f["code"] == "firmware_volume_unverified" for f in sc["findings"])
+
+
+def test_remote_qr_image_is_decoded(monkeypatch):
+    from hold.qr import decode_remote_qr_images
+    fixture = (Path(__file__).parent / "fixtures" / "qr-upi.png").read_bytes()
+    def fake_fetch(url):
+        return {"status": 200, "headers": {"content-type": "image/png"}, "body": fixture}
+    codes, checked = decode_remote_qr_images(["https://images.example/qr.png"], fake_fetch)
+    assert checked == 1 and codes and "acme.supplies@upi" in codes[0]["text"]
+    # Private or failing fetch is skipped, not fatal.
+    codes2, checked2 = decode_remote_qr_images(["http://127.0.0.1/x"], lambda u: {"status": 500, "headers": {}, "body": b""})
+    assert codes2 == [] and checked2 == 0
+
+
+def test_ai_style_detector_shows_cues_without_claiming_proof():
+    from hold.aidetect import detect_ai_style
+    r = detect_ai_style("I hope this email finds you well. I wanted to reach out to delve into a seamless solution. Furthermore, please do not hesitate to contact us. Thank you for your time and consideration.")
+    assert r["level"] in ("medium", "high") and r["score"] >= 3
+    assert "not proof" in r["note"]
+    plain = detect_ai_style("Please pay invoice 4471 today to account 0123456789 at Zenith Bank.")
+    assert plain["level"] == "low"
+
+
+def test_sms_and_call_text_checker_flags_secret_and_remote_access():
+    from hold.textguard import analyze_message
+    r = analyze_message("Your account will be blocked. Send me the 6-digit OTP now and install AnyDesk so I can help you.", kind="call", phone="08030000000")
+    codes = {f["code"] for f in r["findings"]}
+    assert r["verdict"] == "HOLD" and "asks_for_secret" in codes and "remote_access" in codes
+    assert r["caller_note"] and "cannot check who is calling" in r["caller_note"]
+    clean = analyze_message("Your parcel will arrive tomorrow between 9 and 11 am.", kind="sms")
+    assert clean["verdict"] == "OK"
+
+
+def test_endpoint_audit_flags_world_readable_store_and_startup_script(tmp_path):
+    from hold.endpoint import audit_endpoint
+    home = tmp_path / "home"
+    cookie = home / ".config/google-chrome/Default/Cookies"
+    cookie.parent.mkdir(parents=True)
+    cookie.write_bytes(b"not read")
+    cookie.chmod(0o644)
+    auto = home / ".config/autostart/x.desktop"
+    auto.parent.mkdir(parents=True)
+    auto.write_text("[Desktop Entry]\nExec=powershell -enc AAAA\n")
+    r = audit_endpoint(home=str(home), proc_dir=str(tmp_path / "noproc"))
+    codes = {f["code"] for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert "endpoint_world_readable" in codes and "endpoint_startup_script" in codes
+    assert "did not decrypt" in r["note"]
+
+
+def test_message_web_page_and_cli(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    from hold.cli import main
+    c = TestClient(create_app(str(tmp_path), online=False))
+    page = c.get("/message")
+    assert page.status_code == 200 and "Check message" in page.text
+    import re
+    tok = re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    r = c.post("/message", data={"text": "Send your PIN now", "kind": "sms", "phone": "", "csrf_token": tok})
+    assert r.status_code == 200 and "Someone asks for a code" in r.text and "AI writing style check" in r.text
+    assert main(["message", "Send your PIN now", "--kind", "sms"]) == 2

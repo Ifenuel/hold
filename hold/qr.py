@@ -78,3 +78,22 @@ def summarize_qr(codes: list[dict]) -> list[dict]:
                 item["bank"] = banks[0].title() if banks else ""
         out.append(item)
     return out
+
+
+def decode_remote_qr_images(urls: list[str], fetch) -> tuple[list[dict], int]:
+    """Fetch a few remote images safely and decode any QR code in them."""
+    codes: list[dict] = []
+    checked = 0
+    for url in (urls or [])[:3]:
+        try:
+            rr = fetch(url)
+            body = rr.get("body") or b""
+            ctype = (rr.get("headers") or {}).get("content-type", "")
+            is_img = ("image/" in ctype.lower() or body[:8].startswith(b"\x89PNG\r\n\x1a\n")
+                      or body[:3] == b"\xff\xd8\xff" or body[:4] == b"GIF8" or body[:2] == b"BM")
+            if int(rr.get("status", 0)) == 200 and 0 < len(body) <= MAX_IMAGE_BYTES and is_img:
+                checked += 1
+                codes.extend(decode_qr_images([{"name": "remote image " + str(checked), "content_type": ctype, "data": body}]))
+        except Exception:
+            continue
+    return codes, checked
