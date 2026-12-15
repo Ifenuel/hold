@@ -10,7 +10,7 @@ from . import config
 from .engine import analyze
 from .evidence import CustodyLog, now_iso
 from .pdf import build_pdf
-from .store import add_supplier, delete_supplier, get_case, list_cases, list_suppliers, save_case
+from .store import add_supplier, delete_supplier, get_case, list_calls, list_cases, list_suppliers, log_call, save_case
 
 
 class Hold:
@@ -23,11 +23,23 @@ class Hold:
     def suppliers(self) -> list[dict]:
         return list_suppliers(self.db_path)
 
-    def add_supplier(self, name: str, domain: str = "", email: str = "", bank: str = "", account: str = "") -> dict:
-        return add_supplier(self.db_path, name, domain, email, bank, account)
+    def add_supplier(self, name: str, domain: str = "", email: str = "", bank: str = "", account: str = "", phone: str = "") -> dict:
+        return add_supplier(self.db_path, name, domain, email, bank, account, phone)
 
     def delete_supplier(self, supplier_id: int) -> bool:
         return delete_supplier(self.db_path, supplier_id)
+
+    def supplier(self, supplier_id: int) -> dict | None:
+        for s in self.suppliers():
+            if int(s["id"]) == int(supplier_id):
+                return s
+        return None
+
+    def log_call(self, supplier_id: int, outcome: str, notes: str = "", case_id: str = "") -> dict:
+        return log_call(self.db_path, supplier_id, outcome, notes, case_id)
+
+    def calls(self, supplier_id: int, limit: int = 20) -> list[dict]:
+        return list_calls(self.db_path, supplier_id, limit)
 
     # Cases
     def cases(self, limit: int = 20) -> list[dict]:

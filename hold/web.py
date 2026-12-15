@@ -11,12 +11,13 @@ from .vault import Vault, VaultError, DEMOGRAPHIC, CLINICAL
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse, Response
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 
 from . import config
 from .service import Hold
+from .callsheet import OUTCOMES, build_call_sheet
 
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = HERE.parent / "demo"
@@ -212,17 +213,21 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return templates.TemplateResponse(request, "hospitals.html", _ctx(request))
 
     @app.get("/suppliers", response_class=HTMLResponse)
-    def suppliers_page(request: Request):
-        return templates.TemplateResponse(request, "suppliers.html", _ctx(request, suppliers=hold.suppliers()))
+    def suppliers_page(request: Request, msg: str = ""):
+        rows = hold.suppliers()
+        for s in rows:
+            s["calls"] = hold.calls(int(s["id"]), 5)
+        return templates.TemplateResponse(request, "suppliers.html", _ctx(request, suppliers=rows, msg=msg, outcomes=OUTCOMES))
 
     @app.post("/suppliers/add")
-    def supplier_add(request: Request, name: str = Form(...), domain: str = Form(""), email: str = Form(""), bank: str = Form(""), account: str = Form(""), csrf_token: str = Form("")):
+    def supplier_add(request: Request, name: str = Form(...), domain: str = Form(""), email: str = Form(""), bank: str = Form(""), account: str = Form(""), phone: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
         if name.strip():
-            hold.add_supplier(name, domain, email, bank, account)
-        return RedirectResponse("/suppliers", status_code=303)
+            hold.add_supplier(name, domain, email, bank, account, phone)
+            return RedirectResponse("/suppliers?msg=Supplier+saved", status_code=303)
+        return RedirectResponse("/suppliers?msg=Type+a+supplier+name", status_code=303)
 
     @app.post("/suppliers/{supplier_id}/delete")
     def supplier_delete(request: Request, supplier_id: int, csrf_token: str = Form("")):
@@ -230,7 +235,30 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if bad:
             return bad
         hold.delete_supplier(supplier_id)
-        return RedirectResponse("/suppliers", status_code=303)
+        return RedirectResponse("/suppliers?msg=Supplier+removed", status_code=303)
+
+    @app.get("/suppliers/{supplier_id}/call-sheet.pdf")
+    def supplier_call_sheet(supplier_id: int, case_id: str = ""):
+        s = hold.supplier(supplier_id)
+        if not s:
+            raise HTTPException(404, "Supplier not found")
+        pdf = build_call_sheet(s, hold.calls(supplier_id), case_id)
+        return Response(pdf, media_type="application/pdf", headers={
+            "content-disposition": 'inline; filename="call-sheet-%s.pdf"' % supplier_id,
+            **SECURITY_HEADERS,
+        })
+
+    @app.post("/suppliers/{supplier_id}/call-log")
+    def supplier_call_log(request: Request, supplier_id: int, outcome: str = Form(""), notes: str = Form(""), case_id: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        if not hold.supplier(supplier_id):
+            raise HTTPException(404, "Supplier not found")
+        if outcome not in OUTCOMES:
+            return RedirectResponse("/suppliers?msg=Choose+a+call+outcome", status_code=303)
+        hold.log_call(supplier_id, outcome, notes, case_id)
+        return RedirectResponse("/suppliers?msg=Call+logged#supplier-%s" % supplier_id, status_code=303)
 
     @app.get("/vault")
     def vault_home(request: Request):

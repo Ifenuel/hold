@@ -5,6 +5,7 @@ Hold is a free security toolkit for small clinics, firms and suppliers that have
 What Hold does:
 
 - Checks an email before money leaves: full headers, SPF, DKIM, DMARC, sender domain age through RDAP and WHOIS, lookalike domains, links, dangerous attachments, payment demands and the bank account against your saved supplier list. It gives a clear verdict: HOLD, CHECK or OK.
+- Gives staff a supplier call workflow: save the phone number you already know, print a one-page call sheet with the questions to ask, and log the call outcome with the case ID and notes. If the supplier made no request, treat the email as fraud.
 - Keeps proof: SHA-256 of the original email, a hash-chained custody log, a PDF evidence pack, a JSON report and a bank recall letter with the case details filled in.
 - Blocks phishing before delivery as a mail gateway: Hold sits in front of the mail server as an SMTP gateway. Risky mail gets a 550 rejection before it reaches any inbox. Clean mail is forwarded to the real mail server. Stress tested at 100 messages over 20 parallel connections: 50 risky blocked, 50 clean passed.
 - Watches a mailbox over IMAP and moves risky mail into Hold folders, then lets staff check any message with a Gmail add-on or the API.
@@ -96,7 +97,7 @@ python -m hold.cli serve
 Save the suppliers you pay so Hold can catch a changed account number:
 
 ```bash
-python -m hold.cli suppliers add --name "Acme Supplies" --domain acmesupplies.com --bank "Zenith Bank" --account 0123456789
+python -m hold.cli suppliers add --name "Acme Supplies" --domain acmesupplies.com --bank "Zenith Bank" --account 0123456789 --phone "0803 555 0199"
 ```
 
 In Gmail, open the email, click the three dots and choose Download message. In Outlook, choose More actions then Save as file. Upload that file, or paste the full email with headers.
@@ -191,7 +192,7 @@ Before building, I checked the field. None of these do the whole job on one free
 
 The place Hold fits: the small clinic or firm that has no security team, no cloud budget and no one to read headers. It runs from one folder or USB stick, keeps the data on the machine, and hands over proof a bank, the police or a data protection officer can read.
 
-What is still not done, plainly: Hold does not call the supplier for you, does not block mail before delivery, does not make a bit-level disk image, and a HOLD is evidence for a decision, not a legal finding. When money is on the line, call the person on the number you already have.
+What is still not done, plainly: Hold does not dial the supplier for you; it prints the call sheet and keeps the call log, and a person makes the call. It does not block mail inside a free personal Gmail inbox without mail routing, does not make a bit-level disk image, and a HOLD is evidence for a decision, not a legal finding. When money is on the line, call the person on the number you already have.
 
 ## How it did on real emails
 
@@ -289,13 +290,13 @@ The `addon` folder holds a Gmail add-on. Open an email, press Check with Hold, a
 - `GET /case/{id}/evidence.pdf` the evidence pack
 - `GET /case/{id}/report.json` the JSON report
 - `GET /hospitals` the hospital checks page
-- `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`
+- `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`, `GET /suppliers/{id}/call-sheet.pdf`, `POST /suppliers/{id}/call-log`
 
 Every form carries a one-time token in a cookie and a hidden field. A post without it gets a 403.
 
 ## What Hold does not do yet
 
-The mail gateway blocks before delivery when it sits in front of the mail server or mail routing; it cannot do that inside a free personal Gmail account. The server guard checks common weak spots and gives advice; it does not patch software, scan every file for viruses, or find every unknown flaw on a server.  The first-response kit scans files and does not make a bit-level disk image. Hold does not phone a supplier, connect to a bank or freeze accounts. Automated checks give evidence for a decision; they are not a legal finding. When money is on the line, call the person on the number you already have.
+The mail gateway blocks before delivery when it sits in front of the mail server or mail routing; it cannot do that inside a free personal Gmail account. The server guard checks common weak spots and gives advice; it does not patch software, scan every file for viruses, or find every unknown flaw on a server.  The first-response kit scans files and does not make a bit-level disk image. Hold does not dial a supplier, connect to a bank or freeze accounts: a staff member rings the saved number using the printed call sheet and logs what the supplier says. Automated checks give evidence for a decision; they are not a legal finding. When money is on the line, call the person on the number you already have.
 
 ## Sources
 

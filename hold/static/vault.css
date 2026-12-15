@@ -69,3 +69,19 @@
   .cl-card{padding:12px}
   .wrap{padding-left:16px;padding-right:16px}
 }
+
+/* supplier call workflow */
+.sup-card{padding:18px}
+.sup-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.sup-head h3{margin:0;font-size:20px;letter-spacing:-.01em}
+.sup-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;margin-top:14px}
+.sup-actions form{margin:0}
+.sup-actions .btn{text-decoration:none;display:inline-flex;align-items:center}
+.sup-actions .cl-add{margin-top:0;flex:1 1 100%}
+.sup-actions .cl-add summary{width:auto}
+.call-list{border-top:1px solid var(--line,#222B38);margin-top:14px;padding-top:12px}
+.call-list .kicker{margin:0 0 6px}
+.call-row{font-size:13px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
+@media (max-width:560px){
+  .sup-actions .btn{flex:1 1 auto;justify-content:center}
+}

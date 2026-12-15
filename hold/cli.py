@@ -45,6 +45,7 @@ def main(argv=None) -> int:
     sa.add_argument("--email", default="")
     sa.add_argument("--bank", default="")
     sa.add_argument("--account", default="")
+    sa.add_argument("--phone", default="")
     sl = ss.add_parser("list")
     sr = ss.add_parser("remove")
     sr.add_argument("id", type=int)
@@ -69,7 +70,7 @@ def main(argv=None) -> int:
     sr.add_argument("domain")
     sr.add_argument("--json", action="store_true")
 
-    si = sub.add_parser("suppliers-import", help="import suppliers from a CSV: name,domain,email,bank,account")
+    si = sub.add_parser("suppliers-import", help="import suppliers from a CSV: name,domain,email,bank,account,phone")
     si.add_argument("file")
     si.add_argument("--data-dir", default=None)
 
@@ -122,7 +123,7 @@ def main(argv=None) -> int:
     if args.cmd == "suppliers":
         app = Hold(args.data_dir)
         if args.action == "add":
-            row = app.add_supplier(args.name, args.domain, args.email, args.bank, args.account)
+            row = app.add_supplier(args.name, args.domain, args.email, args.bank, args.account, getattr(args, "phone", ""))
             print("Saved supplier #%s: %s" % (row["id"], row["name"]))
             return 0
         if args.action == "remove":
@@ -132,7 +133,7 @@ def main(argv=None) -> int:
         if not rows:
             print("No suppliers saved.")
         for r in rows:
-            print("#%s  %s  |  %s  |  %s  |  %s" % (r["id"], r["name"], r["domain"] or "-", r["bank"] or "-", r["account"] or "-"))
+            print("#%s  %s  |  %s  |  %s  |  %s  |  %s" % (r["id"], r["name"], r["domain"] or "-", r["bank"] or "-", r["account"] or "-", r.get("phone") or "-"))
         return 0
     if args.cmd == "radar":
         from .radar import radar
@@ -157,7 +158,7 @@ def main(argv=None) -> int:
         with open(args.file, newline="", encoding="utf-8") as f:
             for row in csv.DictReader(f):
                 if (row.get("name") or "").strip():
-                    app.add_supplier(row.get("name", ""), row.get("domain", ""), row.get("email", ""), row.get("bank", ""), row.get("account", ""))
+                    app.add_supplier(row.get("name", ""), row.get("domain", ""), row.get("email", ""), row.get("bank", ""), row.get("account", ""), row.get("phone", ""))
                     n += 1
         print("Imported %d suppliers" % n)
         return 0

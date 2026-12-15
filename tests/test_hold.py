@@ -291,7 +291,7 @@ def test_web_pages_and_evidence(tmp_path):
     assert r.status_code == 200
     assert "Check the email before" in r.text
     assert "The problem" in r.text and "The aim and the solution" in r.text
-    assert "Limits and what comes next" in r.text
+    assert "Limits and honest scope" in r.text
     assert "/static/fonts.css" in r.text and "/static/hold.css" in r.text
     assert "fonts.googleapis" not in r.text
     import re as _re
@@ -728,3 +728,39 @@ def test_vault_daily_notes_results_appointments(tmp_path):
     assert r.status_code == 303 and "Visit" in r.headers["location"]
     page = c.get(r.headers["location"])
     assert "chest infection" in page.text and "Visit note saved" in page.text
+
+
+def test_supplier_call_sheet_and_call_log(tmp_path):
+    import re as _re
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    page = c.get("/suppliers")
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    r = c.post("/suppliers/add", data={
+        "name": "Acme Supplies", "domain": "acme.com", "email": "accounts@acme.com",
+        "bank": "Zenith Bank", "account": "0123456789", "phone": "0803 555 0199", "csrf_token": tok,
+    }, follow_redirects=False)
+    assert r.status_code == 303 and "Supplier+saved" in r.headers["location"]
+    page = c.get("/suppliers?msg=Supplier+saved")
+    assert "Supplier saved" in page.text and "0803 555 0199" in page.text
+    assert "Log a call" in page.text
+    pdf = c.get("/suppliers/1/call-sheet.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and len(pdf.content) > 1000
+    assert pdf.headers["content-type"].startswith("application/pdf")
+    r = c.post("/suppliers/1/call-log", data={
+        "outcome": "no_change", "notes": "Spoke to Ada at 10:15. No change requested.",
+        "case_id": "H-20261215-ABC123", "csrf_token": tok,
+    }, follow_redirects=False)
+    assert r.status_code == 303 and "Call+logged" in r.headers["location"]
+    page = c.get(r.headers["location"]).text
+    assert "They sent no request" in page
+    assert "Spoke to Ada at 10:15" in page and "H-20261215-ABC123" in page
+    r = c.post("/suppliers/1/call-log", data={"outcome": "bogus", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and "Choose+a+call+outcome" in r.headers["location"]
+    assert c.get("/suppliers/99/call-sheet.pdf").status_code == 404
+    r = c.post("/suppliers/1/delete", data={"csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "No suppliers saved" in c.get("/suppliers").text
