@@ -77,9 +77,11 @@ function buildCard(subject, result, line, messageId) {
     section.addWidget(CardService.newTextButton().setText("Open case and PDFs")
       .setOpenLink(CardService.newOpenLink().setUrl("https://hold-woad.vercel.app/case/" + result.case_id)));
   }
-  var action = CardService.newAction().setFunctionName("onCheckPress");
+  var action = CardService.newAction()
+    .setFunctionName("onCheckPress")
+    .setLoadIndicator(CardService.LoadIndicator.SPINNER);
   if (messageId) {
-    action.setParameters([{ key: "messageId", value: messageId }]);
+    action.setParameters({ messageId: String(messageId) });
   }
   section.addWidget(CardService.newTextButton().setText("Check with Hold").setOnClickAction(action));
   return CardService.newCardBuilder().setHeader(header).addSection(section).build();
