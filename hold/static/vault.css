@@ -1,0 +1,8 @@
+.st-hero-tight{padding:40px 0 10px}
+.st-form-narrow{max-width:460px;padding:20px}
+.st-top-pad{padding-top:32px}
+.st-gap{margin:18px 0;align-items:center}
+.st-inline{display:inline}
+.stack{display:flex;flex-direction:column;gap:6px}
+.stack label{font-size:13px;color:var(--muted);margin-top:10px}
+.stack input,.stack select,.stack textarea{background:var(--bg2,#0D1015);color:var(--text,#EEF1F5);border:1px solid var(--line,#222B38);border-radius:4px;padding:9px 10px;font:inherit}

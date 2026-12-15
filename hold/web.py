@@ -1,9 +1,13 @@
 """Small web app: upload an email, get a verdict, download the evidence pack."""
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
 import secrets
+import time
+
+from .vault import Vault, VaultError, DEMOGRAPHIC, CLINICAL
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -62,6 +66,32 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                                 secure=request.url.scheme == "https", max_age=60 * 60 * 12)
         return response
     hold = Hold(data_dir, online=online)
+    vault = Vault(hold.data_dir)
+
+    def _session(uid: int) -> str:
+        msg = "%d.%d" % (uid, int(time.time()) + 8 * 3600)
+        sig = hmac.new(vault.key, msg.encode(), hashlib.sha256).hexdigest()[:32]
+        return msg + "." + sig
+
+    def _actor(request: Request):
+        raw = request.cookies.get("hold_vault_session", "")
+        parts = raw.rsplit(".", 1)
+        if len(parts) != 2:
+            return None
+        msg, sig = parts
+        good = hmac.new(vault.key, msg.encode(), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, good):
+            return None
+        try:
+            uid, exp = msg.split(".")
+            if int(exp) < time.time():
+                return None
+            return vault.user_by_id(int(uid))
+        except Exception:
+            return None
+
+    def _chart_from_form(form) -> dict:
+        return {k: form.get(k, "") for k in DEMOGRAPHIC + CLINICAL}
 
     def _ctx(request: Request, **kw):
         base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
@@ -190,5 +220,150 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         hold.delete_supplier(supplier_id)
         return RedirectResponse("/suppliers", status_code=303)
+
+    @app.get("/vault")
+    def vault_home(request: Request):
+        return RedirectResponse("/vault/records" if _actor(request) else "/vault/login", status_code=303)
+
+    @app.get("/vault/login", response_class=HTMLResponse)
+    def vault_login_page(request: Request):
+        return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="", users=len(vault.users())))
+
+    @app.post("/vault/login")
+    def vault_login(request: Request, email: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        user = vault.auth(email, password)
+        if not user:
+            return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Wrong email or password.", users=len(vault.users())), status_code=401)
+        resp = RedirectResponse("/vault/records", status_code=303)
+        resp.set_cookie("hold_vault_session", _session(user["id"]), httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", max_age=8 * 3600)
+        return resp
+
+    @app.post("/vault/logout")
+    def vault_logout(request: Request, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        resp = RedirectResponse("/vault/login", status_code=303)
+        resp.delete_cookie("hold_vault_session")
+        return resp
+
+    def _need_user(request: Request):
+        actor = _actor(request)
+        if not actor:
+            return None, RedirectResponse("/vault/login", status_code=303)
+        return actor, None
+
+    @app.get("/vault/records", response_class=HTMLResponse)
+    def vault_records(request: Request, error: str = ""):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        return templates.TemplateResponse(request, "vault_records.html", _ctx(request, actor=actor, patients=vault.list_patients(actor), error=error))
+
+    @app.get("/vault/records/new", response_class=HTMLResponse)
+    def vault_new_page(request: Request, error: str = ""):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="new", code="", r=None, history=[], error=error))
+
+    @app.post("/vault/records/new")
+    async def vault_new(request: Request):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        form = await request.form()
+        bad = _csrf_fail(request, form.get("csrf_token", ""))
+        if bad:
+            return bad
+        try:
+            code = vault.register_patient(actor, _chart_from_form(form), form.get("visit_note", ""))
+        except VaultError as exc:
+            return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="new", code="", r=None, history=[], error=str(exc)), status_code=exc.status)
+        return RedirectResponse("/vault/records/" + code, status_code=303)
+
+    @app.get("/vault/records/{code}", response_class=HTMLResponse)
+    def vault_record_page(request: Request, code: str, error: str = ""):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        try:
+            r = vault.get_patient(actor, code)
+            hist = vault.history(actor, code) if actor["role"] != "reception" else []
+        except VaultError as exc:
+            raise HTTPException(exc.status, str(exc))
+        return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=error))
+
+    @app.post("/vault/records/{code}/version")
+    async def vault_version(request: Request, code: str):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        form = await request.form()
+        bad = _csrf_fail(request, form.get("csrf_token", ""))
+        if bad:
+            return bad
+        try:
+            vault.add_version(actor, code, _chart_from_form(form), form.get("visit_note", ""))
+        except VaultError as exc:
+            r = vault.get_patient(actor, code)
+            hist = vault.history(actor, code) if actor["role"] != "reception" else []
+            return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=str(exc)), status_code=exc.status)
+        return RedirectResponse("/vault/records/" + code, status_code=303)
+
+    @app.get("/vault/records/{code}/export.json")
+    def vault_export(request: Request, code: str):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        try:
+            return JSONResponse(vault.export_case(actor, code), headers=SECURITY_HEADERS)
+        except VaultError as exc:
+            raise HTTPException(exc.status, str(exc))
+
+    @app.get("/vault/audit", response_class=HTMLResponse)
+    def vault_audit_page(request: Request, msg: str = ""):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        try:
+            log = vault.audit_log(actor)
+        except VaultError as exc:
+            raise HTTPException(exc.status, str(exc))
+        return templates.TemplateResponse(request, "vault_audit.html", _ctx(request, actor=actor, log=log, users=vault.users(), backups=vault.backups(), msg=msg))
+
+    @app.post("/vault/backup")
+    def vault_backup(request: Request, csrf_token: str = Form("")):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        try:
+            info = vault.backup(actor)
+            return RedirectResponse("/vault/audit?msg=Backup+created+" + info["file"], status_code=303)
+        except VaultError as exc:
+            raise HTTPException(exc.status, str(exc))
+
+    @app.post("/vault/users")
+    def vault_add_user(request: Request, email: str = Form(""), name: str = Form(""), role: str = Form("nurse"), password: str = Form(""), csrf_token: str = Form("")):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        try:
+            if actor["role"] != "admin":
+                raise VaultError("Only an admin can add users.", 403)
+            vault.create_user(email, name, role, password, actor=actor["email"])
+            return RedirectResponse("/vault/audit?msg=User+added", status_code=303)
+        except VaultError as exc:
+            raise HTTPException(exc.status, str(exc))
 
     return app

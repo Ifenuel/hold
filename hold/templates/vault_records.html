@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Hold Vault — patients{% endblock %}
+{% block navvault %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="sec-head st-top-pad"><span class="num">VAULT</span><h2>Patients</h2><span class="tail">{{ actor.name }} · {{ actor.role }}</span></div>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  <div class="actions st-gap">
+    <a class="btn primary" href="/vault/records/new">Register patient</a>
+    {% if actor.role == 'admin' %}<a class="btn" href="/vault/audit">Audit log and backup</a>{% endif %}
+    <form method="post" action="/vault/logout" class="st-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn" type="submit">Sign out</button></form>
+  </div>
+  {% if patients %}
+  <div class="rows">
+    {% for p in patients %}
+    <div class="row"><div class="rk"><a href="/vault/records/{{ p.code }}">{{ p.code }}</a></div><div class="rv">version {{ p.version or 0 }} · updated {{ p.updated_at or p.created_at }}</div></div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="panel"><p>No patient records yet. Press Register patient to add the first one. Names and clinical details are encrypted before they reach the database.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

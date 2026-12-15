@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Hold Vault — {{ code or "new patient" }}{% endblock %}
+{% block navvault %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="sec-head st-top-pad"><span class="num">{{ code or "NEW" }}</span><h2>{{ "New patient" if mode == "new" else "Patient record" }}</h2><span class="tail">{{ actor.name }} · {{ actor.role }}</span></div>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if r %}<p class="mono-note">Version {{ r.version }} · saved {{ r.updated_at }} by {{ r.author }} · sha256 {{ r.sha256[:16] }}…</p>{% endif %}
+  {% set chart = r.chart if r else {} %}
+  <form method="post" action="{{ '/vault/records/new' if mode == 'new' else '/vault/records/' ~ code ~ '/version' }}" class="panel stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label for="full_name">Full name</label><input id="full_name" name="full_name" value="{{ chart.get('full_name','') }}" required>
+    <label for="sex">Sex</label><input id="sex" name="sex" value="{{ chart.get('sex','') }}">
+    <label for="dob">Date of birth</label><input id="dob" name="dob" value="{{ chart.get('dob','') }}">
+    <label for="phone">Phone</label><input id="phone" name="phone" value="{{ chart.get('phone','') }}">
+    <label for="address">Address</label><input id="address" name="address" value="{{ chart.get('address','') }}">
+    <label for="next_of_kin">Next of kin</label><input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') }}">
+    {% if actor.role != 'reception' %}
+    <label for="blood_group">Blood group</label><input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') }}">
+    <label for="allergies">Allergies</label><input id="allergies" name="allergies" value="{{ chart.get('allergies','') }}">
+    <label for="conditions">Conditions</label><input id="conditions" name="conditions" value="{{ chart.get('conditions','') }}">
+    <label for="medications">Medications</label><input id="medications" name="medications" value="{{ chart.get('medications','') }}">
+    <label for="notes">Clinical notes</label><textarea id="notes" name="notes" rows="4">{{ chart.get('notes','') }}</textarea>
+    {% endif %}
+    <label for="visit_note">What changed (stored with this version)</label><input id="visit_note" name="visit_note" placeholder="{{ 'first visit' if mode == 'new' else 'review, new result, discharge' }}">
+    <button class="btn primary" type="submit">{{ "Save first version" if mode == "new" else "Save new version" }}</button>
+  </form>
+  {% if mode == "view" and actor.role != 'reception' %}
+  <div class="actions st-gap"><a class="btn" href="/vault/records/{{ code }}/export.json">Export case (JSON)</a><a class="btn" href="/vault/records">Back to patients</a></div>
+  {% if history and history|length > 1 %}
+  <div class="sec-head st-top-pad"><span class="num">HISTORY</span><h2>Earlier versions</h2><span class="tail">Kept, not overwritten</span></div>
+  <div class="rows">
+    {% for h in history[1:] %}
+    <div class="row"><div class="rk">v{{ h.version }} · {{ h.created_at }}</div><div class="rv">{{ h.author }} · {{ h.note }} · sha256 {{ h.sha256[:16] }}…</div></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% elif mode == "view" %}
+  <div class="actions st-gap"><a class="btn" href="/vault/records">Back to patients</a></div>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 # Hold
 
-Hold checks an email before money leaves. It also checks the emails hospitals get: patient-record extortion, ransom demands and staff password lures. The page explains the problem, the aim and the checks, and lets you run a real email through it. You give it the full message with its headers. It checks SPF, DKIM and DMARC, looks at how old the sender domain is and how close it is to a domain you already trust, finds the bank account in the message, and compares that account with the one you saved for that supplier. Then it keeps the proof: the original email by its SHA-256 hash, a hash-chained custody log, and a PDF evidence pack you can send to your bank, a lawyer or the police.
+Hold checks an email before money leaves, and it keeps patient records safe. The vault encrypts patient charts, limits each staff role to what it needs, and writes every action into a hash-chained audit log. Hold also checks the emails hospitals get: patient-record extortion, ransom demands and staff password lures. The page explains the problem, the aim and the checks, and lets you run a real email through it. You give it the full message with its headers. It checks SPF, DKIM and DMARC, looks at how old the sender domain is and how close it is to a domain you already trust, finds the bank account in the message, and compares that account with the one you saved for that supplier. Then it keeps the proof: the original email by its SHA-256 hash, a hash-chained custody log, and a PDF evidence pack you can send to your bank, a lawyer or the police.
 
 I built this because business email compromise is the second costliest crime type in the FBI's 2025 report and the top route for payments fraud in the AFP survey. Small firms in Nigeria and across Africa have no one to check a message for them.
 
@@ -50,8 +50,10 @@ The tools that check DMARC and lookalike domains exist for large companies with 
 | ReportLab | The PDF evidence pack. |
 | SQLite | Stores saved suppliers and past cases. |
 | hashlib | SHA-256 hashing for the email and the custody chain. |
+| cryptography | AES-256-GCM encryption for patient charts and encrypted backups, plus the scrypt password hashing in the vault. |
+| HMAC and hashlib | Signed session cookie for the vault, SHA-256 hashes for record versions and the audit chain. |
 | OWASP ZAP 2.17.1 | Active scan of the local app before release. Result: 0 high, 0 medium, 1 low (the scan ran on 127.0.0.1, so ZAP notes the local address itself). |
-| pytest | 22 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
+| pytest | 24 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
 
 No email is sent to a third-party checker. Hold only asks DNS and RDAP, and keeps the message on your machine.
 
@@ -92,6 +94,30 @@ The `demo` folder has three real phishing emails from the PhishingPot research d
 - `real-cloud-suspension.eml`: a fake cloud storage suspension from a domain with no SPF, DKIM or DMARC. Verdict HOLD. No SPF, no DKIM, no DMARC, links to another domain, pressure words.
 - `real-payout-lure.eml`: a fake crypto payout claim. Verdict HOLD. Broken DKIM, DMARC failed, links to another domain.
 
+## Patient records vault
+
+The vault is for clinics, small hospitals and health agencies that keep patient details in plain files or one shared login. It runs on the same Hold server and the same data folder.
+
+Why I built it, with dated cases:
+
+- 1 January 2024, National Hospital Abuja: the digital records platform crashed. Thousands of patients could not be found and old hospital numbers stopped working. Staff said no backup was left. ([The Sun Nigeria, 11 January 2024](https://thesun.ng/confusion-in-national-hospital-over-patients-missing-records))
+- 21 July 2022, PLASCHEMA, Plateau State: 45 GB and over 75,000 files with identity cards, birth certificates and photos were left open on the internet, exposing about 37,000 residents. ([Technext, 21 July 2022](https://technext24.com/investigative-report/plaschema-personal-data-citizens-unsecured/))
+- 22 June 2024, South Africa's National Health Laboratory Service: ransomware hit lab systems and backups. About 6.3 million blood tests waited and results were offline for weeks. ([NHLS statement, 25 June 2024](https://bhekisisa.org/wp-content/uploads/2024/07/twitter_f781c7d3ebddfd73425a3aa99cee7c91.jpeg.pdf); [Techpoint, 3 July 2024](https://techpoint.africa/news/cyber-security-attack-south-africas-healthcare))
+- 17 to 25 October 2025, M-Tiba (CarePay), Kenya: attackers used a provider's stolen login and took about 4.8 million beneficiary and claim records. The breach was found 10 days later. ([TechCabal, 28 October 2025](https://techcabal.com/2025/10/28/safaricom-backed-m-tiba-hacked-exposing-4-8-patient-records); [TechCabal, 12 November 2025](https://techcabal.com/2025/11/12/m-tiba-took-10-days-detect-breach-exposed-kenyan-health-data))
+- 9 October 2025: a dark web seller posted 129,825 patient rows said to come from a Nigerian healthcare provider, with names, payer and card numbers, phone, age, birth date and address. This is the seller's claim, not verified. ([CYFIRMA](https://www.cyfirma.com/research/cyber-threat-assessment-on-nigeria))
+- May 2025, Mediclinic Southern Africa: cyber extortion took HR data. Later in 2025, Lancet Laboratories was fined under South Africa's POPIA law for not telling patients about breaches. ([Microsoft Source EMEA, 13 March 2026](https://news.microsoft.com/source/emea/features/healthcare-under-attack-why-cybersecurity-is-now-critical-care))
+- 16 April 2026: Kenya's data protection office ordered St Luke's Orthopaedic and Trauma Hospital in Eldoret to pay KSh 525,000. It gave a patient another patient's results and shared data with a third-party lab without consent. ([Capital FM via allAfrica, 16 April 2026](https://allafrica.com/stories/202604160267.html))
+- 2024: more than 60 per cent of emergency patients in Nigerian public hospitals arrived without transferable medical records. ([Punch Healthwise 2024, cited by The Guardian Nigeria, 8 October 2025](https://guardian.ng/news/when-paper-records-cost-lives-the-hidden-risk-in-nigerias-hospitals))
+- The NDPC Annual Report 2024 shows 213 investigations across health, telecom, banking and hospitality, up from 17 in 2021, 117 in 2022 and 177 in 2023. The 2025 report lists health among the sectors under investigation. ([NDPC 2024](https://ndpc.gov.ng/wp-content/uploads/2025/01/NDPC-Annual-Report-2024.pdf); [NDPC 2025](https://ndpc.gov.ng/wp-content/uploads/2026/06/NDPC-Annual-Report-2025-1.pdf))
+
+What the vault does about each part of the CIA triad:
+
+- Confidentiality: patient charts are encrypted with AES-256-GCM before they touch the database. The key lives in the data folder or in `HOLD_VAULT_KEY`, never in the database or the code. Passwords are hashed with scrypt. Reception sees demographics only; doctors and nurses see clinical fields.
+- Integrity: every edit makes a new version and keeps the old one. Each version carries a SHA-256 hash and is checked before it is read. Every sign-in, view, save, export and backup is appended to an audit log where each entry carries the hash of the one before it.
+- Availability: one command makes an encrypted backup. Restore checks the backup hash and writes a verified copy. The health endpoint and the audit page show the chain state and the last backup time.
+
+What the vault does not do yet: it checks one clinic at a time, does not send a backup off the machine on its own, and the case export is JSON. Scheduled off-site backup, PDF case export and a Postgres option for large hospitals come next.
+
 ## How it did on real emails
 
 I ran Hold on 118 real phishing emails from the PhishingPot dataset with live DNS and RDAP checks on. 76 came back HOLD, 39 came back CHECK, and 3 came back OK. The three OK ones had no failed authentication check, no mismatched links and no payment demand. Hold is one check, not a verdict by itself. The full run is the same engine this page uses.
@@ -116,7 +142,15 @@ pip install -r requirements.txt
 HOLD_DATA_DIR=/var/lib/hold python -m hold.cli serve --host 127.0.0.1 --port 8000
 ```
 
-Set the environment from `.env.example`: `HOLD_DATA_DIR` (where cases live), `HOLD_OWN_DOMAINS` (your own domains to catch lookalikes), `HOLD_DNS_TIMEOUT` and `HOLD_HTTP_TIMEOUT`. Back up the data folder; it holds the suppliers list, the case database and every evidence pack.
+Set the environment from `.env.example`: `HOLD_DATA_DIR` (where cases live), `HOLD_OWN_DOMAINS` (your own domains to catch lookalikes), `HOLD_DNS_TIMEOUT` and `HOLD_HTTP_TIMEOUT`. Back up the data folder; it holds the suppliers list, the case database, the vault database, the vault key and every evidence pack.
+
+Add the first vault admin user, then open `/vault`:
+
+```bash
+python -m hold.cli vault add-user --email admin@yourclinic.com --name "Your Name" --role admin
+```
+
+For a real clinic, set `HOLD_VAULT_KEY` (32 random bytes in base64) and keep a copy of it off the machine. Without it, Hold creates `data/vault.key` on first run.
 
 ## Mailbox add-in for Gmail
 

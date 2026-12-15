@@ -49,6 +49,21 @@ def main(argv=None) -> int:
     sr = ss.add_parser("remove")
     sr.add_argument("id", type=int)
 
+    vp = sub.add_parser("vault", help="patient records vault")
+    vsub = vp.add_subparsers(dest="vaction")
+    vu = vsub.add_parser("add-user", help="add a staff user")
+    vu.add_argument("--email", required=True)
+    vu.add_argument("--name", required=True)
+    vu.add_argument("--role", required=True, choices=["admin", "doctor", "nurse", "reception"])
+    vu.add_argument("--password", default=None)
+    vu.add_argument("--data-dir", default=None)
+    vsub.add_parser("users").add_argument("--data-dir", default=None)
+    vsub.add_parser("verify").add_argument("--data-dir", default=None)
+    vb = vsub.add_parser("backup", help="make an encrypted backup")
+    vb.add_argument("--email", required=True)
+    vb.add_argument("--password", required=True)
+    vb.add_argument("--data-dir", default=None)
+
     sv = sub.add_parser("serve", help="run the local web app")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
@@ -83,6 +98,37 @@ def main(argv=None) -> int:
             print("No suppliers saved.")
         for r in rows:
             print("#%s  %s  |  %s  |  %s  |  %s" % (r["id"], r["name"], r["domain"] or "-", r["bank"] or "-", r["account"] or "-"))
+        return 0
+    if args.cmd == "vault":
+        import getpass
+
+        from .vault import Vault, VaultError
+
+        v = Vault(args.data_dir)
+        try:
+            if args.vaction == "add-user":
+                pw = args.password or getpass.getpass("Password: ")
+                u = v.create_user(args.email, args.name, args.role, pw)
+                print("Added %s (%s)" % (u["email"], u["role"]))
+            elif args.vaction == "users":
+                for u in v.users():
+                    print("%s  |  %s  |  %s" % (u["email"], u["name"], u["role"]))
+            elif args.vaction == "verify":
+                c = v.verify_audit()
+                print("chain %s, %s entries" % ("valid" if c["ok"] else "BROKEN", c["entries"]))
+                return 0 if c["ok"] else 1
+            elif args.vaction == "backup":
+                actor = v.auth(args.email, args.password)
+                if not actor:
+                    print("Wrong email or password.")
+                    return 1
+                info = v.backup(actor)
+                print("Backup written: %s (%s bytes)" % (info["file"], info["bytes"]))
+            else:
+                vp.print_help()
+        except VaultError as exc:
+            print("Error: %s" % exc)
+            return 1
         return 0
     if args.cmd == "serve":
         import uvicorn

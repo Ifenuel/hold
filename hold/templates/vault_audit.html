@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Hold Vault — audit log and backup{% endblock %}
+{% block navvault %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="sec-head st-top-pad"><span class="num">AUDIT</span><h2>Audit log and backup</h2><span class="tail">{{ actor.name }} · admin</span></div>
+  {% if msg %}<div class="alert">{{ msg }}</div>{% endif %}
+  <div class="panel"><p>Chain: {% if log.chain.ok %}<span class="pill pass">valid</span>{% else %}<span class="pill fail">BROKEN at entry {{ log.chain.broken_at }}</span>{% endif %} {{ log.chain.entries }} entries, each carrying the hash of the one before it.</p></div>
+  <div class="actions st-gap">
+    <form method="post" action="/vault/backup"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn primary" type="submit">Make encrypted backup</button></form>
+    <a class="btn" href="/vault/records">Back to patients</a>
+  </div>
+  {% if backups %}
+  <p class="mono-note">Last backup: {{ backups[0].created_at }} · {{ backups[0].path }} · sha256 {{ backups[0].sha256[:16] }}…</p>
+  {% else %}<p class="mono-note">No backup yet. Make one before you close for the day.</p>{% endif %}
+  <div class="sec-head st-top-pad"><span class="num">USERS</span><h2>Add a staff user</h2></div>
+  <form method="post" action="/vault/users" class="panel stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label>Email</label><input name="email" type="email" required>
+    <label>Name</label><input name="name" required>
+    <label>Role</label><select name="role"><option value="nurse">nurse</option><option value="doctor">doctor</option><option value="reception">reception</option><option value="admin">admin</option></select>
+    <label>Password (10 characters or more)</label><input name="password" type="password" minlength="10" required>
+    <button class="btn" type="submit">Add user</button>
+  </form>
+  <p class="mono-note">Staff: {% for u in users %}{{ u.email }} ({{ u.role }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+  <div class="sec-head st-top-pad"><span class="num">LOG</span><h2>Latest entries</h2></div>
+  <div class="rows">
+    {% for e in log.entries %}
+    <div class="row"><div class="rk">{{ e.ts }}</div><div class="rv"><span class="mono">{{ e.action }}</span> · {{ e.actor }} · {{ e.subject }} · {{ e.detail }}</div></div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -389,3 +389,58 @@ def test_api_check_needs_key_and_works(tmp_path, monkeypatch):
     body = r.json()
     assert body["verdict"] in ("HOLD", "CHECK")
     assert body["case_id"].startswith("H-")
+
+
+def test_vault_encryption_roles_audit_backup(tmp_path):
+    import sqlite3
+    import pytest
+    from hold.vault import Vault, VaultError
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.test", "Admin", "admin", "longpassword1")
+    v.create_user("doc@clinic.test", "Dr Ada", "doctor", "longpassword2")
+    v.create_user("front@clinic.test", "Front Desk", "reception", "longpassword3")
+    admin = v.auth("admin@clinic.test", "longpassword1")
+    doctor = v.auth("doc@clinic.test", "longpassword2")
+    reception = v.auth("front@clinic.test", "longpassword3")
+    assert v.auth("doc@clinic.test", "wrong-password") is None
+
+    code = v.register_patient(doctor, {"full_name": "Test Patient", "sex": "F", "dob": "1990-01-01",
+                                       "phone": "08000000000", "blood_group": "O+", "allergies": "penicillin",
+                                       "conditions": "hypertension", "notes": "private note"}, "first visit")
+    assert code == "P-00001"
+    # encrypted at rest: the database does not hold the name in plain text
+    raw = (tmp_path / "vault.db").read_bytes()
+    assert b"Test Patient" not in raw and b"penicillin" not in raw
+    # reception sees demographics only
+    front = v.get_patient(reception, code)["chart"]
+    assert front["full_name"] == "Test Patient" and "allergies" not in front
+    # doctor sees clinical data and writes a new version
+    full = v.get_patient(doctor, code)["chart"]
+    assert full["allergies"] == "penicillin"
+    assert v.add_version(doctor, code, {**full, "notes": "second visit"}, "review") == 2
+    hist = v.history(doctor, code)
+    assert [h["version"] for h in hist] == [2, 1]
+    assert hist[1]["chart"]["notes"] == "private note"
+    # reception cannot edit or read audit
+    with pytest.raises(VaultError):
+        v.add_version(reception, code, full)
+    with pytest.raises(VaultError):
+        v.audit_log(reception)
+    # audit chain is intact, then tampering is caught
+    assert v.verify_audit()["ok"] is True
+    con = sqlite3.connect(str(tmp_path / "vault.db"))
+    con.execute("UPDATE audit SET detail='changed' WHERE id=3")
+    con.commit()
+    con.close()
+    assert v.verify_audit()["ok"] is False
+    # backup and restore
+    b = v.backup(admin)
+    assert (tmp_path / "backups" / b["file"]).exists()
+    r = v.restore(admin, b["file"])
+    assert r["patients"] == 1
+    # export
+    ex = v.export_case(doctor, code)
+    assert len(ex["versions"]) == 2
+    with pytest.raises(VaultError):
+        v.export_case(reception, code)
