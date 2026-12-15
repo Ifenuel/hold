@@ -120,7 +120,7 @@
 .ws-body .btn.small{min-height:34px;padding:7px 11px;font-size:11.5px}
 /* forms */
 .ws-body label{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
-.ws-body input[type=text],.ws-body input[type=email],.ws-body input[type=password],.ws-body textarea,.ws-body select{width:100%;background:#0C1118;color:var(--text);border:1px solid var(--ws-line2);border-radius:6px;padding:11px 12px;font-size:15px;font-family:var(--sans)}
+.ws-body input[type=text],.ws-body input[type=email],.ws-body input[type=password],.ws-body input[type=tel],.ws-body textarea,.ws-body select{width:100%;background:#0C1118;color:var(--text);border:1px solid var(--ws-line2);border-radius:6px;padding:11px 12px;font-size:15px;font-family:var(--sans)}
 .ws-body input:focus,.ws-body textarea:focus,.ws-body select:focus{outline:none;border-color:var(--amber);box-shadow:0 0 0 3px rgba(255,178,36,.12)}
 .ws-stack{display:flex;flex-direction:column;gap:13px}
 .ws-grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
