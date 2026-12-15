@@ -6,7 +6,7 @@ I wrote this file to show what Hold checks, what I tested, and what Hold does **
 - **Partly tested:** Hold covers one part of the attack, or the test used a safe sample.
 - **Not tested / outside Hold:** Hold does not claim to stop this attack, or the test needs hardware, a live person, or a service that is not part of Hold.
 
-Last test run: 15 December 2026. **98 automated tests pass** in `tests/test_hold.py`, and I checked the live cloud app by hand.
+Last test run: 15 December 2026. **99 automated tests pass** in `tests/test_hold.py`, and I checked the live cloud app by hand.
 
 ## Why this matters in African businesses
 

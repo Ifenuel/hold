@@ -5,10 +5,10 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 98 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 99 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
 chain, the supplier call sheet, the patient vault, the mail gateway, the server guard,
-attachment checks, external link checks and locked PDFs.
+attachment checks, image and disk image checks, external link checks and locked files.
 
 QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached or inline images and does not fetch remote images.
 

@@ -1964,3 +1964,13 @@ def test_mbr_disk_image_without_threat_marker_is_check_not_high():
     codes = [f["code"] for f in sc["findings"]]
     assert "disk_image_attachment" in codes
     assert not any(f["severity"] == "high" for f in sc["findings"])
+
+
+def test_eicar_test_marker_in_file_and_disk_image_is_held():
+    from hold.filescan import scan_attachment
+    marker = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+    sc = scan_attachment("note.txt", "text/plain", marker)
+    assert any(f["code"] == "malware_marker" and f["severity"] == "high" for f in sc["findings"])
+    img = bytearray(2048); img[510:512] = b"\x55\xaa"; img[1024:1024 + len(marker)] = marker
+    d = scan_attachment("evidence.img", "", bytes(img))
+    assert any(f["code"] == "disk_image_malware_marker" and f["severity"] == "high" for f in d["findings"])
