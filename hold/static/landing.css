@@ -225,6 +225,9 @@ h2.display .blue{color:var(--blue)}
 .file-drop input[type=file]::file-selector-button:hover{background:#2A2C33}
 .field textarea{width:100%;min-height:132px;border:1px solid var(--line2);border-radius:12px;background:var(--paper);padding:13px 14px;font-family:var(--mono);font-size:12.5px;line-height:1.6;resize:vertical;color:var(--ink);transition:border-color .18s,box-shadow .18s,background .18s}
 .field textarea:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 4px rgba(24,9,255,.10)}
+.field input[type=password],.field input[type=text]{display:block;width:100%;border:1px solid var(--line2);border-radius:12px;background:var(--paper);padding:12px 14px;font-family:var(--mono);font-size:13px;color:var(--ink);transition:border-color .18s,box-shadow .18s,background .18s}
+.field input[type=password]::placeholder,.field input[type=text]::placeholder{color:var(--muted);opacity:.8}
+.field input[type=password]:focus,.field input[type=text]:focus{outline:none;border-color:var(--blue);background:#fff;box-shadow:0 0 0 4px rgba(24,9,255,.10)}
 .hint{font-size:12px;line-height:1.55;color:var(--dim);margin-top:8px}
 .form-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:4px}
 .form-actions .small{font-family:var(--mono);font-size:11px;color:var(--dim)}
