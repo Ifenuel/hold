@@ -170,9 +170,9 @@ h2.display .blue{color:var(--blue)}
 .tabs-wrap{display:grid;grid-template-columns:.8fr 1.2fr;gap:40px;align-items:start;margin-top:38px}
 @media(max-width:900px){.tabs-wrap{grid-template-columns:1fr;gap:20px}}
 .tab-list{display:flex;flex-direction:column;gap:4px;border-top:1px solid var(--line)}
-.tab-btn{display:flex;align-items:baseline;gap:14px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:17px 6px;font-family:var(--display);font-weight:700;font-size:clamp(20px,2.4vw,27px);letter-spacing:-.035em;color:#9C9A91;transition:color .2s,padding-left .25s cubic-bezier(.16,1,.3,1);position:relative}
-.tab-btn .tn{font-family:var(--mono);font-weight:500;font-size:11px;letter-spacing:.02em;color:#AAA79D;flex:none}
-.tab-btn:hover{color:#4A4A45}
+.tab-btn{display:flex;align-items:baseline;gap:14px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:17px 6px;font-family:var(--display);font-weight:700;font-size:clamp(20px,2.4vw,27px);letter-spacing:-.035em;color:var(--muted);transition:color .2s,padding-left .25s cubic-bezier(.16,1,.3,1);position:relative}
+.tab-btn .tn{font-family:var(--mono);font-weight:500;font-size:11px;letter-spacing:.02em;color:var(--dim);flex:none}
+.tab-btn:hover{color:var(--text)}
 .tab-btn[aria-selected="true"]{color:var(--ink);padding-left:14px}
 .tab-btn[aria-selected="true"]::before{content:"";position:absolute;left:0;top:20px;bottom:20px;width:3px;background:var(--blue);border-radius:3px}
 .tab-btn[aria-selected="true"] .tn{color:var(--blue)}
@@ -273,7 +273,7 @@ h2.display .blue{color:var(--blue)}
 .built:hover{border-color:var(--ink);transform:translateY(-4px)}
 .built.feature{background:var(--blue);color:#fff;border-color:var(--blue)}
 .built .b-tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.07em;color:var(--dim);margin-bottom:30px}
-.built.feature .b-tag{color:rgba(255,255,255,.65)}
+.built.feature .b-tag{color:rgba(255,255,255,.9)}
 .built h3{font-family:var(--display);font-weight:700;font-size:26px;line-height:1.08;letter-spacing:-.035em;margin:0 0 10px}
 .built p{color:var(--muted);font-size:14px;line-height:1.6;margin:0 0 24px}
 .built.feature p{color:rgba(255,255,255,.78)}
