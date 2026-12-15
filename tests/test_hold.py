@@ -2242,3 +2242,115 @@ def test_clean_forwarded_slack_invite_is_not_flagged():
     codes = {f["code"] for f in r["findings"]}
     assert r["verdict"] == "OK"
     assert not ({"risky_inviter", "cross_service_document", "random_workspace", "link_mismatch"} & codes)
+
+
+# --- brand mimicry and document lures without a forward ---
+
+def test_fake_slack_invite_from_lookalike_domain_is_held():
+    body = (
+        "Kayla Ruhle has invited you to edit a document in Slack.\r\n"
+        "https://share.evernote.com/note/29b27685-3d4d-1f38-432e-1acc7aede4c4\r\n"
+        "Accept Invitation https://join.slack.com/t/workspace87a4-73e6219/invite/abc\r\n"
+        "Invited by denis675210@corporgltd01.buzz.\r\n"
+        "Open the workspace https://workspace87a4-73e6219.slack.com/\r\n"
+    )
+    raw = _plain_email("Slack <no-reply@slack-invite.top>",
+                       "Kayla Ruhle has invited you to edit a document in Slack", body)
+    r = analyze(raw, suppliers=[], online=False, filename="fake-slack.eml")
+    codes = {f["code"]: f for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert codes["brand_impersonation"]["severity"] == "high"
+    assert codes["brand_domain_imitation"]["severity"] == "high"
+    assert codes["risky_inviter"]["severity"] == "high"
+    assert codes["cross_service_document"]["severity"] == "high"
+    assert codes["random_workspace"]["severity"] == "low"
+
+
+def test_fake_microsoft_sharepoint_document_lure_is_held():
+    body = (
+        "You have been invited to view a document on SharePoint.\r\n"
+        "Open the document: https://sharepoint-doc.top/view/48291\r\n"
+        "This link expires in 24 hours.\r\n"
+    )
+    raw = _plain_email("Microsoft SharePoint <share@sharepoint-doc.top>",
+                       "Document shared with you", body)
+    r = analyze(raw, suppliers=[], online=False, filename="fake-sharepoint.eml")
+    codes = {f["code"]: f for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert codes["brand_impersonation"]["severity"] == "high"
+    assert codes["brand_domain_imitation"]["severity"] in ("high", "medium")
+
+
+def test_fake_paypal_suspension_from_lookalike_domain_is_held():
+    body = (
+        "We noticed unusual activity on your account. Your account will be suspended in 24 hours. "
+        "Verify your identity now: https://paypal-verify.top/secure/confirm\r\n"
+    )
+    raw = _plain_email("PayPal Security <security@paypal-verify.top>",
+                       "Your account will be suspended", body)
+    r = analyze(raw, suppliers=[], online=False, filename="fake-paypal.eml")
+    codes = {f["code"]: f for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert codes["brand_impersonation"]["severity"] == "high"
+    assert codes["brand_domain_imitation"]["severity"] == "high"
+    assert codes["credential_lure"]["severity"] in ("medium", "high")
+
+
+def test_fake_dhl_delivery_lure_is_held():
+    body = (
+        "Your DHL parcel is on hold. Confirm your address and pay the customs fee now: "
+        "https://dhl-tracking.shop/confirm?id=8831\r\n"
+    )
+    raw = _plain_email("DHL Express <tracking@dhl-tracking.shop>",
+                       "Your parcel is waiting for you", body)
+    r = analyze(raw, suppliers=[], online=False, filename="fake-dhl.eml")
+    codes = {f["code"]: f for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert codes["brand_impersonation"]["severity"] == "high"
+    assert codes["brand_domain_imitation"]["severity"] in ("high", "medium")
+
+
+def test_link_text_claims_brand_but_opens_other_domain_is_held():
+    body = (
+        "Your payment needs a quick check.\r\n"
+        "Open in PayPal https://pay-check-portal.example/login\r\n"
+    )
+    raw = _plain_email("Billing Team <billing@pay-check-portal.example>",
+                       "Payment check", body,
+                       '<p>Your payment needs a quick check.</p><a href="https://pay-check-portal.example/login">Open in PayPal</a>')
+    r = analyze(raw, suppliers=[], online=False, filename="brand-link.eml")
+    codes = {f["code"]: f for f in r["findings"]}
+    assert codes["link_text_brand"]["severity"] == "high"
+    assert r["verdict"] == "HOLD"
+
+
+def test_clean_forwarded_slack_invite_from_real_address_stays_ok():
+    body = (
+        "Alice has invited you to join the Acme workspace on Slack.\r\n"
+        "Accept Invitation https://join.slack.com/t/acme-team/invite/abc\r\n"
+        "Visit https://acme-team.slack.com/\r\n"
+        "Invited by alice@acme.com.\r\n"
+        "Policies https://slack.com/legal\r\n"
+    )
+    raw = _plain_email("Slack <no-reply@slack.com>",
+                       "Alice has invited you to join the Acme workspace on Slack", body)
+    r = analyze(raw, suppliers=[], online=False, filename="clean-slack.eml")
+    assert r["verdict"] == "OK"
+    assert not r["findings"]
+
+
+def test_clean_brand_senders_and_google_docs_link_are_ok():
+    cases = [
+        ("Microsoft <account@microsoft.com>", "Document shared with you", "A document was shared with you on SharePoint. Open the document https://acme.sharepoint.com/doc/abc"),
+        ("PayPal <service@paypal.com>", "Your receipt", "Thank you. View your receipt https://www.paypal.com/receipt/123"),
+        ("DHL <tracking@dhl.com>", "Delivery update", "Your parcel is on the way. Track https://www.dhl.com/track/123"),
+        ("Lucy <lucy@acme.com>", "Alice shared a document with you", "Open in Google Docs https://docs.google.com/document/d/abc"),
+    ]
+    for sender, subject, body in cases:
+        msg = EmailMessage()
+        msg["From"] = sender
+        msg["To"] = "owner@example.com"
+        msg["Subject"] = subject
+        msg.set_content(body)
+        r = analyze(msg.as_bytes(), suppliers=[], online=False)
+        assert r["verdict"] == "OK", (sender, subject, r["findings"])

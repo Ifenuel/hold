@@ -9,6 +9,9 @@ from .domains import registrable_domain, same_org
 from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
+from .mimicry import (brand_claim_mismatch, brand_domain_imitation, doc_platform, domain_matches,
+                      invite_service, inviter_address, is_invite_context, link_action,
+                      link_brand_mismatch, random_workspace, risky_inviter)
 from .aidetect import detect_ai_style
 from .filescan import extract_passwords, scan_attachment
 from .iploc import lookup_ip
@@ -83,74 +86,21 @@ def _benign_link_domain(domain: str) -> bool:
 
 
 
-# Invitation and shared-document lures often use a real service (Slack, Google
-# Docs, Dropbox) and hide the harmful content on a second service. These lists
-# stay short and only cover services with well-known invite mail.
-_INVITE_SERVICES = (
-    ("Slack", ("slack.com",), ("slack",)),
-    ("Google Docs", ("google.com",), ("google docs", "google drive")),
-    ("Microsoft 365", ("sharepoint.com", "onedrive.live.com", "microsoft.com", "office.com"), ("sharepoint", "onedrive", "microsoft 365", "microsoft teams")),
-    ("Dropbox", ("dropbox.com",), ("dropbox",)),
-    ("Notion", ("notion.so",), ("notion",)),
-    ("Canva", ("canva.com",), ("canva",)),
-    ("Figma", ("figma.com",), ("figma",)),
-)
-
-_DOC_PLATFORMS = (
-    ("Evernote", ("evernote.com",)),
-    ("Notion", ("notion.so",)),
-    ("Google Drive", ("drive.google.com", "docs.google.com")),
-    ("Dropbox", ("dropbox.com",)),
-    ("Box", ("box.com",)),
-    ("OneDrive", ("onedrive.live.com", "sharepoint.com")),
-    ("Canva", ("canva.com",)),
-    ("Figma", ("figma.com",)),
-)
-
-_RISKY_INVITE_TLDS = {
-    "buzz", "click", "sbs", "cfd", "icu", "rest", "monster", "quest", "bar", "bond",
-    "cyou", "lol", "top", "xyz", "cc", "to", "ws", "pw", "tk", "ml", "ga", "cf", "gq",
-}
-
-
-def _domain_matches(domain: str, suffixes: tuple[str, ...]) -> bool:
-    d = (domain or "").lower().strip(".")
-    return any(d == x or d.endswith("." + x) for x in suffixes)
-
-
-def _invite_service(forwarded: dict) -> tuple[str, tuple[str, ...]] | None:
-    dom = (forwarded.get("from_domain") or "").lower()
-    name = (forwarded.get("from_name") or "").lower()
-    for label, domains, words in _INVITE_SERVICES:
-        if _domain_matches(dom, domains) or any(w in name for w in words):
-            return label, domains
-    return None
+def _invite_service(forwarded: dict):
+    return invite_service(forwarded.get("from_name") or "", forwarded.get("from_domain") or "", "", "")
 
 
 def _inviter_address(body: str) -> str:
-    m = re.search(r"(?i)\binvited by\s+([^\n]{1,200})", body or "")
-    if not m:
-        return ""
-    em = re.search(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", m.group(1))
-    return em.group(0).strip(".,;:)").lower() if em else ""
+    return inviter_address(body)
 
 
 def _doc_platform(domain: str) -> str:
-    for label, suffixes in _DOC_PLATFORMS:
-        if _domain_matches(domain, suffixes):
-            return label
-    return ""
+    return doc_platform(domain)
 
 
 def _random_slack_workspace(links: list[dict]) -> str:
-    for l in links:
-        dom = (l.get("domain") or "").lower()
-        if dom.endswith(".slack.com"):
-            sub = dom[:-len(".slack.com")]
-            if re.match(r"^(?:workspace|team|ws)[0-9a-z]{3,}-[0-9a-f]{5,}$", sub) or re.match(r"^[a-z]+[0-9a-f]{4,}-[0-9a-f]{6,}$", sub):
-                if re.search(r"\d", sub):
-                    return dom
-    return ""
+    return random_workspace(links)
+
 
 def _finding(code: str, severity: str, title: str, detail: str, advice: str = "") -> dict:
     return {"code": code, "severity": severity, "title": title, "detail": detail, "advice": advice}
@@ -185,6 +135,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     doc = parse_email(raw)
     forwarded = getattr(doc, "forwarded", {}) or {}
     claim_domain = (forwarded.get("from_domain") or doc.from_domain or "").lower()
+    claimed_name = forwarded.get("from_name") or doc.from_name or ""
     findings: list[dict] = []
 
     if doc.from_parse_failed:
@@ -352,6 +303,27 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
             bank_brand = brand
             break
 
+    # A known brand in the display name or domain can be copied even when it is
+    # not a bank. These are common in document, delivery and sign-in lures.
+    brand_claim = brand_claim_mismatch(claimed_name, claim_domain) if claimed_name and claim_domain else None
+    if brand_claim and not bank_brand:
+        brand, _ = brand_claim
+        findings.append(_finding("brand_impersonation", "high",
+                                 "The display name says %s, but the domain is %s" % (brand, claim_domain),
+                                 "From: %s. %s does not send mail from %s." % (forwarded.get("from_addr") or doc.from_addr, brand, claim_domain),
+                                 "Do not click, reply or pay. Open the %s app or type its address yourself." % brand))
+        bank_brand = brand
+    brand_dom = brand_domain_imitation(claim_domain) if claim_domain else None
+    if brand_dom:
+        brand, _, reason = brand_dom
+        sev = "high" if (brand_claim or bank_brand) else "medium"
+        findings.append(_finding("brand_domain_imitation", sev,
+                                 "The sender domain copies the name %s" % brand,
+                                 "%s %s. %s uses %s for mail." % (claim_domain, reason, brand, ", ".join(brand_dom[1][:3])),
+                                 "Do not click, reply or pay. Open the %s app or type its address yourself." % brand))
+        if not bank_brand:
+            bank_brand = brand
+
     if claimed_supplier and not matched_supplier:
         findings.append(_finding("supplier_impersonation", "high", "This email claims to be from %s but did not come from their domain" % claimed_supplier.get("name", "a supplier"),
                                  "Sender domain %s. Saved supplier domain %s." % (doc.from_domain, claimed_supplier.get("domain") or "not saved"),
@@ -413,12 +385,16 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
 
     # Links, including links hidden inside QR codes.
     links_out = []
+    link_brand_hits = []
     for ln in doc.urls[:30]:
         dom = ln.domain
         mismatch = bool(dom and claim_domain and not same_org(dom, claim_domain) and not _benign_link_domain(dom))
         links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch,
                           "source": "email", "url_ext": _url_file_ext(ln.url), "text_ext": _text_file_ext(ln.text),
                           "file_host": _is_file_host(dom)})
+        bm = link_brand_mismatch(ln.text, dom)
+        if bm:
+            link_brand_hits.append((bm[0], dom, ln.text[:90], ln.url[:180]))
     for q in qr_links:
         dom = q.get("domain", "")
         mismatch = bool(dom and claim_domain and not same_org(dom, claim_domain) and not _benign_link_domain(dom))
@@ -465,58 +441,57 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                          "The email says it is from %s but the link opens %s." % (claim_domain, l["domain"]),
                                          "Do not click. Confirm with the sender on a channel you already trust."))
                 break
-    # Forwarded content: read the quoted sender and judge links against that
-    # sender, not against the Gmail or work account that pressed Forward.
-    forwarded_inviter_risk = ""
-    random_workspace = ""
-    if forwarded:
-        service = _invite_service(forwarded)
-        inviter = _inviter_address(doc.body_text)
-        if inviter:
-            inv_dom = inviter.rsplit("@", 1)[-1].lower()
-            local = inviter.split("@", 1)[0]
-            tld = inv_dom.rsplit(".", 1)[-1] if "." in inv_dom else ""
-            digits = len(re.findall(r"\d", local))
-            risky_tld = tld in _RISKY_INVITE_TLDS
-            odd_handle = digits >= 5 or (len(local) >= 8 and digits >= 3)
-            if not same_org(inv_dom, claim_domain) and (risky_tld or odd_handle):
-                forwarded_inviter_risk = "high" if (risky_tld and odd_handle) else "medium"
-                bits = []
-                if risky_tld:
-                    bits.append("the inviter uses .%s, a cheap domain often used for bulk invites" % tld)
-                if odd_handle:
-                    bits.append("the name has %d digits" % digits)
-                findings.append(_finding(
-                    "risky_inviter", forwarded_inviter_risk,
-                    "The invitation names an outside sender on a suspicious address",
-                    "Invited by %s. %s. The message says it comes from %s." % (
-                        inviter, "; ".join(bits[:2]).capitalize(), service[0] if service else (forwarded.get("from_name") or claim_domain)),
-                    "Do not accept the invite or open the document. Confirm with the person by phone or in an app you already use."))
-        if service and service[0] == "Slack":
-            random_workspace = _random_slack_workspace(links_out)
-            if random_workspace:
-                findings.append(_finding(
-                    "random_workspace", "low", "The Slack workspace name looks auto-generated",
-                    "The invite opens %s. Real teams usually choose a name like their company, not a long mix of letters and numbers." % random_workspace,
-                    "Open Slack yourself and check for the workspace. Do not accept an invite from a stranger."))
-        if service:
-            cross = []
-            for l in links_out:
-                dom = l.get("domain") or ""
-                if not dom:
-                    continue
-                platform = _doc_platform(dom)
-                if platform and not _domain_matches(dom, service[1]):
-                    if platform != service[0] and dom not in [x[1] for x in cross]:
-                        cross.append((platform, dom))
-            if cross:
-                platform, dom = cross[0]
-                sev = "high" if (forwarded_inviter_risk or random_workspace) else "medium"
-                findings.append(_finding(
-                    "cross_service_document", sev,
-                    "The %s invite opens its document on %s" % (service[0], platform),
-                    "The forwarded message says it is a %s invitation, but the document link opens %s on a different service." % (service[0], dom),
-                    "Do not open the document or accept the invite from this email. Open %s yourself and check with the person by phone." % service[0]))
+    if link_brand_hits:
+        brand, dom, text, url = link_brand_hits[0]
+        act = any(w in (text or "").lower() for w in ("open", "view", "continue", "sign", "join", "go to", "log in", "sign in", "accept", "verify", "confirm", "download", "claim"))
+        findings.append(_finding("link_text_brand", "high" if act else "medium",
+                                 "The link text says %s but opens %s" % (brand, dom),
+                                 "Link text: %s. It opens %s (%s)." % (text or brand, dom, url),
+                                 "Do not click the link. Open the %s app or type its address yourself." % brand))
+
+    # Invitations and shared-document lures. Read the original sender when the
+    # mail is a forward, and check the service name, inviter and document host.
+    invite_ctx = is_invite_context(doc.subject, doc.body_text)
+    service = invite_service(claimed_name, claim_domain, doc.subject, doc.body_text)
+    invite_risky = ""
+    workspace = ""
+    inviter = inviter_address(doc.body_text)
+    if inviter:
+        reason = risky_inviter(inviter, service[1][0] if service else "")
+        if reason:
+            invite_risky = "high" if ("cheap domain" in reason and "digits" in reason) else "medium"
+            findings.append(_finding(
+                "risky_inviter", invite_risky,
+                "The invitation names an outside sender on a suspicious address",
+                "Invited by %s. %s. The invitation says it is from %s." % (
+                    inviter, reason.capitalize(), service[0] if service else (claimed_name or claim_domain)),
+                "Do not accept the invite or open the document. Confirm with the person by phone or in an app you already use."))
+    if service and service[0] == "Slack":
+        workspace = random_workspace(links_out)
+        if workspace:
+            findings.append(_finding(
+                "random_workspace", "low", "The Slack workspace name looks auto-generated",
+                "The invite opens %s. Real teams usually choose a name like their company, not a long mix of letters and numbers." % workspace,
+                "Open Slack yourself and check for the workspace. Do not accept an invite from a stranger."))
+    if service:
+        cross = []
+        for l in links_out:
+            dom = l.get("domain") or ""
+            if not dom:
+                continue
+            platform = doc_platform(dom)
+            if platform and not domain_matches(dom, service[1]) and platform != service[0]:
+                key = (platform, dom, l.get("mismatch"))
+                if key not in cross:
+                    cross.append(key)
+        if cross:
+            platform, dom, link_mismatch_here = cross[0]
+            sev = "high" if (invite_risky == "high" or workspace or link_mismatch_here) else ("medium" if invite_risky else "low")
+            findings.append(_finding(
+                "cross_service_document", sev,
+                "The %s invite opens its document on %s" % (service[0], platform),
+                "The message says it is a %s invitation, but the document link opens %s on a different service." % (service[0], dom),
+                "Do not open the document or accept the invite from this email. Open %s yourself and check with the person by phone." % service[0]))
 
     if bad_links and not (auth_all_pass and is_bulk and not is_payment):
         bad = sorted({l["domain"] for l in bad_links})
@@ -524,7 +499,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
             detail_link = "The forwarded message is from %s, but its links open %s." % (claim_domain, ", ".join(bad[:4]))
         else:
             detail_link = "The email says it is from %s but links open %s." % (claim_domain, ", ".join(bad[:4]))
-        findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
+        link_pressure = is_payment or urgency or invite_ctx or any(link_action(l.get("text", "")) for l in bad_links)
+        findings.append(_finding("link_mismatch", "medium" if link_pressure else "low", "Links lead to a different domain",
                                  detail_link,
                                  "Do not click. Open the site by typing its address yourself."))
 
@@ -641,9 +617,16 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                    "click here to login", "click here to sign in", "click below to login", "click below to sign in",
                    "sign in at", "log in at", "login at", "sign in here", "log in here", "login here",
                    "verify your account", "confirm your account", "account will be closed", "account locked",
-                   "account suspended", "mailbox is full", "mailbox will be", "webmail login",
+                   "account suspended", "account will be suspended", "account will be deactivated",
+                   "account has been suspended", "account is suspended", "reactivate your account",
+                   "restore your account", "verify your identity", "update your payment",
+                   "mailbox is full", "mailbox will be", "webmail login",
                    "microsoft 365 login", "office 365 login"]
-    weak_cred = ["password", "login", "sign in", "log in", "verify your account", "account locked", "account suspended"]
+    weak_cred = ["password", "login", "sign in", "log in", "verify your account", "account locked", "account suspended",
+                 "confirm your identity", "confirm your details", "verify your details", "unusual sign-in",
+                 "unusual sign in", "unusual activity", "suspicious sign-in", "suspicious activity",
+                 "new sign-in", "new login", "security alert", "update your billing", "payment method is invalid",
+                 "billing problem"]
     strong_hits = [t for t in strong_cred if t in low_text]
     weak_hits = [t for t in weak_cred if t in low_text]
     link_bad = any(l["mismatch"] for l in links_out)
