@@ -10,6 +10,7 @@ from . import config
 from .engine import analyze
 from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
+from .recall import build_recall_letter
 from .store import add_supplier, delete_supplier, get_case, get_case_org, get_case_record, list_calls, list_cases, list_suppliers, log_call, save_case
 
 
@@ -75,6 +76,9 @@ class Hold:
     def pdf_path(self, case_id: str) -> Path:
         return self.case_dir(case_id) / "evidence.pdf"
 
+    def recall_path(self, case_id: str) -> Path:
+        return self.case_dir(case_id) / "recall.pdf"
+
     def check(self, raw: bytes, filename: str = "", org_id: str = "", extra_suppliers: list[dict] | None = None) -> dict:
         case_id = "H-" + time.strftime("%Y%m%d") + "-" + uuid.uuid4().hex[:6].upper()
         cdir = self.case_dir(case_id)
@@ -95,6 +99,10 @@ class Hold:
         save_case(self.db_path, case_id, now_iso(), filename, report["sha256"], report["verdict"], report["score"], report,
                   original=raw, chain=report["custody"], org_id=org_id)
         build_pdf(report, case_id, str(cdir / "evidence.pdf"), report["custody"])
+        try:
+            build_recall_letter(report, str(cdir / "recall.pdf"))
+        except Exception:
+            pass
         return report
 
     def reset_demo(self) -> None:

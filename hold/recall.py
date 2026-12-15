@@ -15,17 +15,25 @@ BLANK = "____________________________"
 
 def _details_table(report: dict) -> Table:
     s = styles()
-    pays = report.get("payments", {}) or {}
+    pays = report.get("payments") or {}
+    if not isinstance(pays, dict):
+        pays = {}
     accts = pays.get("accounts") or []
-    a = accts[0] if accts else {}
+    if not isinstance(accts, list):
+        accts = []
+    a = accts[0] if accts and isinstance(accts[0], dict) else {}
     amounts = pays.get("amounts") or []
+    if not isinstance(amounts, list):
+        amounts = []
     seen_amounts = []
     for x in amounts:
         txt = x.get("text", "") if isinstance(x, dict) else str(x)
         if txt and txt not in seen_amounts:
             seen_amounts.append(txt)
     amount_txt = ", ".join(seen_amounts[:3]) or "-"
-    em = report.get("email", {}) or {}
+    em = report.get("email") or {}
+    if not isinstance(em, dict):
+        em = {}
     verdict = str(report.get("verdict", "") or "").upper()
     vcol = VERDICT_COLOR.get(verdict, MUTED).hexval().replace("0x", "#")
     rows = [
@@ -103,8 +111,12 @@ def build_recall_letter(report: dict, path) -> str:
 
     story += section_head("02", "Why I believe the email is fraudulent")
     findings = report.get("findings") or []
+    if not isinstance(findings, list):
+        findings = []
     if findings:
         for f in findings[:5]:
+            if not isinstance(f, dict):
+                f = {"title": str(f)}
             title = esc(f.get("title", "") or "Finding")
             detail = esc(f.get("detail", "") or "")
             story.append(Paragraph('<font color="%s">•</font>&nbsp;&nbsp;<b>%s</b>%s' % (

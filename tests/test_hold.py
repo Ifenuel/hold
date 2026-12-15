@@ -881,6 +881,28 @@ def test_evidence_and_recall_survive_lost_temp_files(tmp_path):
     assert recall.status_code == 200 and recall.content[:4] == b"%PDF"
 
 
+def test_recall_letter_handles_old_report_shape(tmp_path):
+    from io import BytesIO
+    from hold.recall import build_recall_letter
+
+    report = {"case_id": "H-OLD-1", "verdict": "CHECK", "score": 15, "payments": ["old"],
+              "email": "old", "findings": ["old finding"], "sha256": "abc"}
+    buf = BytesIO()
+    build_recall_letter(report, buf)
+    assert buf.getvalue()[:4] == b"%PDF"
+
+
+def test_missing_case_recall_letter_shows_a_clear_message(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    c = TestClient(create_app(str(tmp_path), online=False))
+    r = c.get("/case/H-NOT-FOUND/recall-letter.pdf")
+    assert r.status_code == 404
+    assert "Case not found" in r.text
+    assert "detail" not in r.text.lower()
+
+
 def _email_with_image(png_path):
     from email.message import EmailMessage
     m = EmailMessage()

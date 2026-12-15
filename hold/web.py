@@ -182,7 +182,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
         if not report:
-            raise HTTPException(404, "Case not found")
+            return HTMLResponse(
+                "<h1>Case not found</h1><p>This case was removed or the link is old. Open Hold and check the email again.</p>"
+                "<p><a href=\"/\">Open Hold</a></p>", status_code=404)
         return templates.TemplateResponse(request, "report.html", _ctx(request, r=report, case_id=case_id))
 
     @app.get("/case/{case_id}/evidence.pdf")
@@ -194,7 +196,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return FileResponse(str(p), media_type="application/pdf", filename="hold-evidence-%s.pdf" % case_id)
         report = hold.case(case_id)
         if not report:
-            raise HTTPException(404, "Case not found")
+            return HTMLResponse(
+                "<h1>Case not found</h1><p>This case was removed or the link is old. Open Hold and check the email again.</p>"
+                "<p><a href=\"/\">Open Hold</a></p>", status_code=404)
         buf = BytesIO()
         build_pdf(report, case_id, buf, report.get("custody"))
         return Response(content=buf.getvalue(), media_type="application/pdf",
@@ -206,10 +210,23 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
         if not report:
-            raise HTTPException(404, "Case not found")
-        buf = BytesIO()
-        build_recall_letter(report, buf)
-        return Response(content=buf.getvalue(), media_type="application/pdf",
+            return HTMLResponse(
+                "<h1>Case not found</h1><p>This case was removed or the link is old. Open Hold and check the email again.</p>"
+                "<p><a href=\"/\">Open Hold</a></p>", status_code=404)
+        cached = hold.recall_path(case_id)
+        if cached.exists():
+            return FileResponse(str(cached), media_type="application/pdf", filename="hold-recall-%s.pdf" % case_id)
+        try:
+            buf = BytesIO()
+            build_recall_letter(report, buf)
+            data = buf.getvalue()
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            cached.write_bytes(data)
+        except Exception:
+            return HTMLResponse(
+                "<h1>Recall letter could not be built</h1><p>Open the case and try again. The evidence pack is still available.</p>"
+                "<p><a href=\"/case/%s\">Open the case</a></p>" % case_id, status_code=500)
+        return Response(content=data, media_type="application/pdf",
                         headers={"Content-Disposition": 'attachment; filename="hold-recall-%s.pdf"' % case_id})
 
     @app.get("/case/{case_id}/report.json")
@@ -218,7 +235,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
         if not report:
-            raise HTTPException(404, "Case not found")
+            return JSONResponse({"detail": "Case not found. It may have been removed. Open Hold and check the email again."}, status_code=404)
         return JSONResponse(report)
 
     @app.post("/api/v1/check")
