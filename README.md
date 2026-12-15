@@ -278,7 +278,7 @@ The `addon` folder holds a Gmail add-on. Open an email, press Check with Hold, a
 1. Set `HOLD_API_KEY` on the Hold server (in your `.env` or host settings). The API answers only with that key in `X-Api-Key`.
 2. Open Apps Script, make a project, paste `addon/Code.gs` and `addon/appsscript.json`.
 3. In Project Settings, add script properties `HOLD_URL` (for example `https://hold-woad.vercel.app`) and `HOLD_API_KEY` (the same key).
-4. Deploy as an add-on and open it in Gmail. The test in this repo covers the API call; the add-on step itself runs in your Google account.
+4. In Apps Script, open Deploy, then Test deployments. Choose Google Workspace Add-on, press Install, and approve the permissions. Open Gmail, open any email and press the Hold icon in the side panel, then press Check with Hold. The card shows the verdict, the findings and a button to open the evidence pack.
 
 ## API
 
