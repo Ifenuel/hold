@@ -20,3 +20,5 @@ data/
 .vercel
 .env*
 .vault_key_backup
+
+!platform/.env.example

@@ -1,0 +1,5 @@
+# local Xcode/DerivedData outputs
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/

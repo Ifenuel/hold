@@ -1,0 +1,51 @@
+name: Android Agent (unsigned by default)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "agents/android/**"
+      - ".github/workflows/android-agent.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Empty secret slots. Add these in GitHub repo Settings > Secrets and the same workflow signs release APKs.
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Decode signing keystore when secret exists
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+        working-directory: agents/android
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+          echo "HOLD_ANDROID_KEYSTORE=$PWD/release.keystore" >> "$GITHUB_ENV"
+      - name: Test and build APKs
+        working-directory: agents/android
+        run: |
+          gradle --no-daemon :app:testStandardReleaseUnitTest :app:assembleStandardRelease :app:assembleSmsRelease
+      - name: SHA-256 checksums
+        working-directory: agents/android
+        run: |
+          find app/build/outputs/apk -name '*.apk' -print0 | sort -z | xargs -0 sha256sum | tee android-builds.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hold-agent-android-unsigned
+          if-no-files-found: error
+          path: |
+            agents/android/app/build/outputs/apk/*/release/*.apk
+            agents/android/android-builds.sha256

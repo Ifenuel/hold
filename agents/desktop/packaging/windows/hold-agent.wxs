@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Hold Agent" Language="1033" Version="1.0.0"
+           Manufacturer="IFENUELHTML" UpgradeCode="8c0e7a52-3d5f-4a8b-9a1e-0b6f2c7c9a41">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="Hold Agent">
+          <Component Id="MainExecutable" Guid="b7d3d6a4-8d6e-4f1d-a4b2-7b0e9b0e3c51" Win64="yes">
+            <File Id="HoldAgentExe" Source="..\..\dist\hold-agent-windows-amd64.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="ProductFeature" Title="Hold Agent" Level="1">
+      <ComponentRef Id="MainExecutable" />
+    </Feature>
+  </Product>
+</Wix>

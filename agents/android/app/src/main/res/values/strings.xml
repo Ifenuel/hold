@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Hold Agent</string>
+    <string name="hold_server_url_desc">HTTPS address of your Hold Platform backend</string>
+    <string name="hold_enroll_token_desc">One-time token from the Hold dashboard</string>
+</resources>

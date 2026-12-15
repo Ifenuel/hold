@@ -1,0 +1,41 @@
+name: iOS Agent (unsigned, testing only)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "agents/ios/**"
+      - ".github/workflows/ios.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        working-directory: agents/ios
+        run: xcodegen generate
+      - name: Build unsigned app
+        working-directory: agents/ios
+        run: |
+          xcodebuild -project HoldAgent.xcodeproj -scheme HoldAgent \
+            -configuration Release -sdk iphoneos -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO build
+      - name: Package and checksum
+        working-directory: agents/ios
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent build/Build/Products/Release-iphoneos/HoldAgent.app dist/HoldAgent-ios-1.0.0-unsigned.zip
+          shasum -a 256 dist/HoldAgent-ios-1.0.0-unsigned.zip | tee dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hold-agent-ios-unsigned
+          if-no-files-found: error
+          path: |
+            agents/ios/dist/HoldAgent-ios-1.0.0-unsigned.zip
+            agents/ios/dist/SHA256SUMS

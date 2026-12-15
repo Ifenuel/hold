@@ -404,3 +404,16 @@ Every form carries a one-time token in a cookie and a hidden field. A post witho
 - NIBSS, digital payment fraud 2025: https://nibss-plc.com.ng/digital-payment-fraud-drops-51-to-n25-85b-lagos-accounts-for-63
 - Microsoft Source EMEA, healthcare under attack, 13 March 2026: https://news.microsoft.com/source/emea/features/healthcare-under-attack-why-cybersecurity-is-now-critical-care
 - PhishingPot dataset: https://github.com/rf-peixoto/phishing_pot
+
+## Self-hosted Hold Platform and endpoint agents
+
+I also built a self-hosted Hold Platform backend and endpoint agents for businesses that want to run their own fleet console.
+
+- **Platform backend + dashboard**: multi-tenant organisations, roles, one-time device enrollment, policy versioning, report upload, risk scoring, alerts, audit log, and Microsoft 365 / Google Workspace mail connectors that reuse the existing Hold email engine. It ships with Docker Compose and a Helm chart. Run steps, live-tenant requirements and status labels are in `platform/README.md`; the threat model is in `platform/docs/threat-model.md`, and the signed update design is in `platform/docs/update-signing.md`.
+- **Android agent (Kotlin)**: installed app and permission checks, risky combinations, patch level, developer mode, and file SHA-256 hashing. A separate optional `sms` flavor adds SMS rules for sideloaded or MDM builds; the standard flavor has no SMS permissions for Google Play. Source in `agents/android/`.
+- **Desktop agent (Go)**: tested on Linux. Checks OS/kernel, packages, root/config permissions, hashes files locally, and can run locally installed ClamAV and YARA when policy enables them. Source and Linux build in `agents/desktop/`.
+- **iOS limited client**: OS baseline, passcode/biometric check, MDM managed-config presence, local link/message check and an IdentityLookup message filter. No deep scanning. Source in `agents/ios/`.
+
+**Unsigned builds warning:** builds from the CI workflows and local builds are unsigned unless I add signing secrets. Windows, macOS, Android and iOS show security warnings for unsigned software, and iOS/Android will not install unsigned or unprovisioned packages on a real device. Unsigned builds are for testing only. Do not deploy them to staff devices.
+
+**Checksums:** SHA-256 checksums for the tested Linux Go agent (`agents/desktop/dist/`) and the locally built Android unsigned APKs (`agents/android/dist/`) are committed. Every GitHub Actions build workflow computes and uploads SHA-256 checksums beside its artifacts. Details and agent status labels are in `agents/README.md`.

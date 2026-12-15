@@ -1,0 +1,54 @@
+# Self-hosted Hold Platform. Run from the repository root:
+#   cp platform/.env.example platform/.env   # then edit secrets
+#   docker compose -f platform/docker-compose.yml --env-file platform/.env up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hold
+      POSTGRES_USER: hold
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in platform/.env}
+    volumes:
+      - hold_platform_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hold -d hold"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+
+  platform:
+    build:
+      context: ..
+      dockerfile: platform/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      HOLD_PLATFORM_SECRET: ${HOLD_PLATFORM_SECRET:?set HOLD_PLATFORM_SECRET in platform/.env}
+      HOLD_PLATFORM_DB_URL: postgresql://hold:${POSTGRES_PASSWORD}@db:5432/hold
+      HOLD_PLATFORM_BASE_URL: ${HOLD_PLATFORM_BASE_URL:-https://hold.example.com}
+      HOLD_PLATFORM_COOKIE_SECURE: ${HOLD_PLATFORM_COOKIE_SECURE:-1}
+      HOLD_PLATFORM_TRUST_PROXY: ${HOLD_PLATFORM_TRUST_PROXY:-0}
+      HOLD_PLATFORM_ALLOW_MOCK_MAIL: ${HOLD_PLATFORM_ALLOW_MOCK_MAIL:-0}
+      HOLD_PLATFORM_MAIL_ONLINE: ${HOLD_PLATFORM_MAIL_ONLINE:-1}
+    ports:
+      - "${HOLD_PLATFORM_BIND:-127.0.0.1}:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  hold_platform_pgdata:
