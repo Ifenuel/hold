@@ -10,6 +10,7 @@ from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
 from .filescan import scan_attachment
+from .linkscan import inspect_link
 from .qr import decode_qr_images, summarize_qr
 from .payments import (
     find_accounts,
@@ -329,6 +330,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     # File checks look at every link outside the sender domain, including common
     # platforms. A fake PDF hosted on a normally safe site is still a fake PDF.
     external_links = [l for l in links_out if l["domain"] and doc.from_domain and not same_org(l["domain"], doc.from_domain)]
+    flagged_urls = set()
     if external_links:
         for l in external_links:
             uext, text_ext = l["url_ext"], l["text_ext"]
@@ -338,11 +340,13 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                          "The link says it is a %s but downloads %s %s file" % (text_ext.lstrip(".").upper(), art, uext.lstrip(".").upper()),
                                          "The link text says %s, but the link goes to %s." % (l["text"] or text_ext, l["url"]),
                                          "Do not click or open the file. Keep the email as evidence and report it."))
+                flagged_urls.add(l["url"])
                 break
             if uext in DANGEROUS_LINK_EXT and not (uext in (".html", ".htm") and not l["file_host"]):
                 findings.append(_finding("dangerous_link", "high", "The link downloads a file that can run code or open a web page",
                                          "The link opens %s (%s)." % (l["domain"], uext),
                                          "Do not click. Keep the email as evidence and report it."))
+                flagged_urls.add(l["url"])
                 break
             if l["file_host"] and (uext in DANGEROUS_LINK_EXT or not auth_all_pass):
                 findings.append(_finding("file_host_link", "medium", "The link downloads a file from a file-sharing host",
@@ -359,6 +363,35 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
                                  "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
                                  "Do not click. Open the site by typing its address yourself."))
+
+    # Look at what external links really open. Read bytes only; never run them.
+    link_scans = []
+    if online and external_links:
+        candidates = []
+        for l in external_links:
+            url = l.get("url", "")
+            if not url.startswith(("http://", "https://")) or url in flagged_urls or l.get("source") == "qr code":
+                continue
+            if _benign_link_domain(l["domain"]):
+                if not (l.get("file_host") or l.get("url_ext") or l.get("text_ext")):
+                    continue
+                candidates.append((0, l))
+            elif l.get("file_host") or l.get("url_ext") or l.get("text_ext"):
+                candidates.append((0, l))
+            else:
+                candidates.append((1, l))
+        seen_urls = set()
+        for _, l in sorted(candidates, key=lambda x: x[0]):
+            url = l["url"]
+            if url in seen_urls:
+                continue
+            seen_urls.add(url)
+            res = inspect_link(url, text=l.get("text", ""), sender_domain=doc.from_domain)
+            link_scans.append(res)
+            for f in res.get("findings", []):
+                findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
+            if len(seen_urls) >= 3:
+                break
 
     # Attachments: read the bytes as data and look for active content, wrong types and hidden programs.
     risky = [n for n in doc.attachment_names if n.lower().endswith(RISKY_EXT)]
@@ -466,7 +499,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         "bank_check": bank_check,
     }
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
-                                         "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts},
+                                         "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts,
+                                         "link_scans": link_scans},
                    filename=filename, online=online)
 
 
@@ -529,6 +563,7 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
         "links": links,
         "attachments": attachments,
         "files": files,
+        "link_scans": (extra or {}).get("link_scans", []),
         "qr_codes": qr_codes,
         "body_excerpt": (doc.body_text or "")[:1500],
     }

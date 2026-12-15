@@ -18,6 +18,7 @@ ARCHIVE_EXT = {".zip", ".rar", ".7z", ".tar", ".gz", ".cab", ".arj"}
 MACRO_EXT = {".docm", ".xlsm", ".pptm", ".xlam", ".xla", ".dotm", ".potm", ".ppam"}
 WEB_EXT = {".html", ".htm", ".xhtml", ".mht", ".mhtml", ".svg"}
 OFFICE_OLD_EXT = {".doc", ".xls", ".ppt", ".dot", ".xlt", ".pot"}
+OOXML_EXT = {".docx", ".xlsx", ".pptx", ".dotx", ".xltx", ".potx"}
 
 PDF_STRONG = ("/JavaScript", "/JS", "/Launch", "/EmbeddedFile", "/EmbeddedFiles")
 # Markers that appear in normal PDFs from Word, Google Docs and form tools.
@@ -188,6 +189,38 @@ def scan_attachment(name: str, content_type: str, data: bytes) -> dict:
             findings.append(_finding("high", "macro_document", "The attachment contains Office macro code",
                                      "%s carries macro code that can run when opened." % name,
                                      "Do not enable macros. Keep the email as evidence."))
+    elif ext in OOXML_EXT or "openxmlformats" in ctype:
+        kind = "document"
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                names = z.namelist()
+                lower_names = [n.lower() for n in names]
+                if any("vbaproject.bin" in n for n in lower_names):
+                    findings.append(_finding("high", "macro_document", "The Office file carries hidden macro code",
+                                             "%s is named as a normal document, but it holds a VBA macro project." % name,
+                                             "Do not open it or enable editing. Keep the email as evidence and report it."))
+                else:
+                    bad_parts = [n for n in names if _ext(n) in DANGEROUS_EXT or _ext(n) in WEB_EXT]
+                    if bad_parts:
+                        findings.append(_finding("high", "archive_payload", "The Office file carries a hidden program or web page",
+                                                 "%s holds: %s." % (name, ", ".join(bad_parts[:5])),
+                                                 "Do not open it. Keep the email as evidence and report it."))
+                for n in names:
+                    if not n.lower().endswith(".rels"):
+                        continue
+                    try:
+                        rel = z.read(n)[:300000].decode("utf-8", errors="ignore")
+                    except Exception:
+                        continue
+                    if re.search(r"attachedTemplate", rel, re.I) or re.search(r'Target\s*=\s*"[^"]+\.(dotm|docm|xlsm|pptm|exe|js|vbs|bat|cmd|ps1)"', rel, re.I):
+                        findings.append(_finding("high", "external_template", "The Office file loads a template or program from outside",
+                                                 "%s has an external relationship in %s that can load active content." % (name, n),
+                                                 "Do not open it. Keep the email as evidence and report it."))
+                        break
+                if not findings:
+                    detail_bits.append("Office file checked: no macros, embedded programs or external templates found")
+        except Exception:
+            detail_bits.append("Office file could not be opened as a zip; content was not fully checked")
     elif ext == ".pdf" or ctype == "application/pdf":
         kind = "pdf"
         if not head.startswith(b"%pdf"):
