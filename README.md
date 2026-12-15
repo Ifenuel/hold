@@ -118,8 +118,18 @@ HOLD_DATA_DIR=/var/lib/hold python -m hold.cli serve --host 127.0.0.1 --port 800
 
 Set the environment from `.env.example`: `HOLD_DATA_DIR` (where cases live), `HOLD_OWN_DOMAINS` (your own domains to catch lookalikes), `HOLD_DNS_TIMEOUT` and `HOLD_HTTP_TIMEOUT`. Back up the data folder; it holds the suppliers list, the case database and every evidence pack.
 
+## Mailbox add-in for Gmail
+
+The `addon` folder holds a Gmail add-on. Open an email, press Check with Hold, and the verdict and findings show beside the message. It calls `POST /api/v1/check` with the raw email and an API key.
+
+1. Set `HOLD_API_KEY` on the Hold server (in your `.env` or host settings). The API answers only with that key in `X-Api-Key`.
+2. Open Apps Script, make a project, paste `addon/Code.gs` and `addon/appsscript.json`.
+3. In Project Settings, add script properties `HOLD_URL` (for example `https://hold-woad.vercel.app`) and `HOLD_API_KEY` (the same key).
+4. Deploy as an add-on and open it in Gmail. The test in this repo covers the API call; the add-on step itself runs in your Google account.
+
 ## API
 
+- `POST /api/v1/check` with a `.eml` file or `{"raw": "..."}` JSON and an `X-Api-Key` header: returns verdict, score, findings and case link
 - `GET /healthz` returns `{"ok": true}`
 - `GET /` the check page
 - `POST /check` with a `.eml` file or `raw` text

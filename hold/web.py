@@ -137,6 +137,35 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(404, "Case not found")
         return JSONResponse(report)
 
+    @app.post("/api/v1/check")
+    async def api_check(request: Request, file: UploadFile | None = File(None)):
+        wanted = os.environ.get("HOLD_API_KEY", "")
+        given = request.headers.get("x-api-key", "")
+        if not wanted or not hmac.compare_digest(given, wanted):
+            return JSONResponse({"detail": "A valid X-Api-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        data = b""
+        name = ""
+        if file is not None and file.filename:
+            data = await file.read(MAX_BYTES + 1)
+            name = file.filename
+        if not data:
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            raw = (body or {}).get("raw", "")
+            if isinstance(raw, str) and raw.strip():
+                data = raw.encode("utf-8", errors="replace")
+                name = "api-email.eml"
+        if not data or len(data) > MAX_BYTES:
+            return JSONResponse({"detail": "Send a .eml file or raw email text under 2 MB."}, status_code=422, headers=SECURITY_HEADERS)
+        if b"From:" not in data[:20000] and b"from:" not in data[:20000]:
+            return JSONResponse({"detail": "That does not look like a full email with headers."}, status_code=422, headers=SECURITY_HEADERS)
+        report = hold.check(data, name)
+        return JSONResponse({"case_id": report["case_id"], "verdict": report["verdict"], "score": report["score"],
+                             "headline": report["headline"], "summary": report["summary"], "findings": report["findings"],
+                             "report_url": "/case/" + report["case_id"]}, headers=SECURITY_HEADERS)
+
     @app.get("/hospitals", response_class=HTMLResponse)
     def hospitals_page(request: Request):
         return templates.TemplateResponse(request, "hospitals.html", _ctx(request))

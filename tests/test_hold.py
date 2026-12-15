@@ -372,3 +372,20 @@ def test_hospital_page():
     assert r.status_code == 200
     assert "patient records" in r.text.lower()
     assert "content-security-policy" in {k.lower() for k in r.headers}
+
+
+def test_api_check_needs_key_and_works(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    monkeypatch.setenv("HOLD_API_KEY", "test-key-123")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    eml = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
+    r = c.post("/api/v1/check", json={"raw": eml})
+    assert r.status_code == 401
+    r = c.post("/api/v1/check", json={"raw": eml}, headers={"x-api-key": "test-key-123"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["verdict"] in ("HOLD", "CHECK")
+    assert body["case_id"].startswith("H-")
