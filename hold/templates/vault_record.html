@@ -3,107 +3,208 @@
 {% block navvault %}on{% endblock %}
 {% block body %}
 <div class="wrap">
-  <div class="sec-head st-top-pad"><span class="num">{{ code or "NEW" }}</span><h2>{{ "New patient" if mode == "new" else "Patient record" }}</h2><span class="tail">{{ actor.name }} · {{ actor.role }}</span></div>
+{% if mode == "new" %}
+  <div class="sec-head st-top-pad"><span class="num">NEW</span><h2>Register patient</h2><span class="tail">{{ actor.name }} · {{ actor.role }}</span></div>
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-  {% if msg %}<div class="alert">{{ msg }}</div>{% endif %}
-  {% if r %}<p class="mono-note">Version {{ r.version }} · saved {{ r.updated_at }} by {{ r.author }} · sha256 {{ r.sha256[:16] }}…</p>{% endif %}
-  {% set chart = r.chart if r else {} %}
-  <form method="post" action="{{ '/vault/records/new' if mode == 'new' else '/vault/records/' ~ code ~ '/version' }}" class="panel stack">
+  <form method="post" action="/vault/records/new" class="panel stack st-form-wide">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label for="full_name">Full name</label><input id="full_name" name="full_name" value="{{ chart.get('full_name','') }}" required>
-    <label for="sex">Sex</label><input id="sex" name="sex" value="{{ chart.get('sex','') }}">
-    <label for="dob">Date of birth</label><input id="dob" name="dob" value="{{ chart.get('dob','') }}">
-    <label for="phone">Phone</label><input id="phone" name="phone" value="{{ chart.get('phone','') }}">
-    <label for="address">Address</label><input id="address" name="address" value="{{ chart.get('address','') }}">
-    <label for="next_of_kin">Next of kin</label><input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') }}">
+    <label for="full_name">Full name</label><input id="full_name" name="full_name" value="{{ chart.get('full_name','') if chart else '' }}" required>
+    <div class="st-two">
+      <div><label for="sex">Sex</label><input id="sex" name="sex" value="{{ chart.get('sex','') if chart else '' }}"></div>
+      <div><label for="dob">Date of birth</label><input id="dob" name="dob" value="{{ chart.get('dob','') if chart else '' }}"></div>
+    </div>
+    <div class="st-two">
+      <div><label for="phone">Phone</label><input id="phone" name="phone" value="{{ chart.get('phone','') if chart else '' }}"></div>
+      <div><label for="next_of_kin">Next of kin</label><input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') if chart else '' }}"></div>
+    </div>
+    <label for="address">Address</label><input id="address" name="address" value="{{ chart.get('address','') if chart else '' }}">
     {% if actor.role != 'reception' %}
-    <label for="blood_group">Blood group</label><input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') }}">
-    <label for="allergies">Allergies</label><input id="allergies" name="allergies" value="{{ chart.get('allergies','') }}">
-    <label for="conditions">Conditions</label><input id="conditions" name="conditions" value="{{ chart.get('conditions','') }}">
-    <label for="medications">Medications</label><input id="medications" name="medications" value="{{ chart.get('medications','') }}">
-    <label for="notes">Clinical notes</label><textarea id="notes" name="notes" rows="4">{{ chart.get('notes','') }}</textarea>
+    <div class="st-two">
+      <div><label for="blood_group">Blood group</label><input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') if chart else '' }}"></div>
+      <div><label for="allergies">Allergies</label><input id="allergies" name="allergies" value="{{ chart.get('allergies','') if chart else '' }}"></div>
+    </div>
+    <label for="conditions">Conditions</label><input id="conditions" name="conditions" value="{{ chart.get('conditions','') if chart else '' }}">
+    <label for="medications">Medications</label><input id="medications" name="medications" value="{{ chart.get('medications','') if chart else '' }}">
+    <label for="notes">Clinical notes</label><textarea id="notes" name="notes" rows="4">{{ chart.get('notes','') if chart else '' }}</textarea>
     {% endif %}
-    <label for="visit_note">What changed (stored with this version)</label><input id="visit_note" name="visit_note" placeholder="{{ 'first visit' if mode == 'new' else 'review, new result, discharge' }}">
-    <button class="btn primary" type="submit">{{ "Save first version" if mode == "new" else "Save new version" }}</button>
+    <label for="visit_note">What changed (stored with this version)</label><input id="visit_note" name="visit_note" placeholder="first visit">
+    <button class="btn primary" type="submit">Save first version</button>
   </form>
-  {% if mode == "view" and actor.role != 'reception' %}
-  <div class="actions st-gap"><a class="btn" href="/vault/records/{{ code }}/export.pdf">Export case (PDF)</a><a class="btn" href="/vault/records/{{ code }}/export.json">Export case (JSON)</a><a class="btn" href="/vault/records">Back to patients</a></div>
-
-  <div class="sec-head st-top-pad"><span class="num">VISITS</span><h2>Daily clinical notes</h2><span class="tail">{{ chart.get('visits', [])|length }} visit(s)</span></div>
-  <div class="rows">
-    {% for e in chart.get('visits', [])|reverse %}
-    <div class="row"><div class="rk">{{ e.date }} · {{ e.doctor or e.author }}</div><div class="rv">
-      {% if e.complaint %}<strong>Complaint:</strong> {{ e.complaint }}<br>{% endif %}
-      {% if e.vitals %}<strong>Vitals:</strong> {{ e.vitals }}<br>{% endif %}
-      {% if e.exam %}<strong>Exam:</strong> {{ e.exam }}<br>{% endif %}
-      {% if e.diagnosis %}<strong>Diagnosis:</strong> {{ e.diagnosis }}<br>{% endif %}
-      {% if e.plan %}<strong>Plan:</strong> {{ e.plan }}{% endif %}
-    </div></div>
-    {% else %}<p class="mono-note">No visit notes yet. Write the first note below.</p>{% endfor %}
-  </div>
-  <form method="post" action="/vault/records/{{ code }}/clinical" class="panel stack st-top-pad">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="visit">
-    <label for="visit_date">Visit date</label><input id="visit_date" name="date" type="date" required>
-    <label for="complaint">Complaint</label><textarea id="complaint" name="complaint" rows="2" placeholder="What the patient reports"></textarea>
-    <label for="vitals">Vitals</label><input id="vitals" name="vitals" placeholder="BP, pulse, temperature, weight">
-    <label for="exam">Examination findings</label><textarea id="exam" name="exam" rows="2"></textarea>
-    <label for="diagnosis">Diagnosis</label><input id="diagnosis" name="diagnosis">
-    <label for="plan">Plan and drugs</label><textarea id="plan" name="plan" rows="2" placeholder="Tests, treatment, follow-up"></textarea>
-    <label for="doctor">Doctor</label><input id="doctor" name="doctor" value="{{ actor.name }}">
-    <button class="btn primary" type="submit">Save visit note</button>
-  </form>
-
-  <div class="sec-head st-top-pad"><span class="num">RESULTS</span><h2>Lab and test results</h2><span class="tail">{{ chart.get('results', [])|length }} result(s)</span></div>
-  <div class="rows">
-    {% for e in chart.get('results', [])|reverse %}
-    <div class="row"><div class="rk">{{ e.date }} · {{ e.test }}</div><div class="rv">{{ e.result }} {{ e.unit }} · {{ e.lab }} · {{ e.author }}</div></div>
-    {% else %}<p class="mono-note">No results recorded yet.</p>{% endfor %}
-  </div>
-  <form method="post" action="/vault/records/{{ code }}/clinical" class="panel stack st-top-pad">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="result">
-    <label for="result_date">Result date</label><input id="result_date" name="date" type="date" required>
-    <label for="test">Test name</label><input id="test" name="test" placeholder="Malaria test, FBC, blood sugar" required>
-    <label for="result">Result</label><input id="result" name="result" placeholder="Positive, 8.4" required>
-    <label for="unit">Unit</label><input id="unit" name="unit" placeholder="mg/dL, %, g/dL">
-    <label for="lab">Lab or source</label><input id="lab" name="lab">
-    <button class="btn primary" type="submit">Save lab result</button>
-  </form>
-  {% if history and history|length > 1 %}
-  <div class="sec-head st-top-pad"><span class="num">HISTORY</span><h2>Earlier versions</h2><span class="tail">Kept, not overwritten</span></div>
-  <div class="rows">
-    {% for h in history[1:] %}
-    <div class="row"><div class="rk">v{{ h.version }} · {{ h.created_at }}</div><div class="rv">{{ h.author }} · {{ h.note }} · sha256 {{ h.sha256[:16] }}…</div></div>
-    {% endfor %}
-  </div>
-  {% endif %}
-  <div class="sec-head st-top-pad"><span class="num">APPOINTMENTS</span><h2>Appointments</h2><span class="tail">{{ chart.get('appointments', [])|length }} appointment(s)</span></div>
-  <div class="rows">
-    {% for e in chart.get('appointments', [])|reverse %}
-    <div class="row"><div class="rk">{{ e.date }} {{ e.time }}</div><div class="rv">{{ e.reason }} · {{ e.status }} · booked by {{ e.booked_by or e.author }}</div></div>
-    {% else %}<p class="mono-note">No appointments yet.</p>{% endfor %}
-  </div>
-  <form method="post" action="/vault/records/{{ code }}/clinical" class="panel stack st-top-pad">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="appointment">
-    <label for="appt_date">Appointment date</label><input id="appt_date" name="date" type="date" required>
-    <label for="appt_time">Time</label><input id="appt_time" name="time" placeholder="10:30">
-    <label for="appt_reason">Reason</label><input id="appt_reason" name="reason" placeholder="Review, lab test, dressing" required>
-    <button class="btn primary" type="submit">Book appointment</button>
-  </form>
-  {% elif mode == "view" %}
   <div class="actions st-gap"><a class="btn" href="/vault/records">Back to patients</a></div>
-  <div class="sec-head st-top-pad"><span class="num">APPOINTMENTS</span><h2>Appointments</h2><span class="tail">{{ chart.get('appointments', [])|length }} appointment(s)</span></div>
-  <div class="rows">
-    {% for e in chart.get('appointments', [])|reverse %}
-    <div class="row"><div class="rk">{{ e.date }} {{ e.time }}</div><div class="rv">{{ e.reason }} · {{ e.status }} · booked by {{ e.booked_by or e.author }}</div></div>
-    {% else %}<p class="mono-note">No appointments yet.</p>{% endfor %}
+{% else %}
+  {% set chart = r.chart %}
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
+  <div class="chart-head">
+    <div class="chart-title">
+      <a class="back" href="/vault/records" aria-label="Back to patients">&larr; Patients</a>
+      <h1 class="chart-name">{{ chart.get('full_name','Patient') }}</h1>
+      <div class="chips">
+        <span class="chip strong">{{ code }}</span>
+        {% if chart.get('sex') %}<span class="chip">{{ chart.get('sex') }}</span>{% endif %}
+        {% if chart.get('dob') %}<span class="chip">DOB {{ chart.get('dob') }}</span>{% endif %}
+        {% if actor.role != 'reception' and chart.get('blood_group') %}<span class="chip">Blood {{ chart.get('blood_group') }}</span>{% endif %}
+        {% if actor.role != 'reception' and chart.get('allergies') %}<span class="chip warn">Allergies: {{ chart.get('allergies') }}</span>{% endif %}
+      </div>
+      <p class="mono-note">Version {{ r.version }} · saved {{ r.updated_at }} by {{ r.author }} · sha256 {{ r.sha256[:16] }}…</p>
+    </div>
+    <div class="chart-actions">
+      {% if actor.role != 'reception' %}
+      <a class="btn" href="/vault/records/{{ code }}/export.pdf">Export PDF</a>
+      <a class="btn" href="/vault/records/{{ code }}/export.json">Export JSON</a>
+      {% endif %}
+      <span class="tail">{{ actor.name }} · {{ actor.role }}</span>
+    </div>
   </div>
-  <form method="post" action="/vault/records/{{ code }}/clinical" class="panel stack st-top-pad">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="appointment">
-    <label for="appt_date">Appointment date</label><input id="appt_date" name="date" type="date" required>
-    <label for="appt_time">Time</label><input id="appt_time" name="time" placeholder="10:30">
-    <label for="appt_reason">Reason</label><input id="appt_reason" name="reason" placeholder="Review, lab test, dressing" required>
-    <button class="btn primary" type="submit">Book appointment</button>
-  </form>
+
+  {% if actor.role != 'reception' %}
+  <div class="chart-meta panel">
+    <div><span>Phone</span>{{ chart.get('phone') or '—' }}</div>
+    <div><span>Address</span>{{ chart.get('address') or '—' }}</div>
+    <div><span>Next of kin</span>{{ chart.get('next_of_kin') or '—' }}</div>
+    <div><span>Conditions</span>{{ chart.get('conditions') or '—' }}</div>
+    <div><span>Medications</span>{{ chart.get('medications') or '—' }}</div>
+  </div>
   {% endif %}
+
+  <div class="chart-grid">
+    <div class="chart-main">
+      {% if actor.role != 'reception' %}
+      <section class="cl-block">
+        <div class="cl-head"><h2>Daily clinical notes</h2><span class="count">{{ chart.get('visits', [])|length }}</span></div>
+        {% if chart.get('visits') %}
+        {% for e in chart.get('visits', [])|reverse %}
+        <article class="cl-card visit">
+          <div class="cl-top"><span class="cl-date">{{ e.date }}</span><span class="cl-by">{{ e.doctor or e.author }}</span></div>
+          <dl class="cl-kv">
+            {% if e.complaint %}<div><dt>Complaint</dt><dd>{{ e.complaint }}</dd></div>{% endif %}
+            {% if e.vitals %}<div><dt>Vitals</dt><dd>{{ e.vitals }}</dd></div>{% endif %}
+            {% if e.exam %}<div><dt>Exam</dt><dd>{{ e.exam }}</dd></div>{% endif %}
+            {% if e.diagnosis %}<div class="hl"><dt>Diagnosis</dt><dd>{{ e.diagnosis }}</dd></div>{% endif %}
+            {% if e.plan %}<div><dt>Plan</dt><dd>{{ e.plan }}</dd></div>{% endif %}
+          </dl>
+        </article>
+        {% endfor %}
+        {% else %}
+        <p class="cl-empty">No visit notes yet. Open “Write a visit note” below to add today’s entry.</p>
+        {% endif %}
+        <details class="cl-add">
+          <summary class="btn primary">+ Write a visit note</summary>
+          <form method="post" action="/vault/records/{{ code }}/clinical" class="cl-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="visit">
+            <div class="st-two">
+              <div><label for="visit_date">Visit date</label><input id="visit_date" name="date" type="date" required></div>
+              <div><label for="doctor">Doctor</label><input id="doctor" name="doctor" value="{{ actor.name }}"></div>
+            </div>
+            <label for="complaint">Complaint</label><textarea id="complaint" name="complaint" rows="2" placeholder="What the patient reports"></textarea>
+            <label for="vitals">Vitals</label><input id="vitals" name="vitals" placeholder="BP, pulse, temperature, weight">
+            <label for="exam">Examination findings</label><textarea id="exam" name="exam" rows="2"></textarea>
+            <label for="diagnosis">Diagnosis</label><input id="diagnosis" name="diagnosis">
+            <label for="plan">Plan and drugs</label><textarea id="plan" name="plan" rows="2" placeholder="Tests, treatment, follow-up"></textarea>
+            <button class="btn primary" type="submit">Save visit note</button>
+          </form>
+        </details>
+      </section>
+      {% endif %}
+
+      <section class="cl-block">
+        <div class="cl-head"><h2>Appointments</h2><span class="count">{{ chart.get('appointments', [])|length }}</span></div>
+        {% if chart.get('appointments') %}
+        {% for e in chart.get('appointments', [])|reverse %}
+        <article class="cl-card appt">
+          <div class="cl-top"><span class="cl-date">{{ e.date }}{% if e.time %} · {{ e.time }}{% endif %}</span><span class="chip">{{ e.status }}</span></div>
+          <p class="cl-reason">{{ e.reason }}</p>
+          <p class="cl-by">Booked by {{ e.booked_by or e.author }}</p>
+        </article>
+        {% endfor %}
+        {% else %}
+        <p class="cl-empty">No appointments yet.</p>
+        {% endif %}
+        <details class="cl-add">
+          <summary class="btn">+ Book appointment</summary>
+          <form method="post" action="/vault/records/{{ code }}/clinical" class="cl-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="appointment">
+            <div class="st-two">
+              <div><label for="appt_date">Date</label><input id="appt_date" name="date" type="date" required></div>
+              <div><label for="appt_time">Time</label><input id="appt_time" name="time" placeholder="10:30"></div>
+            </div>
+            <label for="appt_reason">Reason</label><input id="appt_reason" name="reason" placeholder="Review, lab test, dressing" required>
+            <button class="btn primary" type="submit">Book appointment</button>
+          </form>
+        </details>
+      </section>
+    </div>
+
+    <aside class="chart-side">
+      {% if actor.role != 'reception' %}
+      <section class="cl-block">
+        <div class="cl-head"><h2>Lab and test results</h2><span class="count">{{ chart.get('results', [])|length }}</span></div>
+        {% if chart.get('results') %}
+        {% for e in chart.get('results', [])|reverse %}
+        <article class="cl-card result">
+          <div class="cl-top"><span class="cl-date">{{ e.date }} · {{ e.test }}</span></div>
+          <p class="cl-resultval">{{ e.result }} <span>{{ e.unit }}</span></p>
+          <p class="cl-by">{{ e.lab or 'Lab' }} · {{ e.author }}</p>
+        </article>
+        {% endfor %}
+        {% else %}
+        <p class="cl-empty">No results recorded yet.</p>
+        {% endif %}
+        <details class="cl-add">
+          <summary class="btn">+ Add lab result</summary>
+          <form method="post" action="/vault/records/{{ code }}/clinical" class="cl-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="kind" value="result">
+            <label for="result_date">Result date</label><input id="result_date" name="date" type="date" required>
+            <label for="test">Test name</label><input id="test" name="test" placeholder="Malaria test, FBC, blood sugar" required>
+            <div class="st-two">
+              <div><label for="result">Result</label><input id="result" name="result" placeholder="Positive, 8.4" required></div>
+              <div><label for="unit">Unit</label><input id="unit" name="unit" placeholder="mg/dL, %"></div>
+            </div>
+            <label for="lab">Lab or source</label><input id="lab" name="lab">
+            <button class="btn primary" type="submit">Save lab result</button>
+          </form>
+        </details>
+      </section>
+
+      <details class="cl-add edit-details">
+        <summary class="btn">Edit patient details</summary>
+        <form method="post" action="/vault/records/{{ code }}/version" class="cl-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <label for="full_name">Full name</label><input id="full_name" name="full_name" value="{{ chart.get('full_name','') }}" required>
+          <div class="st-two">
+            <div><label for="sex">Sex</label><input id="sex" name="sex" value="{{ chart.get('sex','') }}"></div>
+            <div><label for="dob">Date of birth</label><input id="dob" name="dob" value="{{ chart.get('dob','') }}"></div>
+          </div>
+          <div class="st-two">
+            <div><label for="phone">Phone</label><input id="phone" name="phone" value="{{ chart.get('phone','') }}"></div>
+            <div><label for="next_of_kin">Next of kin</label><input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') }}"></div>
+          </div>
+          <label for="address">Address</label><input id="address" name="address" value="{{ chart.get('address','') }}">
+          <div class="st-two">
+            <div><label for="blood_group">Blood group</label><input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') }}"></div>
+            <div><label for="allergies">Allergies</label><input id="allergies" name="allergies" value="{{ chart.get('allergies','') }}"></div>
+          </div>
+          <label for="conditions">Conditions</label><input id="conditions" name="conditions" value="{{ chart.get('conditions','') }}">
+          <label for="medications">Medications</label><input id="medications" name="medications" value="{{ chart.get('medications','') }}">
+          <label for="notes">Clinical notes</label><textarea id="notes" name="notes" rows="3">{{ chart.get('notes','') }}</textarea>
+          <label for="visit_note">What changed</label><input id="visit_note" name="visit_note" placeholder="review, new result, discharge">
+          <button class="btn primary" type="submit">Save new version</button>
+        </form>
+      </details>
+      {% endif %}
+    </aside>
+  </div>
+
+  {% if history and history|length > 1 %}
+  <section class="cl-block st-top-pad">
+    <div class="cl-head"><h2>Earlier versions</h2><span class="count">{{ history|length - 1 }}</span></div>
+    <div class="rows">
+      {% for h in history[1:] %}
+      <div class="row"><div class="rk">v{{ h.version }} · {{ h.created_at }}</div><div class="rv">{{ h.author }} · {{ h.note }} · sha256 {{ h.sha256[:16] }}…</div></div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+{% endif %}
 </div>
 {% endblock %}
