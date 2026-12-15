@@ -12,7 +12,8 @@
     "https://www.googleapis.com/auth/script.scriptapp"
   ],
   "urlFetchWhitelist": [
-    "https://hold-woad.vercel.app/"
+    "https://hold-woad.vercel.app/",
+    "https://api.brevo.com/"
   ],
   "addOns": {
     "common": {

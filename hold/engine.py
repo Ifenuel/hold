@@ -355,7 +355,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     strong_hits = [t for t in strong_cred if t in low_text]
     weak_hits = [t for t in weak_cred if t in low_text]
     link_bad = any(l["mismatch"] for l in links_out)
-    if strong_hits or (link_bad and weak_hits) or (risky and len(weak_hits) >= 2):
+    if (strong_hits or (link_bad and weak_hits) or (risky and len(weak_hits) >= 2)) and not (auth_all_pass and not link_bad and not risky):
         sev = "high" if (link_bad or risky) else "medium"
         shown = strong_hits or weak_hits
         findings.append(_finding("credential_lure", sev, "The email tries to get a password or a sign-in",

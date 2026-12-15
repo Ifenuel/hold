@@ -1321,3 +1321,23 @@ def test_trusted_sender_is_remembered(tmp_path):
     assert second["score"] == 0
     assert second["trusted_sender"]["email"] == sender.lower()
     assert "legitimate" in " ".join(second["summary"]).lower()
+
+
+# --- regression: long body and common platform links ---
+
+def test_long_email_body_still_builds_evidence_pdf(tmp_path):
+    body = ("Line of the message with enough words to wrap across the page.\\r\\n" * 120).encode()
+    raw_msg = b"From: Test Sender <sender@example.com>\\r\\nTo: a@example.com\\r\\nSubject: Long message\\r\\n\\r\\n" + body
+    h = Hold(tmp_path, online=False)
+    report = h.check(raw_msg, "long.eml")
+    assert report["verdict"] in ("HOLD", "CHECK", "OK")
+    assert h.pdf_path(report["case_id"]).exists()
+    assert h.pdf_path(report["case_id"]).read_bytes()[:4] == b"%PDF"
+
+
+def test_links_to_app_stores_and_common_platforms_are_not_a_domain_mismatch():
+    from hold import engine
+    assert engine._benign_link_domain("play.google.com")
+    assert engine._benign_link_domain("itunes.apple.com")
+    assert engine._benign_link_domain("linkedin.com")
+    assert not engine._benign_link_domain("gtbank-verify-login.example")

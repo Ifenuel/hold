@@ -123,6 +123,7 @@ function scanInbox() {
   var props = PropertiesService.getScriptProperties();
   var url = props.getProperty("HOLD_URL");
   var key = props.getProperty("HOLD_API_KEY");
+  var brevoKey = props.getProperty("HOLD_BREVO_API_KEY") || "";
   if (!url || !key) return;
   var now = Date.now();
   var last = parseInt(props.getProperty("HOLD_INBOX_LAST_SCAN") || String(now - 60000), 10);
@@ -165,8 +166,33 @@ function scanInbox() {
           "<p>" + escapeHoldHtml(summary) + "</p>" +
           "<p>From: " + escapeHoldHtml(from) + "</p>" +
           "<p><a href=\"" + escapeHoldHtml(link) + "\">Open case and PDFs</a></p>";
-        MailApp.sendEmail(myEmail, "[Hold] " + body.verdict + ": " + subject, summary + "\n\nOpen: " + link, { htmlBody: html });
-        Logger.log("Hold alert sent to=" + myEmail + " case=" + body.case_id);
+        var mailSubject = "[Hold] " + body.verdict + ": " + subject;
+        var mailText = summary + "\n\nOpen: " + link;
+        var sent = false;
+        if (brevoKey) {
+          try {
+            var br = UrlFetchApp.fetch("https://api.brevo.com/v3/smtp/email", {
+              method: "post",
+              contentType: "application/json",
+              headers: { "api-key": brevoKey, "accept": "application/json" },
+              payload: JSON.stringify({
+                sender: { name: "Hold", email: "odunayoawoyo@gmail.com" },
+                to: [{ email: myEmail }],
+                subject: mailSubject,
+                textContent: mailText,
+                htmlContent: html,
+                tags: ["hold-inbox-alert"]
+              }),
+              muteHttpExceptions: true
+            });
+            sent = br.getResponseCode() >= 200 && br.getResponseCode() < 300;
+            Logger.log("Brevo response code=" + br.getResponseCode() + " body=" + br.getContentText().slice(0, 160));
+          } catch (err) { sent = false; Logger.log("Brevo error " + err); }
+        }
+        if (!sent) {
+          MailApp.sendEmail(myEmail, mailSubject, mailText, { htmlBody: html });
+        }
+        Logger.log("Hold alert " + (sent ? "sent via Brevo" : "sent via Gmail") + " to=" + myEmail + " case=" + body.case_id + " brevoKeyLen=" + brevoKey.length);
       }
     });
   });
