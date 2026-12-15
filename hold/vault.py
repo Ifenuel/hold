@@ -560,79 +560,8 @@ class Vault:
                 "versions": versions, "audit": [dict(a) for a in audits], "audit_chain": self.verify_audit()}
 
     def export_pdf(self, actor: dict, code: str, path: str) -> dict:
-        from reportlab.lib.pagesizes import A4
-        from reportlab.pdfgen import canvas
+        from .vault_pdf import build_export_pdf
 
         data = self.export_case(actor, code)
-        latest = data["versions"][-1]
-        c = canvas.Canvas(path, pagesize=A4)
-        w, h = A4
-        y = h - 60
-        c.setFont("Helvetica-Bold", 15)
-        c.drawString(50, y, "Hold Vault — patient record extract")
-        y -= 18
-        c.setFont("Helvetica", 9)
-        c.drawString(50, y, "Patient %s · exported %s by %s" % (code, data["exported_at"], data["exported_by"]))
-        y -= 24
-        for k, v in latest["chart"].items():
-            if isinstance(v, list):
-                continue
-            c.setFont("Helvetica-Bold", 9)
-            c.drawString(50, y, k.replace("_", " ").title() + ":")
-            c.setFont("Helvetica", 9)
-            text = str(v or "—")
-            for line in [text[i:i + 90] for i in range(0, len(text), 90)][:8] or ["—"]:
-                c.drawString(150, y, line)
-                y -= 12
-            y -= 3
-            if y < 120:
-                c.showPage()
-                y = h - 60
-        for label, key in (("Visits", "visits"), ("Lab results", "results"), ("Appointments", "appointments")):
-            entries = latest["chart"].get(key, [])
-            if not entries:
-                continue
-            if y < 110:
-                c.showPage()
-                y = h - 60
-            y -= 10
-            c.setFont("Helvetica-Bold", 10)
-            c.drawString(50, y, "%s (%d)" % (label, len(entries)))
-            y -= 14
-            c.setFont("Helvetica", 8.5)
-            for e in entries:
-                if y < 80:
-                    c.showPage()
-                    y = h - 60
-                if key == "visit":
-                    line = "%s · %s · complaint: %s · diagnosis: %s · plan: %s" % (
-                        e.get("date", ""), e.get("doctor", ""), e.get("complaint", ""), e.get("diagnosis", ""), e.get("plan", ""))
-                elif key == "result":
-                    line = "%s · %s: %s %s %s" % (e.get("date", ""), e.get("test", ""), e.get("result", ""), e.get("unit", ""), e.get("lab", ""))
-                else:
-                    line = "%s %s · %s · %s" % (e.get("date", ""), e.get("time", ""), e.get("reason", ""), e.get("status", ""))
-                for chunk in [line[i:i + 100] for i in range(0, max(len(line), 1), 100)]:
-                    c.drawString(56, y, chunk)
-                    y -= 11
-                y -= 3
-        y -= 10
-        c.setFont("Helvetica-Bold", 10)
-        c.drawString(50, y, "Version history and hashes")
-        y -= 16
-        c.setFont("Courier", 8)
-        for v in data["versions"]:
-            c.drawString(50, y, "v%s  %s  %s  %s  sha256 %s" % (v["version"], v["created_at"], v["author"], v["note"][:30], v["sha256"][:24]))
-            y -= 11
-        y -= 10
-        c.setFont("Helvetica-Bold", 10)
-        c.drawString(50, y, "Audit chain: %s (%s entries)" % ("valid" if data["audit_chain"]["ok"] else "BROKEN", data["audit_chain"]["entries"]))
-        y -= 14
-        c.setFont("Courier", 7)
-        for a in data["audit"][-30:]:
-            c.drawString(50, y, "%s %s %s %s %s" % (a["ts"], a["actor"][:22], a["action"], a["subject"], a["detail"][:42]))
-            y -= 9
-            if y < 60:
-                c.showPage()
-                y = h - 60
-        c.save()
+        build_export_pdf(data, path)
         return {"file": path}
