@@ -127,6 +127,10 @@ To run a daily backup automatically, add this line to the server's crontab:
 
 What the vault does not do yet: it checks one clinic at a time and does not run a full scheduled backup service by itself.
 
+## Where data lives
+
+On a local install, cases, suppliers and the patient vault stay in files and SQLite on that machine. On cloud hosting, serverless disks are wiped between requests, so set `HOLD_DB_URL` to a Postgres connection string and Hold keeps cases and suppliers in the `hold_app` schema (the vault already used Postgres through `HOLD_VAULT_DB_URL`). The evidence PDF is rebuilt from the stored report when it is not on disk.
+
 ## Mailbox watcher
 
 Hold can read a mailbox over IMAP, check every unread email, and move the risky ones into folders that act as labels in Gmail: `Hold/Hold` for a red HOLD and `Hold/Review` for CHECK. The mail is moved after it arrives; Hold does not block it at your mail gateway. Set `HOLD_IMAP_HOST`, `HOLD_IMAP_PORT`, `HOLD_IMAP_USER` and `HOLD_IMAP_PASSWORD` in the environment. For Gmail, use an app password from your Google account, never your real password. Then run it every five minutes from cron:

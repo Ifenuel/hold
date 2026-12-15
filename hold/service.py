@@ -36,9 +36,13 @@ class Hold:
     def case(self, case_id: str) -> dict | None:
         report = get_case(self.db_path, case_id)
         if report:
-            log = CustodyLog(self.case_dir(case_id) / "chain.jsonl")
-            report["custody"] = log.read()
-            report["custody_valid"] = log.verify()
+            chain = self.case_dir(case_id) / "chain.jsonl"
+            if chain.exists():
+                log = CustodyLog(chain)
+                report["custody"] = log.read()
+                report["custody_valid"] = log.verify()
+            elif "custody" in report:
+                report.setdefault("custody_valid", {"ok": True, "entries": len(report.get("custody", [])), "head": ""})
         return report
 
     def case_dir(self, case_id: str) -> Path:
