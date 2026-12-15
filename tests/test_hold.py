@@ -2,6 +2,7 @@ import base64
 import email
 import json
 from email import policy
+from email.message import EmailMessage
 from pathlib import Path
 
 import pytest
@@ -1581,3 +1582,53 @@ def test_clean_docx_with_macro_hidden_and_external_template():
                      "word/_rels/settings.xml.rels": '<Relationships><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" Target="http://evil.example/evil.dotm" TargetMode="External"/></Relationships>'})
     sc3 = scan_attachment("Offer.docx", "", template)
     assert any(f["code"] == "external_template" and f["severity"] == "high" for f in sc3["findings"])
+
+
+def test_password_from_email_opens_locked_pdf_and_finds_javascript():
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from pypdf.actions import JavaScript
+    from hold.filescan import extract_passwords
+    msg = EmailMessage()
+    msg["From"] = "Sender <sender@example.com>"
+    msg["To"] = "awoyoemmanuel12@gmail.com"
+    msg["Subject"] = "Offer letter"
+    msg["Message-ID"] = "<locked@example.com>"
+    msg.set_content("Please find the offer attached. The password is Offer2026!")
+    w = PdfWriter(); w.add_blank_page(200, 200); w.add_open_action(JavaScript("app.alert(1)")); w.encrypt("Offer2026!")
+    buf = BytesIO(); w.write(buf)
+    msg.add_attachment(buf.getvalue(), maintype="application", subtype="pdf", filename="Offer.pdf")
+    raw = msg.as_bytes()
+    assert "Offer2026!" in extract_passwords("Please find the offer attached. The password is Offer2026!")
+    r = analyze(raw, suppliers=[], online=False)
+    assert r["verdict"] == "HOLD"
+    assert any(f["code"] == "pdf_active_content" and f["severity"] == "high" for f in r["findings"])
+    assert "Offer2026!" not in str(r["files"])
+
+
+def test_locked_clean_pdf_opens_with_email_password_and_passes():
+    from io import BytesIO
+    from pypdf import PdfWriter
+    msg = EmailMessage()
+    msg["From"] = "Sender <sender@example.com>"
+    msg["Subject"] = "Statement"
+    msg["Message-ID"] = "<locked-clean@example.com>"
+    msg.set_content("Your statement is attached. Password: Statement2026")
+    w = PdfWriter(); w.add_blank_page(200, 200); w.encrypt("Statement2026")
+    buf = BytesIO(); w.write(buf)
+    msg.add_attachment(buf.getvalue(), maintype="application", subtype="pdf", filename="Statement.pdf")
+    r = analyze(msg.as_bytes(), suppliers=[], online=False)
+    assert r["verdict"] == "OK"
+    assert r["files"][0]["safe"] is True
+    assert any("opened it in memory" in n for n in r["files"][0].get("notes", []))
+
+
+def test_locked_pdf_with_no_password_is_noted_not_flagged():
+    from io import BytesIO
+    from pypdf import PdfWriter
+    from hold.filescan import scan_attachment
+    w = PdfWriter(); w.add_blank_page(200, 200); w.encrypt("UnknownPassword1")
+    buf = BytesIO(); w.write(buf)
+    sc = scan_attachment("Statement.pdf", "application/pdf", buf.getvalue())
+    assert sc["safe"] is True and not sc["findings"]
+    assert any("password-protected" in n for n in sc.get("notes", []))

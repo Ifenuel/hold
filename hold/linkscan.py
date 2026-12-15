@@ -195,7 +195,7 @@ def _same_or_known(final_dom: str, sender_domain: str) -> bool:
     return _has_domain(final_dom, KNOWN_LOGIN_DOMAINS)
 
 
-def inspect_link(url: str, text: str = "", sender_domain: str = "", fetch=None) -> dict:
+def inspect_link(url: str, text: str = "", sender_domain: str = "", fetch=None, passwords: list[str] | None = None) -> dict:
     """Read what a link opens and return findings. Never raises to the caller."""
     fetch = fetch or _default_fetch
     result = {"url": url[:300], "final_url": "", "checked": False, "findings": [],
@@ -267,7 +267,7 @@ def inspect_link(url: str, text: str = "", sender_domain: str = "", fetch=None) 
                 "The link says %s but the download is %s." % (promised.lstrip(".").upper(), name),
                 "Do not open the file. Keep the email as evidence and report it."))
 
-        scan = scan_attachment(name, ctype, body)
+        scan = scan_attachment(name, ctype, body, passwords=passwords)
         result["file_scan"] = scan
         if truncated and actual_ext in (".zip", ".rar", ".7z"):
             result["note"] = "File was too large to read fully."

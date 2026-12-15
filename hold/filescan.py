@@ -26,7 +26,7 @@ PDF_STRONG = ("/JavaScript", "/JS", "/Launch", "/EmbeddedFile", "/EmbeddedFiles"
 PDF_WEAK = ("/OpenAction", "/AA", "/GoToR", "/SubmitForm", "/RichMedia", "/XFA")
 
 
-def _pdf_findings(data: bytes) -> tuple[list[str], str, bool]:
+def _pdf_findings(data: bytes, passwords: list[str] | None = None) -> tuple[list[str], str, bool]:
     """Read the PDF object tree. Return (active markers, note, could_inspect).
 
     The old byte search matched /AA inside font names like /AAAAAA+Arial.
@@ -39,11 +39,23 @@ def _pdf_findings(data: bytes) -> tuple[list[str], str, bool]:
         return _pdf_regex_fallback(data)
     try:
         reader = PdfReader(io.BytesIO(data), strict=False)
+        opened_note = ""
         if reader.is_encrypted:
-            try:
-                opened = reader.decrypt("")
-            except Exception:
-                opened = 0
+            opened = 0
+            tries = [""] + [p for p in (passwords or []) if p]
+            tried = set()
+            for pw in tries:
+                if pw in tried:
+                    continue
+                tried.add(pw)
+                try:
+                    if reader.decrypt(pw):
+                        opened = 1
+                        if pw:
+                            opened_note = "PDF was locked. Hold opened it in memory with the password from the email and checked its content."
+                        break
+                except Exception:
+                    continue
             if not opened:
                 return [], "PDF is password-protected. Hold did not read its content.", False
         found: set[str] = set()
@@ -90,7 +102,7 @@ def _pdf_findings(data: bytes) -> tuple[list[str], str, bool]:
                     walk(item, depth + 1)
 
         walk(reader.trailer)
-        return sorted(found), "", True
+        return sorted(found), opened_note, True
     except Exception:
         return _pdf_regex_fallback(data)
 
@@ -112,7 +124,28 @@ def _finding(severity: str, code: str, title: str, detail: str, advice: str) -> 
     return {"severity": severity, "code": code, "title": title, "detail": detail, "advice": advice}
 
 
-def scan_attachment(name: str, content_type: str, data: bytes) -> dict:
+def extract_passwords(text: str, limit: int = 3) -> list[str]:
+    """Read a password that the sender wrote in the email. Never stored."""
+    text = text or ""
+    found = []
+    stop = {"protected", "required", "needed", "is", "for", "to", "below", "above",
+            "attached", "file", "pdf", "document", "the", "this", "and", "or", "your"}
+    patterns = [
+        r"(?i)\b(?:password|passcode|pass\s*word|pwd)\b\s*(?::|=|-|is)?\s*[\"'\u201c\u2018]?([A-Za-z0-9!@#$%^&*()_+={}\[\]:;,.?/\-]{3,40})[\"'\u201d\u2019]?",
+        r"(?i)\b(?:use|enter)\s+(?:the\s+)?(?:password|passcode)\s+([A-Za-z0-9!@#$%^&*()_+={}\[\]:;,.?/\-]{3,40})",
+    ]
+    for pattern in patterns:
+        for match in re.finditer(pattern, text):
+            token = match.group(1).strip(".,;:)\]}")
+            if not token or token.lower() in stop or token.lower() in [x.lower() for x in found]:
+                continue
+            found.append(token)
+            if len(found) >= limit:
+                return found
+    return found
+
+
+def scan_attachment(name: str, content_type: str, data: bytes, passwords: list[str] | None = None) -> dict:
     """Return a scan record with any findings for one attachment."""
     name = name or "attachment"
     ext = _ext(name)
@@ -229,14 +262,14 @@ def scan_attachment(name: str, content_type: str, data: bytes) -> dict:
                                      "Do not open it. Keep the email as evidence and report it."))
             kind = "unknown"
         else:
-            strong, note, inspected = _pdf_findings(data)
+            strong, note, inspected = _pdf_findings(data, passwords=passwords)
             if strong:
                 findings.append(_finding("high", "pdf_active_content", "The PDF contains active code",
                                          "%s has %s. A normal offer letter or invoice does not need JavaScript, launch actions or embedded files." % (name, ", ".join(strong)),
                                          "Do not open it. Keep the email as evidence."))
             elif note:
                 detail_bits.append(note)
-            if not findings:
+            if not findings and inspected:
                 detail_bits.append("PDF checked: no scripts, launch actions or embedded files found")
     else:
         kind = "document_or_other"

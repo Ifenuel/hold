@@ -9,7 +9,7 @@ from .domains import registrable_domain, same_org
 from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
-from .filescan import scan_attachment
+from .filescan import extract_passwords, scan_attachment
 from .linkscan import inspect_link
 from .qr import decode_qr_images, summarize_qr
 from .payments import (
@@ -364,6 +364,9 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "The email says it is from %s but links open %s." % (doc.from_domain, ", ".join(bad[:4])),
                                  "Do not click. Open the site by typing its address yourself."))
 
+    # A locked PDF is often sent with the password written in the same email.
+    email_passwords = extract_passwords((doc.subject or "") + "\n" + (doc.body_text or ""))
+
     # Look at what external links really open. Read bytes only; never run them.
     link_scans = []
     if online and external_links:
@@ -386,7 +389,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
             if url in seen_urls:
                 continue
             seen_urls.add(url)
-            res = inspect_link(url, text=l.get("text", ""), sender_domain=doc.from_domain)
+            res = inspect_link(url, text=l.get("text", ""), sender_domain=doc.from_domain, passwords=email_passwords)
             link_scans.append(res)
             for f in res.get("findings", []):
                 findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
@@ -397,7 +400,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     risky = [n for n in doc.attachment_names if n.lower().endswith(RISKY_EXT)]
     scans = []
     for att in doc.attachments:
-        sc = scan_attachment(att.get("name", "attachment"), att.get("content_type", ""), att.get("data", b""))
+        sc = scan_attachment(att.get("name", "attachment"), att.get("content_type", ""), att.get("data", b""), passwords=email_passwords)
         scans.append(sc)
         for f in sc.get("findings", []):
             findings.append(_finding(f["code"], f["severity"], f["title"], f["detail"], f["advice"]))
