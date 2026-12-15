@@ -6,6 +6,7 @@ What Hold does:
 
 - Checks an email before money leaves: full headers, SPF, DKIM, DMARC, sender domain age through RDAP and WHOIS, lookalike domains, links, dangerous attachments, payment demands and the bank account against your saved supplier list. It gives a clear verdict: HOLD, CHECK or OK.
 - Gives staff a supplier call workflow: save the phone number you already know, print a one-page call sheet with the questions to ask, and log the call outcome with the case ID and notes. If the supplier made no request, treat the email as fraud.
+- Catches stolen real mailboxes and exact-copy emails: a signed sender that asks for a new bank account is still held; a sender mailbox that is not the saved contact, a fake Re: with no thread headers, a reply chain from another domain and a QR code payment request are flagged. SPF, DKIM and DMARC passing is not treated as proof that a payment change is safe.
 - Keeps proof: SHA-256 of the original email, a hash-chained custody log, a PDF evidence pack, a JSON report and a bank recall letter with the case details filled in.
 - Blocks phishing before delivery as a mail gateway: Hold sits in front of the mail server as an SMTP gateway. Risky mail gets a 550 rejection before it reaches any inbox. Clean mail is forwarded to the real mail server. Stress tested at 100 messages over 20 parallel connections: 50 risky blocked, 50 clean passed.
 - Watches a mailbox over IMAP and moves risky mail into Hold folders, then lets staff check any message with a Gmail add-on or the API.
@@ -296,7 +297,7 @@ Every form carries a one-time token in a cookie and a hidden field. A post witho
 
 ## What Hold does not do yet
 
-The mail gateway blocks before delivery when it sits in front of the mail server or mail routing; it cannot do that inside a free personal Gmail account. The server guard checks common weak spots and gives advice; it does not patch software, scan every file for viruses, or find every unknown flaw on a server.  The first-response kit scans files and does not make a bit-level disk image. Hold does not dial a supplier, connect to a bank or freeze accounts: a staff member rings the saved number using the printed call sheet and logs what the supplier says. Automated checks give evidence for a decision; they are not a legal finding. When money is on the line, call the person on the number you already have.
+The mail gateway blocks before delivery when it sits in front of the mail server or mail routing; it cannot do that inside a free personal Gmail account. The server guard checks common weak spots and gives advice; it does not patch software, scan every file for viruses, or find every unknown flaw on a server.  The first-response kit scans files and does not make a bit-level disk image. Hold does not dial a supplier, connect to a bank or freeze accounts: a staff member rings the saved number using the printed call sheet and logs what the supplier says. Automated checks give evidence for a decision; they are not a legal finding. A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass. When money is on the line, call the person on the number you already have.
 
 ## Sources
 

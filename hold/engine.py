@@ -1,6 +1,8 @@
 """Run every check on one email and return a verdict with the reasons."""
 from __future__ import annotations
 
+import re
+
 from . import config
 from .dnsauth import auth_results_summary, check_dkim, check_dmarc, check_spf
 from .domains import registrable_domain, same_org
@@ -117,9 +119,10 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "From: %s. Reply-To: %s." % (doc.from_addr or domain_from, doc.reply_to_addr),
                                  "Never reply to this email. Write to the person on the address you already use."))
     elif doc.reply_to_addr and doc.reply_to_addr != doc.from_addr and doc.reply_to_domain == doc.from_domain:
-        findings.append(_finding("reply_to_diff_addr", "low", "Reply-To is a different mailbox on the same domain",
+        sev = "medium" if (is_payment and change) else "low"
+        findings.append(_finding("reply_to_diff_addr", sev, "Reply-To is a different mailbox on the same domain",
                                  "From: %s. Reply-To: %s." % (doc.from_addr, doc.reply_to_addr),
-                                 "Check the mailbox name before you reply."))
+                                 "Check the mailbox name before you reply. If bank details changed, call the sender."))
 
     if doc.return_path_domain and doc.from_domain and not same_org(doc.return_path_domain, doc.from_domain):
         findings.append(_finding("return_path_mismatch", "low", "The hidden sender is not the same as the From address",
@@ -206,6 +209,36 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "Words found: %s." % ", ".join(h["word"] for h in change[:4]),
                                  "Do not change any account because of an email. Confirm by phone."))
 
+    # A real mailbox can be stolen. SPF, DKIM and DMARC still pass when the thief sends from it.
+    if change and accounts and not (matched_supplier and bank_check.get("match") is True):
+        if online and dmarc.get("pass"):
+            findings.append(_finding("authenticated_bank_change", "high",
+                                     "A real signed sender asked for a new bank account",
+                                     "SPF, DKIM and DMARC passed for %s, so the mailbox may be real and stolen, or the supplier may be changing banks. The account in this email is %s." % (doc.from_domain, ", ".join(a["account"] for a in accounts[:3])),
+                                     "Do not pay this account yet. Call the supplier on the number you already have and log the call."))
+
+    # Compromised colleague mailbox or a different person at the same company.
+    saved_contact = ((matched_supplier or {}).get("email") or "").strip().lower()
+    if matched_supplier and saved_contact and doc.from_addr and doc.from_addr.lower() != saved_contact:
+        findings.append(_finding("new_mailbox_same_domain", "medium" if is_payment else "low",
+                                 "The sender mailbox is not the contact you saved for %s" % matched_supplier.get("name", "this supplier"),
+                                 "Saved contact: %s. This email: %s. The domain is right but the person or mailbox is different." % (saved_contact, doc.from_addr),
+                                 "Call the supplier on the number you already have before you pay or reply."))
+
+    # Thread hijack: a stolen mailbox often replies inside an old conversation, or fakes the Re: prefix.
+    subject_reply = bool(re.match(r"^\s*(re|fw|fwd|aw|sv)\s*:", doc.subject or "", re.I))
+    if subject_reply and not doc.in_reply_to and not doc.references and is_payment:
+        findings.append(_finding("thread_hijack_new", "medium", "The email says it is a reply but starts a new thread",
+                                 "Subject starts with Re: or Fwd: but there is no In-Reply-To or References header.",
+                                 "Do not trust the old thread label. Check the sender by phone."))
+    refs_text = " ".join(x for x in [doc.in_reply_to, doc.references] if x)
+    ref_domains = {d.lower().strip(".") for d in re.findall(r"@([A-Za-z0-9.-]+\.[A-Za-z]{2,})", refs_text)}
+    bad_refs = sorted(d for d in ref_domains if doc.from_domain and not same_org(d, doc.from_domain))
+    if bad_refs and is_payment:
+        findings.append(_finding("thread_hijack_domain", "medium", "The earlier messages in this thread came from another domain",
+                                 "The reply headers name %s, but this email came from %s." % (", ".join(bad_refs[:3]), doc.from_domain),
+                                 "Treat the thread as broken. Call the supplier on the number you already save."))
+
     # Links.
     links_out = []
     for ln in doc.urls[:30]:
@@ -237,6 +270,11 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
 
     # Extortion, stolen patient data and staff password lures.
     low_text = (doc.subject + "\n" + doc.body_text).lower()
+    qr_hits = [t for t in ["qr code", "qr-code", "scan the qr", "scan this qr", "scan to pay", "scan the code", "scan code"] if t in low_text]
+    if qr_hits and is_payment:
+        findings.append(_finding("qr_payment", "medium", "The payment details are in a QR code",
+                                 "Hold cannot read the bank account hidden inside a QR code. Words found: %s." % ", ".join(qr_hits[:3]),
+                                 "Do not scan a code from an email. Open your bank app and pay only the account you saved."))
     health_terms = ["patient record", "patient data", "medical record", "patient information", "health record", "hospital record", "clinic record"]
     leak_terms = ["leak", "publish", "release the data", "sell the data", "sell your data", "expose", "ransom", "bitcoin", "btc", "usdt", "crypto", "pay within", "pay us", "payment", "encrypted"]
     if any(t in low_text for t in health_terms) and any(t in low_text for t in leak_terms):

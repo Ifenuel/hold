@@ -38,6 +38,8 @@ class EmailDoc:
     subject: str = ""
     date: str = ""
     message_id: str = ""
+    in_reply_to: str = ""
+    references: str = ""
     sender_ip: str = ""
     auth_results: str = ""
     received: list[str] = field(default_factory=list)
@@ -130,6 +132,8 @@ def parse_email(raw: bytes) -> EmailDoc:
     doc.subject = str(msg.get("Subject", "") or "")
     doc.date = str(msg.get("Date", "") or "")
     doc.message_id = str(msg.get("Message-ID", "") or "")
+    doc.in_reply_to = str(msg.get("In-Reply-To", "") or "")
+    doc.references = str(msg.get("References", "") or "")
     doc.auth_results = " | ".join(str(h or "") for h in (msg.get_all("Authentication-Results") or []))
     doc.received = [str(h or "") for h in (msg.get_all("Received") or [])]
     doc.dkim_headers = [str(h or "") for h in (msg.get_all("DKIM-Signature") or [])]

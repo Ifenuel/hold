@@ -764,3 +764,70 @@ def test_supplier_call_sheet_and_call_log(tmp_path):
     r = c.post("/suppliers/1/delete", data={"csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303
     assert "No suppliers saved" in c.get("/suppliers").text
+
+
+# --- stolen real mailbox and exact-copy checks ---
+
+def test_authenticated_sender_bank_change_is_held(monkeypatch):
+    monkeypatch.setattr(dnsauth, "_txt", _fake_txt({
+        "acme.com": ["v=spf1 ip4:203.0.113.10/32 -all"],
+        "_dmarc.acme.com": ["v=DMARC1; p=reject; rua=mailto:dmarc@acme.com"],
+    }))
+    import hold.engine as eng
+    monkeypatch.setattr(eng, "rdap_info", lambda d: {"ok": False})
+    rawmsg = (
+        "From: Accounts <accounts@acme.com>\r\n"
+        "To: finance@buyer.com\r\n"
+        "Subject: Invoice 4471 bank update\r\n"
+        "Date: Mon, 01 Dec 2026 10:00:00 +0000\r\n"
+        "Message-ID: <t1@acme.com>\r\n"
+        "Received: from mail.acme.com ([203.0.113.10]) by mx.buyer.com with ESMTPS\r\n"
+        "\r\n"
+        "Dear Mr Awoyo, our bank account has changed. Please pay invoice 4471 to account 9876543210 at Zenith Bank.\r\n"
+    ).encode()
+    r = analyze(rawmsg, suppliers=[], online=True)
+    codes = [f["code"] for f in r["findings"]]
+    assert r["auth"]["dmarc"]["pass"] is True
+    assert "authenticated_bank_change" in codes
+    assert r["verdict"] == "HOLD"
+
+
+def test_sender_mailbox_differs_from_saved_contact():
+    suppliers = [{"id": 1, "name": "Acme Supplies", "domain": "acme.com", "email": "accounts@acme.com", "bank": "Zenith Bank", "account": "0123456789"}]
+    body = "Dear Mr Awoyo, please pay invoice 4471 to account 0123456789 at Zenith Bank."
+    r = analyze(_mail("billing@acme.com", body), suppliers=suppliers, online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "new_mailbox_same_domain" in codes
+    assert r["verdict"] == "CHECK"
+
+
+def test_thread_hijack_and_qr_payment_are_flagged():
+    rawmsg = (
+        "From: Accounts <accounts@acme.com>\r\n"
+        "To: finance@buyer.com\r\n"
+        "Subject: Re: Invoice 4471\r\n"
+        "In-Reply-To: <old-1@other-company.com>\r\n"
+        "References: <old-1@other-company.com>\r\n"
+        "Date: Mon, 01 Dec 2026 10:00:00 +0000\r\n"
+        "Message-ID: <new@acme.com>\r\n"
+        "\r\n"
+        "Dear Mr Awoyo, please scan the QR code to pay invoice 4471 today.\r\n"
+    ).encode()
+    r = analyze(rawmsg, suppliers=[], online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "thread_hijack_domain" in codes
+    assert "qr_payment" in codes
+
+
+def test_fake_reply_prefix_without_thread_headers():
+    rawmsg = (
+        "From: Accounts <accounts@acme.com>\r\n"
+        "To: finance@buyer.com\r\n"
+        "Subject: Re: Invoice 4471\r\n"
+        "Date: Mon, 01 Dec 2026 10:00:00 +0000\r\n"
+        "\r\n"
+        "Dear Mr Awoyo, please pay invoice 4471 today.\r\n"
+    ).encode()
+    r = analyze(rawmsg, suppliers=[], online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert "thread_hijack_new" in codes

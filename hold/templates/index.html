@@ -8,7 +8,7 @@
     <div>
       <div class="kicker">Email forensics · Business email fraud · Lagos, Nigeria</div>
       <h1>Check the email before <em>money leaves.</em></h1>
-      <p class="sub">Hold reads a full email with its headers. It checks SPF, DKIM and DMARC, checks who owns the sender domain and how old it is, looks for lookalike domains, and compares the bank account in the message with the one you saved for that supplier. Then it keeps the proof in a court-ready evidence pack.</p>
+      <p class="sub">Hold reads a full email with its headers. It checks SPF, DKIM and DMARC, checks who owns the sender domain and how old it is, looks for lookalike domains, compares the bank account in the message with the one you saved for that supplier, and checks for stolen-mailbox signs: a bank change from a signed sender, a new mailbox on the real domain, a fake reply thread and QR code payment requests. Then it keeps the proof in a court-ready evidence pack.</p>
       <div class="actions">
         <a class="btn primary" href="#check">Run a check</a>
         <a class="btn" href="#problem">Why I built this</a>
@@ -67,7 +67,7 @@
       <div class="card">
         <span class="tag">Solution</span>
         <h3>SPF/DKIM/DMARC + domain age + account memory</h3>
-        <p>Each email is checked against live DNS and real domain registry data. Then the account number in the message is checked against the account you saved for that supplier. A changed account stops the payment. Every case is stored with a SHA-256 hash of the original email and a hash-chained custody log.</p>
+        <p>Each email is checked against live DNS and real domain registry data. Then the account number in the message is checked against the account you saved for that supplier. A changed account stops the payment. A signed real mailbox that asks for a new account is also held, because the mailbox may be stolen. Every case is stored with a SHA-256 hash of the original email and a hash-chained custody log.</p>
       </div>
     </div>
   </section>
@@ -83,7 +83,7 @@
   </section>
 
   <section>
-    <div class="sec-head"><span class="num">04</span><h2>What one check covers</h2><span class="tail">Eight checks</span></div>
+    <div class="sec-head"><span class="num">04</span><h2>What one check covers</h2><span class="tail">Nine checks</span></div>
     <div class="checks">
       <div class="check"><div class="ck">SPF</div><div class="cv">Is this sending computer allowed to send mail for that domain?</div></div>
       <div class="check"><div class="ck">DKIM</div><div class="cv">Is the signature real, and is it still valid? Broken or expired signatures are reported.</div></div>
@@ -93,6 +93,7 @@
       <div class="check"><div class="ck">BANK ACCOUNT</div><div class="cv">The account in the email is compared with the one you saved for that supplier.</div></div>
       <div class="check"><div class="ck">DISPLAY NAME</div><div class="cv">A bank or company name in the display name while the mail comes from a free or unrelated domain.</div></div>
       <div class="check"><div class="ck">LINKS &amp; FILES</div><div class="cv">Links that open another domain, and attachments that can run code or hide files.</div></div>
+      <div class="check"><div class="ck">TAKEOVER</div><div class="cv">A real signed sender that changes bank details, a new mailbox on the same domain, a fake reply thread or a QR code payment request is flagged for a phone call.</div></div>
     </div>
   </section>
 
