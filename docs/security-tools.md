@@ -5,7 +5,7 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 85 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 86 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
 chain, the supplier call sheet, the patient vault, the mail gateway, the server guard,
 attachment checks, external link checks and locked PDFs.

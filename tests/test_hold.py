@@ -1715,3 +1715,12 @@ def test_public_web_check_limit_and_clean_site(tmp_path, monkeypatch):
     r = c.post("/check", data={"raw": payload, "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/?error=")
     assert "Daily+free+test+limit" in r.headers["location"]
+
+
+def test_cli_check_local_runs(tmp_path):
+    import os, subprocess, sys
+    env = dict(os.environ, HOLD_DATA_DIR=str(tmp_path))
+    r = subprocess.run([sys.executable, "-m", "hold.cli", "check", "--offline", str(ROOT / "demo" / "real-cloud-suspension.eml")],
+                       cwd=str(ROOT), env=env, capture_output=True, text=True, timeout=60)
+    assert r.returncode in (0, 1, 2), r.stderr
+    assert "HOLD" in r.stdout or "CHECK" in r.stdout or "OK" in r.stdout, r.stdout + r.stderr

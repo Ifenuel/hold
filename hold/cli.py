@@ -155,8 +155,6 @@ def main(argv=None) -> int:
     if args.cmd == "suppliers-import":
         import csv
 
-        from .service import Hold
-
         app = Hold(args.data_dir)
         n = 0
         with open(args.file, newline="", encoding="utf-8") as f:
@@ -168,7 +166,6 @@ def main(argv=None) -> int:
         return 0
     if args.cmd == "watch":
         from .imapwatch import connect_from_env, watch_once
-        from .service import Hold
 
         conn = connect_from_env()
         out = watch_once(Hold(None), conn, limit=args.limit, hold_folder=args.hold_folder, check_folder=args.check_folder)
