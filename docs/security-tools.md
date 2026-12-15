@@ -5,9 +5,11 @@ checks and see the same answers.
 
 ## What runs on every change
 
-`python -m pytest` runs 40 tests. They cover the email checks, DMARC and DKIM verification,
+`python -m pytest` runs 42 tests. They cover the email checks, DMARC and DKIM verification,
 lookalike domains, bank account changes, stolen mailbox checks, the case files, the custody
 chain, the supplier call sheet, the patient vault, the mail gateway and the server guard.
+
+QR decoding uses zxing-cpp 3.2.2 with Pillow. It runs on attached or inline images and does not fetch remote images.
 
 `sh tools/security_scan.sh` runs three things:
 
@@ -18,7 +20,7 @@ chain, the supplier call sheet, the patient vault, the mail gateway and the serv
   firewall.
 - **OSV** checks the pinned package in `requirements.txt` against the public vulnerability
   database. Current result: 1 pinned package checked (`psycopg2-binary==2.9.10`), 0
-  advisories. The other requirements are unpinned and are resolved by the hosting build.
+  advisories. The other requirements are unpinned and are resolved by the hosting build. QR reading uses zxing-cpp 3.2.2 and Pillow; both run offline in the app.
 - **pytest** runs the attack cases in `tests/test_hold.py`.
 
 ## What I ran against the running site
@@ -51,7 +53,7 @@ block and clean forward, server guard report, and the Gmail add-on card in Gmail
 - a sender mailbox that is not the saved contact gets CHECK
 - a fake `Re:` with no thread headers gets CHECK
 - a reply chain from another domain gets CHECK
-- a QR code payment request gets CHECK
+- a QR code payment request gets CHECK, and the decoded payee, account and amount appear in the finding
 - the phone number on the call sheet is the saved number, not a number in the email
 
 ## Limits

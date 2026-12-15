@@ -9,6 +9,7 @@ from .domains import registrable_domain, same_org
 from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
+from .qr import decode_qr_images, summarize_qr
 from .payments import (
     find_accounts,
     find_amounts,
@@ -50,8 +51,15 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     urgency = find_urgency(doc.subject, doc.body_text)
     amounts = find_amounts(doc.subject + "\n" + doc.body_text)
     accounts = find_accounts(doc.body_text)
-    text_all = (doc.from_name + " " + doc.subject + " " + doc.body_text).lower()
-    is_payment = bool(pw or change or accounts or amounts)
+    qr_codes = decode_qr_images(doc.images)
+    qr_facts = summarize_qr(qr_codes)
+    qr_payments = [q for q in qr_facts if q["kind"] == "payment"]
+    qr_links = [q for q in qr_facts if q["kind"] == "link"]
+    for q in qr_payments:
+        if q.get("account") and len(q["account"]) == 10 and all(a["account"] != q["account"] for a in accounts):
+            accounts.append({"account": q["account"], "bank": q.get("bank", ""), "context": "QR code payment: " + q.get("text", "")[:80]})
+    text_all = (doc.from_name + " " + doc.subject + " " + doc.body_text + " " + " ".join(q.get("text", "") for q in qr_facts)).lower()
+    is_payment = bool(pw or change or accounts or amounts or qr_payments)
 
     # Who claims to be sending this.
     matched_supplier = None
@@ -239,12 +247,22 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "The reply headers name %s, but this email came from %s." % (", ".join(bad_refs[:3]), doc.from_domain),
                                  "Treat the thread as broken. Call the supplier on the number you already save."))
 
-    # Links.
+    # Links, including links hidden inside QR codes.
     links_out = []
     for ln in doc.urls[:30]:
         dom = ln.domain
         mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain))
-        links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch})
+        links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch, "source": "email"})
+    for q in qr_links:
+        dom = q.get("domain", "")
+        mismatch = bool(dom and doc.from_domain and not same_org(dom, doc.from_domain))
+        links_out.append({"url": q.get("url", "")[:300], "domain": dom, "text": "QR code in " + q.get("source", "image"),
+                          "mismatch": mismatch, "source": "qr code"})
+    if qr_links and any(l["mismatch"] for l in links_out if l["source"] == "qr code"):
+        bad_qr = sorted({l["domain"] for l in links_out if l["source"] == "qr code" and l["mismatch"]})
+        findings.append(_finding("qr_link_mismatch", "medium", "A QR code opens a different domain",
+                                 "The email says it is from %s but a QR code in it opens %s." % (doc.from_domain, ", ".join(bad_qr[:4])),
+                                 "Do not scan the code. Open the site by typing its address yourself."))
     if any(l["mismatch"] for l in links_out):
         bad = sorted({l["domain"] for l in links_out if l["mismatch"]})
         findings.append(_finding("link_mismatch", "medium" if (is_payment or urgency) else "low", "Links lead to a different domain",
@@ -271,9 +289,19 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     # Extortion, stolen patient data and staff password lures.
     low_text = (doc.subject + "\n" + doc.body_text).lower()
     qr_hits = [t for t in ["qr code", "qr-code", "scan the qr", "scan this qr", "scan to pay", "scan the code", "scan code"] if t in low_text]
-    if qr_hits and is_payment:
-        findings.append(_finding("qr_payment", "medium", "The payment details are in a QR code",
-                                 "Hold cannot read the bank account hidden inside a QR code. Words found: %s." % ", ".join(qr_hits[:3]),
+    if qr_payments:
+        bits = []
+        for q in qr_payments[:3]:
+            detail = q.get("text", "")
+            if q.get("payee"):
+                detail += " (payee %s)" % q["payee"]
+            bits.append("Image %s: %s" % (q.get("source", "image"), detail[:220]))
+        findings.append(_finding("qr_payment", "medium", "The QR code contains payment details",
+                                 "Hold read the QR code in this email. " + " | ".join(bits),
+                                 "Do not scan or pay from this code. Compare the payee and account with your saved supplier, and call the supplier on the number you already have."))
+    elif qr_hits and is_payment:
+        findings.append(_finding("qr_payment", "medium", "The email talks about a QR payment code Hold could not read",
+                                 "Words found: %s. Hold found no readable QR image in this email." % ", ".join(qr_hits[:3]),
                                  "Do not scan a code from an email. Open your bank app and pay only the account you saved."))
     health_terms = ["patient record", "patient data", "medical record", "patient information", "health record", "hospital record", "clinic record"]
     leak_terms = ["leak", "publish", "release the data", "sell the data", "sell your data", "expose", "ransom", "bitcoin", "btc", "usdt", "crypto", "pay within", "pay us", "payment", "encrypted"]
@@ -321,7 +349,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         "claimed_supplier": (claimed_supplier or {}).get("name", "") if claimed_supplier else "",
         "bank_check": bank_check,
     }
-    return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out, "attachments": doc.attachment_names},
+    return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
+                                         "attachments": doc.attachment_names, "qr_codes": qr_facts},
                    filename=filename, online=online)
 
 
@@ -343,6 +372,7 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
     payments = (extra or {}).get("payments", {})
     links = (extra or {}).get("links", [])
     attachments = (extra or {}).get("attachments", [])
+    qr_codes = (extra or {}).get("qr_codes", [])
 
     issues = len(findings)
     summary = []
@@ -381,5 +411,6 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
         "payments": payments,
         "links": links,
         "attachments": attachments,
+        "qr_codes": qr_codes,
         "body_excerpt": (doc.body_text or "")[:1500],
     }

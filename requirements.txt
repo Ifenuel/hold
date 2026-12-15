@@ -9,3 +9,5 @@ httpx
 reportlab
 pytest
 psycopg2-binary==2.9.10
+pillow
+zxing-cpp

@@ -854,3 +854,39 @@ def test_evidence_and_recall_survive_lost_temp_files(tmp_path):
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     recall = c.get("/case/" + case_id + "/recall-letter.pdf")
     assert recall.status_code == 200 and recall.content[:4] == b"%PDF"
+
+
+def _email_with_image(png_path):
+    from email.message import EmailMessage
+    m = EmailMessage()
+    m["From"] = "Accounts <accounts@acme.com>"
+    m["To"] = "finance@buyer.com"
+    m["Subject"] = "Invoice 4471"
+    m["Date"] = "Tue, 15 Dec 2026 10:00:00 +0000"
+    m.set_content("Dear Sir, please find our invoice below.")
+    m.add_attachment(Path(png_path).read_bytes(), maintype="image", subtype="png", filename="payment-qr.png")
+    return m.as_bytes()
+
+
+def test_qr_payment_reads_bank_account_and_compares_it():
+    fixture = Path(__file__).parent / "fixtures" / "qr-bank.png"
+    sup = [{"id": 1, "name": "Acme", "domain": "acme.com", "email": "accounts@acme.com",
+            "bank": "Zenith", "account": "9999999999", "phone": ""}]
+    rep = analyze(_email_with_image(fixture), suppliers=sup, online=False)
+    codes = [f["code"] for f in rep["findings"]]
+    assert "qr_payment" in codes and "account_change" in codes
+    assert rep["qr_codes"][0]["account"] == "0123456789"
+    assert rep["qr_codes"][0]["amount"] == "NGN 250000"
+    assert rep["qr_codes"][0]["bank"] == "Zenith Bank"
+    assert rep["payments"]["accounts"][0]["account"] == "0123456789"
+
+
+def test_qr_payment_reads_upi_payee_and_amount():
+    fixture = Path(__file__).parent / "fixtures" / "qr-upi.png"
+    rep = analyze(_email_with_image(fixture), online=False)
+    qr = rep["qr_codes"][0]
+    assert qr["kind"] == "payment"
+    assert qr["payee"] == "Acme Supplies"
+    assert qr["account"] == "acme.supplies@upi"
+    assert qr["amount"] == "250000"
+    assert any(f["code"] == "qr_payment" and "acme.supplies@upi" in f["detail"] for f in rep["findings"])

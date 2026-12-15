@@ -1,6 +1,7 @@
 """Read a raw email into the fields Hold needs. Nothing here talks to the network."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import re
 from dataclasses import dataclass, field
@@ -46,6 +47,7 @@ class EmailDoc:
     body_text: str = ""
     urls: list[Link] = field(default_factory=list)
     attachment_names: list[str] = field(default_factory=list)
+    images: list[dict] = field(default_factory=list)
     has_html: bool = False
     from_parse_failed: bool = False
     dkim_headers: list[str] = field(default_factory=list)
@@ -164,6 +166,11 @@ def parse_email(raw: bytes) -> EmailDoc:
             ctype = part.get_content_type()
             disp = part.get_content_disposition()
             fname = part.get_filename()
+            if ctype in {"image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif", "image/bmp"}:
+                payload = part.get_payload(decode=True) or b""
+                if payload and len(payload) <= 1_500_000 and len(doc.images) < 10:
+                    cid = str(part.get("Content-ID", "") or "").strip("<>")
+                    doc.images.append({"name": fname or cid or "inline-image", "content_type": ctype, "data": payload})
             if fname:
                 doc.attachment_names.append(fname)
                 continue
@@ -178,6 +185,15 @@ def parse_email(raw: bytes) -> EmailDoc:
 
     for h in html_parts:
         doc.has_html = True
+        for m in re.finditer(r"data:image/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)", h, re.I):
+            if len(doc.images) >= 10:
+                break
+            try:
+                data = base64.b64decode(re.sub(r"\s+", "", m.group(2))[:2_000_000], validate=False)
+            except Exception:
+                continue
+            if data and len(data) <= 1_500_000:
+                doc.images.append({"name": "embedded-image", "content_type": "image/" + m.group(1).lower(), "data": data})
         parser = _TextAndLinks()
         try:
             parser.feed(h)
