@@ -36,7 +36,9 @@ Hold runs on one clinic or office server, or even a USB stick. The core checks n
 
 **A safer server and mail path.** The gateway blocks risky mail before delivery. The guard shows the weak places on the server and how to fix them. The watcher gives a small team labels in Gmail without a mail administrator.
 
-**Lower cost than a security team.** Hold is free and local. It replaces a paid cloud mailbox checker and a separate evidence tool for the small organisation that has no security budget. For a large bank, Hold is not a replacement for its security stack. For a clinic or supplier with one shared computer, it is the first real check they have.
+**Lower cost than a security team, without locking out the cloud.** Hold runs as a hosted cloud app at hold-woad.vercel.app, and it can also run on a small office computer or fully offline. The payment check, supplier list, mailbox watcher, server guard, patient vault and evidence pack sit in one place. A small clinic or supplier gets the first real check it has ever had.
+
+**Where a bank fits.** A bank's security stack checks mail and endpoints. Hold adds the payment step: it compares the beneficiary account in the email with the supplier account on file, flags a changed account even when SPF, DKIM and DMARC pass, and gives the fraud desk an evidence pack and recall letter it can act on. A bank can call the API at `/api/v1/check` before a payment is released, run Hold inside its own private cloud, or offer it to business banking customers. A pilot with one accounts-payable team can measure stopped payments and recall time.
 
 ## What the numbers say
 
