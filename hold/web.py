@@ -459,7 +459,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                                               _team_ctx(request, actor, cases=cases, msg=msg, err=err))
         plan_note = ""
         if plan in ("team", "bank"):
-            plan_note = "Create a free workspace first. To test the %s plan, email awoyoemmanuel12@gmail.com for an invoice." % ("Team" if plan == "team" else "Bank")
+            plan_note = "Create a free workspace first. To test the %s plan, use the Email me button on Pricing for an invoice." % ("Team" if plan == "team" else "Bank")
         return templates.TemplateResponse(request, "team_login.html",
                                           _ctx(request, msg=msg, err=err, plan_note=plan_note))
 
