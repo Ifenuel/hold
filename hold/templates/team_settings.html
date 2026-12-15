@@ -26,26 +26,26 @@
     <p class="wp-sub">{{ plan.name }} — {{ plan.price }}</p>
     <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used this month. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
     {% if org.plan == "free" %}
-    <form method="post" action="/team/upgrade" class="ws-stack" style="margin-top:14px">
+    <form method="post" action="/team/upgrade" class="ws-stack mt-14">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div><label for="plan">Move to a paid plan</label><select id="plan" name="plan"><option value="team">Team — $49 / month</option><option value="bank">Bank — Custom</option></select></div>
       <div><label for="note">What does your team need?</label><textarea id="note" name="note" rows="2" placeholder="10 members, 4 inboxes, 50 suppliers"></textarea></div>
       <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Request upgrade</button></div>
     </form>
     {% else %}
-    <p class="team-note" style="margin-top:12px">This workspace is on the {{ plan.name }} plan.</p>
+    <p class="team-note mt-12">This workspace is on the {{ plan.name }} plan.</p>
     {% endif %}
     {% if requests %}
-    <div style="margin-top:14px">
-      <p class="ws-nav-label" style="padding:0 0 4px">Your requests</p>
-      {% for r in requests %}<p class="team-note" style="margin:0 0 4px">{{ (r.created_at|string)[:16] }} · {{ r.plan }} · {{ r.status }}</p>{% endfor %}
+    <div class="mt-14">
+      <p class="ws-nav-label ws-subhead">Your requests</p>
+      {% for r in requests %}<p class="team-note ws-request">{{ (r.created_at|string)[:16] }} · {{ r.plan }} · {{ r.status }}</p>{% endfor %}
     </div>
     {% endif %}
     {% if payment_links.team or payment_links.bank %}
-    <div style="margin-top:14px">
-      <p class="ws-nav-label" style="padding:0 0 4px">Complete payment</p>
-      <p class="team-note" style="margin-top:4px">Pay through the secure payment page. The plan is switched on for this workspace after payment is confirmed.</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <div class="mt-14">
+      <p class="ws-nav-label ws-subhead">Complete payment</p>
+      <p class="team-note mt-4">Pay through the secure payment page. The plan is switched on for this workspace after payment is confirmed.</p>
+      <div class="flex-row">
         {% if payment_links.team %}<a class="btn primary small" href="{{ payment_links.team }}" target="_blank" rel="noopener">Pay for Team — $49</a>{% endif %}
         {% if payment_links.bank %}<a class="btn small" href="{{ payment_links.bank }}" target="_blank" rel="noopener">Pay for Bank</a>{% endif %}
       </div>
@@ -53,7 +53,7 @@
     {% endif %}
   </div>
 </div>
-<div class="ws-panel" style="margin-top:16px">
+<div class="ws-panel mt-16">
   <p class="wp-note">Signed in as {{ user.name }} ({{ user.email }}) · role {{ user.role }}. Team id {{ org.id }}.</p>
 </div>
 {% endblock %}

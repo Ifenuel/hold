@@ -18,7 +18,7 @@
   <div class="usage-card">
     <div class="un">{{ usage.checks_used }} / {{ usage.checks_limit }}</div>
     <div class="ul">Checks this month</div>
-    <div class="meter {% if usage.checks_used >= usage.checks_limit %}full{% endif %}"><span style="width:{{ ([100, (usage.checks_used * 100 / usage.checks_limit) if usage.checks_limit else 100]|min)|int }}%"></span></div>
+    <progress class="meter-bar {% if usage.checks_used >= usage.checks_limit %}full{% endif %}" max="{{ usage.checks_limit }}" value="{{ usage.checks_used }}"></progress>
   </div>
   <div class="usage-card"><div class="un">{{ usage.suppliers }} / {{ usage.suppliers_limit }}</div><div class="ul">Saved suppliers</div></div>
   <div class="usage-card"><div class="un">{{ usage.watches }} / {{ usage.watches_limit }}</div><div class="ul">Active watches</div></div>
@@ -37,7 +37,7 @@
       </div>
       <button class="btn primary" type="submit">Check this email</button>
     </form>
-    <p class="wp-note" style="margin-top:12px">Every check counts toward this month's limit. A HOLD or CHECK result also creates an alert.</p>
+    <p class="wp-note mt-12">Every check counts toward this month's limit. A HOLD or CHECK result also creates an alert.</p>
   </div>
 
   <div class="ws-panel">
@@ -75,7 +75,7 @@
     {% endfor %}
   </div>
   {% else %}
-  <div class="ws-panel"><p class="wp-sub" style="margin:0">No team cases yet. Upload an email above and it appears here.</p></div>
+  <div class="ws-panel"><p class="wp-sub m-0">No team cases yet. Upload an email above and it appears here.</p></div>
   {% endif %}
 </div>
 {% endblock %}

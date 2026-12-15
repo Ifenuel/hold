@@ -11,7 +11,7 @@
 </div>
 
 {% if can_manage %}
-<div class="ws-panel" style="margin-bottom:18px">
+<div class="ws-panel mb-18">
   <h2>Add a person</h2>
   <p class="wp-sub">Share the temporary password with them directly. They can sign in at /team.</p>
   <form method="post" action="/team/members/add" class="ws-stack">
@@ -44,7 +44,7 @@
   </div>
   {% endfor %}
 </div>
-<div class="ws-panel" style="margin-top:16px">
+<div class="ws-panel mt-16">
   <p class="wp-note"><strong>Owner</strong> manages billing and admins. <strong>Admin</strong> manages people, API keys, settings and watches. <strong>Analyst</strong> runs checks, watches and suppliers. <strong>Viewer</strong> reads cases and alerts only.</p>
 </div>
 {% endblock %}

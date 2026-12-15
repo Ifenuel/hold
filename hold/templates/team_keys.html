@@ -11,22 +11,22 @@
 </div>
 
 {% if new_key %}
-<div class="ws-panel" style="border-color:var(--amber);margin-bottom:18px">
+<div class="ws-panel panel-amber mb-18">
   <div class="wph-eyebrow">Copy this key now</div>
-  <p class="wp-sub" style="margin-top:6px">Hold shows the full key once. Save it somewhere safe. Only the prefix stays visible here.</p>
+  <p class="wp-sub mt-6">Hold shows the full key once. Save it somewhere safe. Only the prefix stays visible here.</p>
   <code class="key-reveal" id="newkey">{{ new_key }}</code>
-  <div style="margin-top:12px"><button class="btn small" type="button" data-copy="#newkey">Copy key</button></div>
+  <div class="mt-12"><button class="btn small" type="button" data-copy="#newkey">Copy key</button></div>
 </div>
 {% endif %}
 
 {% if can_manage %}
-<div class="ws-panel" style="margin-bottom:18px">
+<div class="ws-panel mb-18">
   <h2>Create a key</h2>
   <p class="wp-sub">Give the key a name so you know where it is used.</p>
   <form method="post" action="/team/keys/create" class="team-form-inline">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div><label for="kname">Key name</label><input id="kname" type="text" name="name" placeholder="Finance portal" required></div>
-    <div style="flex:0 0 auto"><button class="btn primary" type="submit">Create API key</button></div>
+    <div class="btn-wrap"><button class="btn primary" type="submit">Create API key</button></div>
   </form>
 </div>
 {% endif %}
@@ -45,11 +45,11 @@
     </div>
   </div>
   {% else %}
-  <div class="ws-panel"><p class="wp-sub" style="margin:0">No API keys yet. Create one for a portal, script or bank workflow.</p></div>
+  <div class="ws-panel"><p class="wp-sub m-0">No API keys yet. Create one for a portal, script or bank workflow.</p></div>
   {% endfor %}
 </div>
 
-<div class="ws-panel" style="margin-top:18px">
+<div class="ws-panel mt-18">
   <h2>How to call it</h2>
   <p class="wp-sub">Send the key in the <code>X-API-Key</code> header with a file or text. Optional fields check the payment details against what you expect: <code>expected_account</code>, <code>expected_bank</code>, <code>expected_domain</code>.</p>
   <div class="codebox">curl -X POST https://hold-woad.vercel.app/api/v1/check \
@@ -58,6 +58,6 @@
   -F "expected_account=0123456789" \
   -F "expected_bank=Zenith Bank" \
   -F "expected_domain=acmesupplies.com"</div>
-  <p class="wp-note" style="margin-top:10px">A JSON response gives the verdict, score, findings, case ID, report URL and evidence PDF URL.</p>
+  <p class="wp-note mt-10">A JSON response gives the verdict, score, findings, case ID, report URL and evidence PDF URL.</p>
 </div>
 {% endblock %}

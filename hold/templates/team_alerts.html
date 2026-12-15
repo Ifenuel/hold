@@ -10,12 +10,12 @@
   <div class="ws-meta"><span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span></div>
 </div>
 {% if alerts %}
-<div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+<div class="flex-end">
   <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small" type="submit">Mark all read</button></form>
 </div>
 <div class="team-list">
   {% for a in alerts %}
-  <div class="team-row" style="{% if not a.read %}border-color:rgba(255,178,36,.35){% endif %}">
+  <div class="team-row{% if not a.read %} unread{% endif %}">
     <div class="tr-main">
       <div class="tr-title">{{ a.title }} <span class="chip {{ a.severity }}">{{ a.severity }}</span>{% if not a.read %}<span class="chip CHECK">new</span>{% endif %}</div>
       <div class="tr-sub">{{ a.body }}</div>
@@ -29,6 +29,6 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="ws-panel"><p class="wp-sub" style="margin:0">No alerts yet. Watches and team checks that return HOLD or CHECK create an alert here.</p></div>
+<div class="ws-panel"><p class="wp-sub m-0">No alerts yet. Watches and team checks that return HOLD or CHECK create an alert here.</p></div>
 {% endif %}
 {% endblock %}

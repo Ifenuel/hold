@@ -10,7 +10,7 @@
   <div class="ws-meta"><span class="chip owner">{{ plan.name }} plan</span><span class="chip">{{ suppliers|length }} / {{ usage.suppliers_limit }} saved</span></div>
 </div>
 
-<div class="ws-panel" style="margin-bottom:18px">
+<div class="ws-panel mb-18">
   <h2>Add a supplier</h2>
   <p class="wp-sub">Confirm these details once from a real source. Hold will alert you when an email asks to change them.</p>
   <form method="post" action="/suppliers/add" class="ws-stack">
@@ -36,17 +36,17 @@
 <div class="team-list">
   {% for s in suppliers %}
   <div class="ws-panel" id="supplier-{{ s.id }}">
-    <div class="ws-page-head" style="margin-bottom:12px">
+    <div class="ws-page-head mb-12">
       <div>
-        <h2 style="margin:0">{{ s.name }}</h2>
-        <p class="wp-sub" style="margin-top:4px">{{ s.domain or "No domain saved" }} · supplier #{{ s.id }}</p>
+        <h2 class="m-0">{{ s.name }}</h2>
+        <p class="wp-sub mt-4">{{ s.domain or "No domain saved" }} · supplier #{{ s.id }}</p>
       </div>
       <div class="ws-meta">
         {% if s.account %}<span class="chip">Account {{ s.account }}</span>{% endif %}
         {% if s.bank %}<span class="chip">{{ s.bank }}</span>{% endif %}
       </div>
     </div>
-    <div class="team-row" style="background:transparent;border:0;padding:0;margin-bottom:12px">
+    <div class="team-row plain-row mb-12">
       <div class="tr-main">
         <div class="tr-sub">Phone on file: {{ s.phone or "not saved — add the number you already know" }}</div>
         <div class="tr-sub">Contact email: {{ s.email or "not saved" }} · Bank: {{ s.bank or "not saved" }} · Account: {{ s.account or "not saved" }}</div>
@@ -55,7 +55,7 @@
         <a class="btn small primary" href="/suppliers/{{ s.id }}/call-sheet.pdf">Call sheet PDF</a>
         <details class="cl-add">
           <summary class="btn small">Log a call</summary>
-          <form method="post" action="/suppliers/{{ s.id }}/call-log" class="cl-form ws-stack" style="margin-top:10px;min-width:240px">
+          <form method="post" action="/suppliers/{{ s.id }}/call-log" class="cl-form ws-stack call-log-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div><label for="outcome-{{ s.id }}">What happened on the call</label><select id="outcome-{{ s.id }}" name="outcome" required>{% for key, label in outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
             <div><label for="case-{{ s.id }}">Case ID (optional)</label><input id="case-{{ s.id }}" name="case_id" placeholder="H-20261215-ABC123"></div>
@@ -67,8 +67,8 @@
       </div>
     </div>
     {% if s.calls %}
-    <div style="border-top:1px solid var(--ws-line);padding-top:10px">
-      <p class="ws-nav-label" style="padding:0 0 4px">Call history</p>
+    <div class="call-history">
+      <p class="ws-nav-label ws-subhead">Call history</p>
       {% for c in s.calls %}
       <p class="tr-sub">{{ (c.created_at|string)[:16] }} · {{ outcomes.get(c.outcome, c.outcome) }}{% if c.notes %} · {{ c.notes }}{% endif %}{% if c.case_id %} · case {{ c.case_id }}{% endif %}</p>
       {% endfor %}
@@ -78,6 +78,6 @@
   {% endfor %}
 </div>
 {% else %}
-<div class="ws-panel"><p class="wp-sub" style="margin:0">No suppliers saved yet. Add the people you pay every month and save their phone number too.</p></div>
+<div class="ws-panel"><p class="wp-sub m-0">No suppliers saved yet. Add the people you pay every month and save their phone number too.</p></div>
 {% endif %}
 {% endblock %}
