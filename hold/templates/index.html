@@ -1,59 +1,186 @@
 {% extends "base.html" %}
-{% block title %}Hold - check an email before money leaves{% endblock %}
+{% block title %}Hold — check the email before money leaves{% endblock %}
 {% block navhome %}on{% endblock %}
 {% block body %}
-<h1>Check the email before money leaves.</h1>
-<p class="lead">Hold reads a full email with its headers, checks SPF, DKIM and DMARC, checks how old and how close the sender domain is to one you trust, and looks at the bank account in the message. Then it keeps a court-ready evidence pack.</p>
+<div class="wrap">
 
-{% if error %}<div class="err">{{ error }}</div>{% endif %}
-
-<div class="panel">
-  <form method="post" action="/check" enctype="multipart/form-data" class="stack">
+  <div class="hero">
     <div>
-      <label for="file">Drop the original email file (.eml) here</label>
-      <input id="file" type="file" name="file" accept=".eml,.txt,message/rfc822">
-      <p class="muted" style="font-size:13px;margin-top:6px">In Gmail: open the email, three dots, Download message. In Outlook: More actions, Save as file.</p>
+      <div class="kicker">Email forensics · Business email fraud · Lagos, Nigeria</div>
+      <h1>Check the email before <em>money leaves.</em></h1>
+      <p class="sub">Hold reads a full email with its headers. It checks SPF, DKIM and DMARC, checks who owns the sender domain and how old it is, looks for lookalike domains, and compares the bank account in the message with the one you saved for that supplier. Then it keeps the proof in a court-ready evidence pack.</p>
+      <div class="actions">
+        <a class="btn primary" href="#check">Run a check</a>
+        <a class="btn" href="#problem">Why I built this</a>
+      </div>
     </div>
-    <div>
-      <label for="raw">Or paste the full email, headers first</label>
-      <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;..."></textarea>
+    <div class="spec">
+      <div class="spec-head"><span>PIPELINE / V0.1</span><span class="live"><i></i>LIVE CHECKS</span></div>
+      <div class="spec-body">
+        <div class="spec-row"><span>Input</span><span>.eml + full headers</span></div>
+        <div class="spec-row"><span>DNS auth</span><span>SPF · DKIM · DMARC</span></div>
+        <div class="spec-row"><span>Registry</span><span>RDAP domain age</span></div>
+        <div class="spec-row"><span>Match</span><span>account vs saved supplier</span></div>
+        <div class="spec-row"><span>Output</span><span>SHA-256 · chain log · PDF</span></div>
+        <div class="spec-row"><span>Source</span><span>open code on GitHub</span></div>
+      </div>
     </div>
-    <div><button class="btn primary" type="submit">Check this email</button></div>
-  </form>
-</div>
-
-<h2>Try it on real phishing emails</h2>
-<p class="muted" style="font-size:13.5px">Three real messages from the public PhishingPot research dataset. Nothing is invented.</p>
-<div class="examples demo">
-  {% for d in demo %}
-  <a href="/demo/{{ d.key }}">
-    <div class="d1">{{ d.label }}</div>
-    <div class="d2">{{ d.note }}</div>
-  </a>
-  {% endfor %}
-</div>
-
-{% if cases %}
-<h2>Recent checks</h2>
-<div class="panel">
-  {% for c in cases %}
-  <div class="case-row">
-    <a href="/case/{{ c.id }}">{{ c.filename or "pasted email" }}</a>
-    <span class="pill {% if c.verdict == 'HOLD' %}fail{% elif c.verdict == 'CHECK' %}warn{% else %}pass{% endif %}">{{ c.verdict }}</span>
   </div>
-  {% endfor %}
-</div>
-{% endif %}
 
-<h2>What it checks</h2>
-<div class="panel">
-  <div class="kv">
-    <div class="k">SPF</div><div class="v">Is this computer allowed to send email for that domain?</div>
-    <div class="k">DKIM</div><div class="v">Is the signature real and still valid?</div>
-    <div class="k">DMARC</div><div class="v">Does the domain protect itself from spoofing?</div>
-    <div class="k">Domain age</div><div class="v">When was the sender domain registered? New domains are red flags.</div>
-    <div class="k">Lookalike</div><div class="v">Is the sender domain a copy of a supplier or your own domain?</div>
-    <div class="k">Bank account</div><div class="v">Is the account number the same one you saved for that supplier?</div>
+  <div class="stats">
+    <div class="stat"><div class="n">24,768</div><div class="l">business email compromise complaints in one year</div><div class="s">FBI IC3, 2025 report</div></div>
+    <div class="stat"><div class="n">$3.05bn</div><div class="l">reported business email compromise losses, about $123,000 each</div><div class="s">FBI IC3, 2025 report</div></div>
+    <div class="stat"><div class="n">79%</div><div class="l">of organisations that met payments fraud saw spoofed email</div><div class="s">AFP Payments Fraud Survey, 2025</div></div>
+    <div class="stat"><div class="n">₦25.85bn</div><div class="l">lost to digital payment fraud in Nigeria, 67,518 cases</div><div class="s">NIBSS, 2025 figures</div></div>
   </div>
+
+  <section id="problem">
+    <div class="sec-head"><span class="num">01</span><h2>The problem</h2><span class="tail">Why this exists</span></div>
+    <p class="lede">Business email fraud does not need malware. It needs one email that looks like the supplier, a bank account that changed, and someone in a hurry. The biggest firms have a security team and tools that check every sender. A small supplier, a clinic, a school or a shop has nobody.</p>
+    <div class="three">
+      <div class="card">
+        <span class="tag">The attack</span>
+        <h3>The email looks right</h3>
+        <p>A real invoice thread, the right logo, the right amount. Only the account number is new. The email comes from a domain one letter off the real one, or from a free mail account with a company name in the display. In the 2025 AFP survey, spoofed email was the top form of payments fraud, and invoice fraud rose from 14% to 24% in one year.</p>
+      </div>
+      <div class="card">
+        <span class="tag">The gap</span>
+        <h3>No one checks the details</h3>
+        <p>The tools that check DMARC and lookalike domains are sold to large companies. DMARC and SPF records in the email headers already say whether the sender is real, yet nobody reads them for a small firm. INTERPOL's 2026 Africa report says West Africa is the most active region in the world for business email compromise detections.</p>
+      </div>
+      <div class="card">
+        <span class="tag">The loss</span>
+        <h3>The bank account changes</h3>
+        <p>Once the transfer goes out, the money moves through accounts and is gone. The bank needs the original email, its headers and a clear timeline to start a recall. Most victims have a screenshot, not evidence. Palo Alto Unit 42 tied 285 domains to a single actor making lookalike bank and company domains.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="aim">
+    <div class="sec-head"><span class="num">02</span><h2>The aim and the solution</h2><span class="tail">Design</span></div>
+    <div class="two">
+      <div class="card">
+        <span class="tag">Aim</span>
+        <h3>Stop the payment, then prove it.</h3>
+        <p>Hold is one free check a small business or an individual can run on a real email before paying, and one PDF evidence pack they can hand to a bank or the police if the money already left. It closes both gaps in one flow: the check that was missing and the proof that usually arrives too late.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Solution</span>
+        <h3>SPF/DKIM/DMARC + domain age + account memory</h3>
+        <p>Each email is checked against live DNS and real domain registry data. Then the account number in the message is checked against the account you saved for that supplier. A changed account stops the payment. Every case is stored with a SHA-256 hash of the original email and a hash-chained custody log.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="sec-head"><span class="num">03</span><h2>How it works</h2><span class="tail">4 steps</span></div>
+    <div class="steps">
+      <div class="step"><div class="sn">STEP 01</div><h3>Read the raw email</h3><p>Upload the original .eml or paste the full email with headers. Hold keeps the original bytes untouched and records their SHA-256 hash before anything else runs.</p></div>
+      <div class="step"><div class="sn">STEP 02</div><h3>Run the mail checks</h3><p>SPF against the real sending IP and envelope sender. DKIM signature verified with the key published in DNS. DMARC alignment against the From domain. Reply-To, Return-Path and display-name mismatches are flagged too.</p></div>
+      <div class="step"><div class="sn">STEP 03</div><h3>Check the domain and the account</h3><p>RDAP gives the registration date and registrar. A domain under 30 days old is a red flag. Lookalike wording is compared with your saved suppliers and your own domains. The 10-digit account in the email is compared with the account you saved for that supplier.</p></div>
+      <div class="step"><div class="sn">STEP 04</div><h3>Seal the evidence</h3><p>A verdict (HOLD, CHECK or OK), a list of findings with plain advice, a hash-chained custody log and a PDF evidence pack with the headers, the checks and the timeline. Ready for your bank, a lawyer or the police.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">04</span><h2>What one check covers</h2><span class="tail">Eight checks</span></div>
+    <div class="checks">
+      <div class="check"><div class="ck">SPF</div><div class="cv">Is this sending computer allowed to send mail for that domain?</div></div>
+      <div class="check"><div class="ck">DKIM</div><div class="cv">Is the signature real, and is it still valid? Broken or expired signatures are reported.</div></div>
+      <div class="check"><div class="ck">DMARC</div><div class="cv">Does the From domain protect its own name, and does this email align with it?</div></div>
+      <div class="check"><div class="ck">DOMAIN AGE</div><div class="cv">Registered under 30 days ago is a red flag. Under 180 days is a warning.</div></div>
+      <div class="check"><div class="ck">LOOKALIKE</div><div class="cv">One or two letters different, a hyphen added, the real name plus words like verify, or lookalike letters.</div></div>
+      <div class="check"><div class="ck">BANK ACCOUNT</div><div class="cv">The account in the email is compared with the one you saved for that supplier.</div></div>
+      <div class="check"><div class="ck">DISPLAY NAME</div><div class="cv">A bank or company name in the display name while the mail comes from a free or unrelated domain.</div></div>
+      <div class="check"><div class="ck">LINKS &amp; FILES</div><div class="cv">Links that open another domain, and attachments that can run code or hide files.</div></div>
+    </div>
+  </section>
+
+  <section id="check">
+    <div class="sec-head"><span class="num">05</span><h2>Check an email now</h2><span class="tail">No sign-up</span></div>
+    {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+    <div class="panel">
+      <form method="post" action="/check" enctype="multipart/form-data" class="stack">
+        <div>
+          <label for="file">Original email file (.eml)</label>
+          <input id="file" type="file" name="file" accept=".eml,.txt,message/rfc822">
+          <div class="hint">Gmail: open the email, three dots, Download message. Outlook: More actions, Save as file. Then upload it here.</div>
+        </div>
+        <div>
+          <label for="raw">Or paste the full email, headers first</label>
+          <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;Date: Tue, 15 Dec 2026 09:00:00 +0100&#10;..."></textarea>
+          <div class="hint">Paste the whole message: From, Reply-To, Subject and the rest. Without headers the mail checks cannot run.</div>
+        </div>
+        <div><button class="btn primary" type="submit">Check this email</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">06</span><h2>Try it on real phishing emails</h2><span class="tail">Not invented</span></div>
+    <p class="lede">Three real messages from the public PhishingPot research dataset, collected by honey pots and anonymised by its maintainer. I did not write or edit them. Each runs the same checks against live DNS and RDAP.</p>
+    <div class="samples">
+      {% for d in demo %}
+      <a class="sample" href="/demo/{{ d.key }}">
+        <div class="st"><span>REAL SAMPLE 0{{ loop.index }}</span><span>RUN →</span></div>
+        <div class="sn2">{{ d.label }}</div>
+        <div class="sd">{{ d.note }}</div>
+        <div class="go">CHECK THIS EMAIL</div>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><span class="num">07</span><h2>The evidence pack</h2><span class="tail">What the bank receives</span></div>
+    <div class="two">
+      <div class="panel">
+        <div class="rows">
+          <div class="row"><div class="rk">Original email</div><div class="rv">Kept byte-for-byte as original.eml.</div></div>
+          <div class="row"><div class="rk">SHA-256 hash</div><div class="rv">One character changed and the hash no longer matches.</div></div>
+          <div class="row"><div class="rk">Custody log</div><div class="rv">Every entry carries the hash of the entry before it. Edit one and the chain breaks.</div></div>
+          <div class="row"><div class="rk">Findings</div><div class="rv">Each finding in plain words with what to do about it.</div></div>
+          <div class="row"><div class="rk">Auth details</div><div class="rv">SPF, DKIM and DMARC results with the records that were read.</div></div>
+          <div class="row"><div class="rk">Timeline</div><div class="rv">When the message arrived, the checks ran and the pack was written.</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <span class="tag">Why it matters</span>
+        <h3>Proof moves faster than a screenshot</h3>
+        <p>A bank recall or a police report needs the original message, not a forwarded copy. The header fields are what trace a domain and a sender IP. Hold saves the original file, hashes it before any check runs, and records every step with a time and a hash. Anyone can verify the chain later: run the same hash on the same file and compare.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="next">
+    <div class="sec-head"><span class="num">08</span><h2>Limits and what comes next</h2><span class="tail">Honest scope</span></div>
+    <div class="two">
+      <div class="card">
+        <span class="tag">Limits today</span>
+        <h3>What v0.1 does not do</h3>
+        <p>Hold checks one email at a time. It does not connect to a mailbox or block mail at a gateway yet, and it does not verify the sender by phone or by an out-of-band check. RDAP data is missing for some domain endings, and the supplier list starts empty until you add the people you pay. Automated checks support a decision; they are not a legal finding.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Next</span>
+        <h3>Hospital first-response kit</h3>
+        <p>The same evidence code goes into a first-response kit for small hospitals hit by ransomware or a patient-record leak. In 2025 African healthcare faced about 3,575 cyberattacks a week, up 38%, and Nigerian private hospitals are among the most targeted. The kit runs offline from a USB stick, images a machine, and writes the same custody log. After that: a mailbox add-in, a lookalike radar for your own domain, and a bank recall letter built from the pack.</p>
+      </div>
+    </div>
+  </section>
+
+  {% if cases %}
+  <section>
+    <div class="sec-head"><span class="num">09</span><h2>Recent checks</h2><span class="tail">This instance</span></div>
+    <div class="list">
+      {% for c in cases %}
+      <div class="case-row">
+        <a href="/case/{{ c.id }}">{{ c.filename or "pasted email" }}</a>
+        <span class="pill {% if c.verdict == 'HOLD' %}fail{% elif c.verdict == 'CHECK' %}warn{% else %}pass{% endif %}">{{ c.verdict }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+
 </div>
 {% endblock %}

@@ -1,42 +1,53 @@
 {% extends "base.html" %}
-{% block title %}Hold - suppliers you pay{% endblock %}
+{% block title %}Hold — suppliers you pay{% endblock %}
 {% block navsup %}on{% endblock %}
 {% block body %}
-<h1>Suppliers you pay.</h1>
-<p class="lead">Save the domain and bank account you already trust for each supplier. If an email changes the account number, Hold holds the payment.</p>
-
-<h2>Add a supplier</h2>
-<div class="panel">
-  <form method="post" action="/suppliers/add" class="stack">
-    <div class="grid2">
-      <div><label>Name</label><input type="text" name="name" placeholder="Acme Supplies" required></div>
-      <div><label>Domain (without www)</label><input type="text" name="domain" placeholder="acmesupplies.com"></div>
+<div class="wrap">
+  <div class="hero" style="grid-template-columns:1fr;padding:48px 0 30px;gap:12px">
+    <div>
+      <div class="kicker">Trusted accounts</div>
+      <h1 style="font-size:clamp(32px,4.6vw,50px);margin:14px 0 12px">Suppliers you pay.</h1>
+      <p class="sub" style="margin-bottom:0">Save the domain and the bank account you already trust for each supplier. If an email changes the account number, Hold holds the payment.</p>
     </div>
-    <div class="grid2">
-      <div><label>Bank</label><input type="text" name="bank" placeholder="Zenith Bank"></div>
-      <div><label>Account number</label><input type="text" name="account" placeholder="0123456789" inputmode="numeric"></div>
-    </div>
-    <div><label>Contact email (optional)</label><input type="email" name="email" placeholder="accounts@acmesupplies.com"></div>
-    <div><button class="btn primary" type="submit">Save supplier</button></div>
-  </form>
-</div>
+  </div>
 
-<h2>Saved ({{ suppliers|length }})</h2>
-<div class="panel">
-  {% if suppliers %}
-  <table>
-    <tr><th>Name</th><th>Domain</th><th>Bank</th><th>Account</th><th></th></tr>
-    {% for s in suppliers %}
-    <tr>
-      <td>{{ s.name }}</td><td>{{ s.domain or "-" }}</td><td>{{ s.bank or "-" }}</td><td class="mono">{{ s.account or "-" }}</td>
-      <td>
-        <form method="post" action="/suppliers/{{ s.id }}/delete"><button class="btn small danger" type="submit">Remove</button></form>
-      </td>
-    </tr>
-    {% endfor %}
-  </table>
-  {% else %}
-  <p class="muted">No suppliers saved yet. Add the people you pay every month.</p>
-  {% endif %}
+  <section style="padding-top:8px">
+    <div class="sec-head"><span class="num">01</span><h2>Add a supplier</h2><span class="tail">Saved locally</span></div>
+    <div class="panel">
+      <form method="post" action="/suppliers/add" class="stack">
+        <div class="grid2">
+          <div><label>Name</label><input type="text" name="name" placeholder="Acme Supplies" required></div>
+          <div><label>Domain (without www)</label><input type="text" name="domain" placeholder="acmesupplies.com"></div>
+        </div>
+        <div class="grid2">
+          <div><label>Bank</label><input type="text" name="bank" placeholder="Zenith Bank"></div>
+          <div><label>Account number</label><input type="text" name="account" placeholder="0123456789" inputmode="numeric"></div>
+        </div>
+        <div><label>Contact email (optional)</label><input type="email" name="email" placeholder="accounts@acmesupplies.com"></div>
+        <div><button class="btn primary" type="submit">Save supplier</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">02</span><h2>Saved suppliers</h2><span class="tail">{{ suppliers|length }} total</span></div>
+    {% if suppliers %}
+    <div class="findings">
+      {% for s in suppliers %}
+      <div class="panel" style="padding:16px 18px">
+        <div class="rows">
+          <div class="row"><div class="rk">Name</div><div class="rv" style="font-weight:600">{{ s.name }}</div></div>
+          <div class="row"><div class="rk">Domain</div><div class="rv mono">{{ s.domain or "—" }}</div></div>
+          <div class="row"><div class="rk">Bank</div><div class="rv">{{ s.bank or "—" }}</div></div>
+          <div class="row"><div class="rk">Account</div><div class="rv mono">{{ s.account or "—" }}</div></div>
+          <div class="row"><div class="rk">Manage</div><div class="rv"><form method="post" action="/suppliers/{{ s.id }}/delete"><button class="btn small danger" type="submit">Remove</button></form></div></div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="panel muted">No suppliers saved yet. Add the people you pay every month.</div>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

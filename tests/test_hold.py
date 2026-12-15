@@ -289,7 +289,10 @@ def test_web_pages_and_evidence(tmp_path):
     assert c.get("/healthz").json()["ok"] is True
     r = c.get("/")
     assert r.status_code == 200
-    assert "Check the email before money leaves" in r.text
+    assert "Check the email before" in r.text
+    assert "The problem" in r.text and "The aim and the solution" in r.text
+    assert "Limits and what comes next" in r.text
+    assert "IBM Plex Mono" in r.text
     eml = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
     r = c.post("/check", data={"raw": eml}, follow_redirects=False)
     assert r.status_code == 303

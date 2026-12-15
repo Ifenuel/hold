@@ -1,134 +1,172 @@
 {% extends "base.html" %}
-{% block title %}{{ r.verdict }} - {{ r.email.subject or "email" }}{% endblock %}
+{% block title %}{{ r.verdict }} — {{ r.email.subject or "email" }} — Hold{% endblock %}
 {% block navhome %}on{% endblock %}
 {% block body %}
-<div class="verdict {{ r.verdict }}">
-  <div class="vlabel">{{ r.verdict }}</div>
-  <div class="big">{{ r.headline }}</div>
-  {% for s in r.summary %}<p style="margin:0 0 4px">{{ s }}</p>{% endfor %}
-  <div class="chips">
-    <span class="chip">Case {{ r.case_id }}</span>
-    <span class="chip">Score {{ r.score }}</span>
-    {% if r.counts.high %}<span class="chip high">{{ r.counts.high }} high</span>{% endif %}
-    {% if r.counts.medium %}<span class="chip medium">{{ r.counts.medium }} medium</span>{% endif %}
-    {% if r.counts.low %}<span class="chip low">{{ r.counts.low }} low</span>{% endif %}
-  </div>
-  <div class="row" style="margin-top:16px">
-    <a class="btn primary" href="/case/{{ r.case_id }}/evidence.pdf">Download evidence pack (PDF)</a>
-    <a class="btn" href="/case/{{ r.case_id }}/report.json">JSON</a>
-    <a class="btn" href="/">Check another</a>
-  </div>
-</div>
+<div class="wrap" style="padding-top:28px">
+  <div class="kicker" style="margin-bottom:10px"><a href="/" style="color:var(--muted)">← NEW CHECK</a> &nbsp;/&nbsp; CASE {{ r.case_id }}</div>
 
-{% if r.findings %}
-<h2>What Hold found</h2>
-{% for f in r.findings %}
-<div class="finding {{ f.severity }}">
-  <div class="ft"><span class="sev">{{ f.severity|upper }}</span>{{ f.title }}</div>
-  <div class="fd">{{ f.detail }}</div>
-  {% if f.advice %}<div class="fa">What to do: {{ f.advice }}</div>{% endif %}
-</div>
-{% endfor %}
-{% else %}
-<h2>What Hold found</h2>
-<div class="panel">No red flags in the checks that ran.</div>
-{% endif %}
-
-<h2>The message</h2>
-<div class="panel">
-  <div class="kv">
-    <div class="k">From</div><div class="v">{{ r.email.from_name }} &lt;{{ r.email.from_addr }}&gt;</div>
-    <div class="k">Reply-To</div><div class="v">{{ r.email.reply_to_addr or "-" }}</div>
-    <div class="k">Return-Path</div><div class="v">{{ r.email.return_path or "-" }}</div>
-    <div class="k">Subject</div><div class="v">{{ r.email.subject or "(none)" }}</div>
-    <div class="k">Date</div><div class="v">{{ r.email.date or "-" }}</div>
-    <div class="k">Sender IP</div><div class="v">{{ r.email.sender_ip or "-" }}</div>
-    <div class="k">Message-ID</div><div class="v mono">{{ r.email.message_id or "-" }}</div>
+  <div class="verdict {{ r.verdict }}">
+    <div class="vtop">
+      <div>
+        <div class="vlabel">{{ r.verdict }}</div>
+        <div class="big">{{ r.headline }}</div>
+        {% for s in r.summary %}<p style="margin:0 0 4px;color:var(--muted);font-size:15px">{{ s }}</p>{% endfor %}
+      </div>
+      <div class="score">SCORE {{ r.score }}</div>
+    </div>
+    <div class="chips">
+      <span class="chip">CASE {{ r.case_id }}</span>
+      <span class="chip">SHA {{ r.sha256[:12] }}…</span>
+      {% if r.counts.high %}<span class="chip high">{{ r.counts.high }} HIGH</span>{% endif %}
+      {% if r.counts.medium %}<span class="chip medium">{{ r.counts.medium }} MEDIUM</span>{% endif %}
+      {% if r.counts.low %}<span class="chip low">{{ r.counts.low }} LOW</span>{% endif %}
+    </div>
+    <div class="rowbtns">
+      <a class="btn primary" href="/case/{{ r.case_id }}/evidence.pdf">Download evidence pack (PDF)</a>
+      <a class="btn" href="/case/{{ r.case_id }}/report.json">JSON</a>
+      <a class="btn" href="/">Check another email</a>
+    </div>
   </div>
-</div>
 
-<h2>Email authentication</h2>
-<div class="panel">
-  <table>
-    <tr><th>Check</th><th>Result</th><th>Detail</th></tr>
-    <tr>
-      <td>SPF</td>
-      <td><span class="pill {% if r.auth.spf.result == 'pass' %}pass{% elif r.auth.spf.result in ['fail','softfail','permerror'] %}fail{% elif r.auth.spf.result in ['none','skipped'] %}none{% else %}warn{% endif %}">{{ r.auth.spf.result }}</span></td>
-      <td>{{ r.auth.spf.detail }}{% if r.auth.spf.record %}<br><span class="mono">{{ r.auth.spf.record }}</span>{% endif %}</td>
-    </tr>
-    <tr>
-      <td>DKIM</td>
-      <td><span class="pill {% if r.auth.dkim.status == 'pass' %}pass{% elif r.auth.dkim.status in ['fail'] %}fail{% elif r.auth.dkim.status in ['none','skipped'] %}none{% else %}warn{% endif %}">{{ r.auth.dkim.status }}</span></td>
-      <td>{{ r.auth.dkim.detail }}{% if r.auth.dkim.domain %}<br>d={{ r.auth.dkim.domain }}{% if r.auth.dkim.selector %} s={{ r.auth.dkim.selector }}{% endif %}{% endif %}</td>
-    </tr>
-    <tr>
-      <td>DMARC</td>
-      <td>{% if r.auth.dmarc.found %}<span class="pill {% if r.auth.dmarc.pass %}pass{% else %}fail{% endif %}">{% if r.auth.dmarc.pass %}pass{% else %}fail{% endif %}</span>{% else %}<span class="pill none">none</span>{% endif %}</td>
-      <td>{{ r.auth.dmarc.detail }}{% if r.auth.dmarc.record %}<br><span class="mono">{{ r.auth.dmarc.record }}</span>{% endif %}</td>
-    </tr>
-  </table>
-  {% if r.auth.auth_results_raw %}<p class="muted" style="font-size:12.5px;margin-top:10px">Recorded by the receiving server: <span class="mono">{{ r.auth.auth_results_raw[:400] }}</span></p>{% endif %}
-</div>
-
-<h2>Sender domain</h2>
-<div class="panel">
-  <div class="kv">
-    <div class="k">Domain</div><div class="v">{{ r.domain.from_domain or "-" }}{% if r.domain.free_mail %} <span class="pill warn">free mail</span>{% endif %}</div>
-    <div class="k">Registered on</div><div class="v">{{ r.domain.created[:10] if r.domain.created else ("unknown" if not r.domain.get("free_mail") else "-") }}{% if r.domain.age_days is not none %} ({{ r.domain.age_days }} days old){% endif %}</div>
-    <div class="k">Registrar</div><div class="v">{{ r.domain.registrar or "-" }}</div>
-    {% if r.domain.rdap_error %}<div class="k">Lookup note</div><div class="v muted">{{ r.domain.rdap_error }}</div>{% endif %}
-  </div>
-  {% if r.domain.lookalikes %}
-  <div style="margin-top:12px">
-    {% for l in r.domain.lookalikes %}
-    <div class="finding high"><div class="ft">Looks like {{ l.reference_name }} ({{ l.reference }})</div><div class="fd">{{ l.reasons|join("; ") }}</div></div>
-    {% endfor %}
-  </div>
-  {% endif %}
-</div>
-
-{% if r.payments.is_payment or r.payments.accounts %}
-<h2>Payment details</h2>
-<div class="panel">
-  <div class="kv">
-    <div class="k">Payment words</div><div class="v">{{ r.payments.keywords|join(", ") or "-" }}</div>
-    {% if r.payments.change_words %}<div class="k">Change request</div><div class="v">{{ r.payments.change_words|join(", ") }}</div>{% endif %}
-    {% if r.payments.amounts %}<div class="k">Amounts</div><div class="v">{% for a in r.payments.amounts %}{{ a.text }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endif %}
-    {% if r.payments.accounts %}<div class="k">Accounts</div><div class="v">{% for a in r.payments.accounts %}{{ a.account }}{% if a.bank %} ({{ a.bank }}){% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</div>{% endif %}
-    <div class="k">Supplier</div><div class="v">{{ r.payments.supplier or r.payments.claimed_supplier or "not in your saved list" }}</div>
-    {% if r.payments.bank_check.checked %}
-    <div class="k">Saved account</div><div class="v">{{ r.payments.bank_check.expected_account }} {% if r.payments.bank_check.match is sameas true %}<span class="pill pass">matches</span>{% elif r.payments.bank_check.match is sameas false %}<span class="pill fail">differs</span>{% endif %}</div>
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">01</span><h2>What Hold found</h2><span class="tail">{{ r.findings|length }} findings</span></div>
+    {% if r.findings %}
+    <div class="findings">
+      {% for f in r.findings %}
+      <div class="finding {{ f.severity }}">
+        <div class="ft"><span class="sev">{{ f.severity|upper }}</span>{{ f.title }}</div>
+        <div class="fd">{{ f.detail }}</div>
+        {% if f.advice %}<div class="fa"><b>What to do</b>{{ f.advice }}</div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="panel muted">No red flags in the checks that ran.</div>
     {% endif %}
-  </div>
-</div>
-{% endif %}
+  </section>
 
-{% if r.links %}
-<h2>Links in the email</h2>
-<div class="panel">
-  <table>
-    <tr><th>Domain</th><th>Link</th><th></th></tr>
-    {% for l in r.links[:8] %}
-    <tr><td>{{ l.domain or "-" }}</td><td class="mono">{{ l.url[:90] }}</td><td>{% if l.mismatch %}<span class="pill warn">differs</span>{% endif %}</td></tr>
-    {% endfor %}
-  </table>
-</div>
-{% endif %}
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">02</span><h2>The message</h2><span class="tail">As received</span></div>
+    <div class="panel">
+      <div class="rows">
+        <div class="row"><div class="rk">From</div><div class="rv">{{ r.email.from_name }} &lt;{{ r.email.from_addr }}&gt;</div></div>
+        <div class="row"><div class="rk">Reply-To</div><div class="rv">{{ r.email.reply_to_addr or "—" }}</div></div>
+        <div class="row"><div class="rk">Return-Path</div><div class="rv">{{ r.email.return_path or "—" }}</div></div>
+        <div class="row"><div class="rk">Subject</div><div class="rv">{{ r.email.subject or "(none)" }}</div></div>
+        <div class="row"><div class="rk">Date</div><div class="rv">{{ r.email.date or "—" }}</div></div>
+        <div class="row"><div class="rk">Sender IP</div><div class="rv mono">{{ r.email.sender_ip or "—" }}</div></div>
+        <div class="row"><div class="rk">Message-ID</div><div class="rv mono">{{ r.email.message_id or "—" }}</div></div>
+      </div>
+    </div>
+  </section>
 
-<h2>Evidence integrity</h2>
-<div class="panel">
-  <div class="kv">
-    <div class="k">SHA-256 of original</div><div class="v mono">{{ r.sha256 }}</div>
-    <div class="k">Custody log</div><div class="v">{% if r.custody_valid.ok %}<span class="pill pass">chain valid</span> {{ r.custody_valid.entries }} entries{% else %}<span class="pill fail">chain broken {{ r.custody_valid.reason }}</span>{% endif %}</div>
-  </div>
-  <table style="margin-top:12px">
-    <tr><th>#</th><th>Time (UTC)</th><th>Action</th><th>Detail</th></tr>
-    {% for e in r.custody %}
-    <tr><td>{{ e.seq }}</td><td class="mono">{{ e.time }}</td><td>{{ e.action }}</td><td style="font-size:13px">{{ e.detail }}</td></tr>
-    {% endfor %}
-  </table>
-</div>
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">03</span><h2>Email authentication</h2><span class="tail">Live DNS</span></div>
+    <div class="authgrid">
+      <div class="authcard">
+        <div class="an"><span>SPF</span><span class="pill {% if r.auth.spf.result == 'pass' %}pass{% elif r.auth.spf.result in ['fail','softfail','permerror'] %}fail{% elif r.auth.spf.result in ['none','skipped'] %}none{% else %}warn{% endif %}">{{ r.auth.spf.result }}</span></div>
+        <div class="ad">{{ r.auth.spf.detail }}</div>
+        {% if r.auth.spf.record %}<div class="ar mono">{{ r.auth.spf.record }}</div>{% endif %}
+      </div>
+      <div class="authcard">
+        <div class="an"><span>DKIM</span><span class="pill {% if r.auth.dkim.status == 'pass' %}pass{% elif r.auth.dkim.status == 'fail' %}fail{% elif r.auth.dkim.status in ['none','skipped'] %}none{% else %}warn{% endif %}">{{ r.auth.dkim.status }}</span></div>
+        <div class="ad">{{ r.auth.dkim.detail }}</div>
+        {% if r.auth.dkim.domain %}<div class="ar mono">d={{ r.auth.dkim.domain }}{% if r.auth.dkim.selector %} s={{ r.auth.dkim.selector }}{% endif %}</div>{% endif %}
+      </div>
+      <div class="authcard">
+        <div class="an"><span>DMARC</span>{% if r.auth.dmarc.found %}<span class="pill {% if r.auth.dmarc.pass %}pass{% else %}fail{% endif %}">{% if r.auth.dmarc.pass %}pass{% else %}fail{% endif %}</span>{% else %}<span class="pill none">none</span>{% endif %}</div>
+        <div class="ad">{{ r.auth.dmarc.detail }}</div>
+        {% if r.auth.dmarc.record %}<div class="ar mono">{{ r.auth.dmarc.record }}</div>{% endif %}
+      </div>
+    </div>
+    {% if r.auth.auth_results_raw %}
+    <div class="panel" style="margin-top:12px">
+      <div class="rk mono" style="font-size:11px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Recorded by the receiving mail server</div>
+      <div class="mono" style="font-size:11.5px;color:var(--muted);overflow-wrap:anywhere">{{ r.auth.auth_results_raw[:400] }}</div>
+    </div>
+    {% endif %}
+  </section>
 
-<h2>Body text</h2>
-<div class="excerpt">{{ r.body_excerpt }}</div>
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">04</span><h2>Sender domain</h2><span class="tail">RDAP registry</span></div>
+    <div class="panel">
+      <div class="rows">
+        <div class="row"><div class="rk">Domain</div><div class="rv mono">{{ r.domain.from_domain or "—" }}{% if r.domain.free_mail %} <span class="pill warn" style="margin-left:6px">free mail</span>{% endif %}</div></div>
+        <div class="row"><div class="rk">Registered on</div><div class="rv">{% if r.domain.created %}{{ r.domain.created[:10] }}{% if r.domain.age_days is not none %} — {{ r.domain.age_days }} days old{% endif %}{% elif r.domain.free_mail %}—{% else %}Not found in RDAP{% endif %}</div></div>
+        <div class="row"><div class="rk">Registrar</div><div class="rv">{{ r.domain.registrar or "—" }}</div></div>
+        {% if r.domain.rdap_error %}<div class="row"><div class="rk">Lookup note</div><div class="rv muted">{{ r.domain.rdap_error }}</div></div>{% endif %}
+      </div>
+      {% if r.domain.lookalikes %}
+      <div class="findings" style="margin-top:14px">
+        {% for l in r.domain.lookalikes %}
+        <div class="finding high">
+          <div class="ft"><span class="sev">HIGH</span>Looks like {{ l.reference_name }} ({{ l.reference }})</div>
+          <div class="fd">{{ l.reasons|join("; ") }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </section>
+
+  {% if r.payments.is_payment or r.payments.accounts %}
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">05</span><h2>Payment details</h2><span class="tail">Account check</span></div>
+    <div class="panel">
+      <div class="rows">
+        <div class="row"><div class="rk">Payment words</div><div class="rv">{{ r.payments.keywords|join(", ") or "—" }}</div></div>
+        {% if r.payments.change_words %}<div class="row"><div class="rk">Change request</div><div class="rv">{{ r.payments.change_words|join(", ") }}</div></div>{% endif %}
+        {% if r.payments.amounts %}<div class="row"><div class="rk">Amounts</div><div class="rv">{% for a in r.payments.amounts %}{{ a.text }}{% if not loop.last %}, {% endif %}{% endfor %}</div></div>{% endif %}
+        {% if r.payments.accounts %}<div class="row"><div class="rk">Accounts in email</div><div class="rv mono">{% for a in r.payments.accounts %}{{ a.account }}{% if a.bank %} ({{ a.bank }}){% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</div></div>{% endif %}
+        <div class="row"><div class="rk">Supplier</div><div class="rv">{{ r.payments.supplier or r.payments.claimed_supplier or "Not in your saved list" }}</div></div>
+        {% if r.payments.bank_check.checked %}
+        <div class="row"><div class="rk">Saved account</div><div class="rv"><span class="mono">{{ r.payments.bank_check.expected_account }}</span> {% if r.payments.bank_check.match is sameas true %}<span class="pill pass" style="margin-left:6px">matches</span>{% elif r.payments.bank_check.match is sameas false %}<span class="pill fail" style="margin-left:6px">differs</span>{% endif %}</div></div>
+        {% endif %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if r.links %}
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">06</span><h2>Links in the email</h2><span class="tail">{{ r.links|length }} found</span></div>
+    <div class="panel">
+      <div class="rows">
+        {% for l in r.links[:8] %}
+        <div class="row">
+          <div class="rk">{{ l.domain or "unknown" }}{% if l.mismatch %} <span class="pill warn" style="margin-left:4px">differs</span>{% endif %}</div>
+          <div class="rv mono" style="font-size:12px;color:var(--muted)">{{ l.url[:160] }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">07</span><h2>Evidence integrity</h2><span class="tail">Sealed</span></div>
+    <div class="panel">
+      <div class="rows" style="margin-bottom:14px">
+        <div class="row"><div class="rk">SHA-256 of original</div><div class="rv"><div class="hashbox">{{ r.sha256 }}</div></div></div>
+        <div class="row"><div class="rk">Custody log</div><div class="rv">{% if r.custody_valid.ok %}<span class="pill pass">chain valid</span>{% else %}<span class="pill fail">chain broken — {{ r.custody_valid.reason }}</span>{% endif %} <span class="muted" style="margin-left:6px">{{ r.custody_valid.entries }} entries, each carrying the hash of the one before it</span></div></div>
+      </div>
+      <div class="timeline">
+        {% for e in r.custody %}
+        <div class="tl">
+          <div class="tn">{{ "%02d"|format(e.seq) }}</div>
+          <div>
+            <div class="ta"><span class="tact">{{ e.action }}</span><span class="tt">{{ e.time }}</span></div>
+            <div class="td">{{ e.detail }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section style="padding-top:40px">
+    <div class="sec-head"><span class="num">08</span><h2>Body text</h2><span class="tail">First 1500 characters</span></div>
+    <div class="excerpt">{{ r.body_excerpt }}</div>
+  </section>
+</div>
 {% endblock %}

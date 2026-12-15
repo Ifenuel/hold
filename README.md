@@ -1,6 +1,6 @@
 # Hold
 
-Hold checks an email before money leaves. You give it the full message with its headers. It checks SPF, DKIM and DMARC, looks at how old the sender domain is and how close it is to a domain you already trust, finds the bank account in the message, and compares that account with the one you saved for that supplier. Then it keeps the proof: the original email by its SHA-256 hash, a hash-chained custody log, and a PDF evidence pack you can send to your bank, a lawyer or the police.
+Hold checks an email before money leaves. The page explains the problem, the aim and the checks, and lets you run a real email through it. You give it the full message with its headers. It checks SPF, DKIM and DMARC, looks at how old the sender domain is and how close it is to a domain you already trust, finds the bank account in the message, and compares that account with the one you saved for that supplier. Then it keeps the proof: the original email by its SHA-256 hash, a hash-chained custody log, and a PDF evidence pack you can send to your bank, a lawyer or the police.
 
 I built this because business email compromise is the second costliest crime type in the FBI's 2025 report and the top route for payments fraud in the AFP survey. Small firms in Nigeria and across Africa have no one to check a message for them.
 
@@ -98,9 +98,11 @@ The `demo` folder has three real phishing emails from the PhishingPot research d
 - `GET /case/{id}/report.json` the JSON report
 - `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`
 
-## Limits
+## What v0.1 does not do yet
 
-Hold checks one email at a time. It does not connect to a mailbox or block mail at the gateway yet. An automated check is evidence to support a decision, not a legal finding. When money is on the line, call the person on the number you already have.
+I checked one email at a time for now. Hold does not connect to a mailbox and does not block mail at a gateway yet. It does not call the supplier for you either. RDAP registration data is missing for some domain endings, and the supplier list starts empty until you add the people you pay. An automated check gives you evidence to support a decision; it is not a legal finding. When money is on the line, call the person on the number you already have.
+
+Next, using the same custody code and report format: a first-response kit for small hospitals hit by ransomware or a patient-record leak, a mailbox add-in, a lookalike radar for your own domain, and a bank recall letter built from the pack.
 
 ## Sources
 
