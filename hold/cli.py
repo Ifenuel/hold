@@ -63,6 +63,7 @@ def main(argv=None) -> int:
     vb.add_argument("--email", required=True)
     vb.add_argument("--password", required=True)
     vb.add_argument("--data-dir", default=None)
+    vb.add_argument("--copy-to", default=None, help="second folder or mounted USB drive for the backup copy")
 
     sv = sub.add_parser("serve", help="run the local web app")
     sv.add_argument("--host", default="127.0.0.1")
@@ -122,8 +123,10 @@ def main(argv=None) -> int:
                 if not actor:
                     print("Wrong email or password.")
                     return 1
-                info = v.backup(actor)
+                info = v.backup(actor, copy_dir=args.copy_to)
                 print("Backup written: %s (%s bytes)" % (info["file"], info["bytes"]))
+                if info.get("copied_to"):
+                    print("Copy written: %s" % info["copied_to"])
             else:
                 vp.print_help()
         except VaultError as exc:

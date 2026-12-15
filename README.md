@@ -116,7 +116,15 @@ What the vault does about each part of the CIA triad:
 - Integrity: every edit makes a new version and keeps the old one. Each version carries a SHA-256 hash and is checked before it is read. Every sign-in, view, save, export and backup is appended to an audit log where each entry carries the hash of the one before it.
 - Availability: one command makes an encrypted backup. Restore checks the backup hash and writes a verified copy. The audit page shows the chain state and the last backup time.
 
-What the vault does not do yet: it checks one clinic at a time, does not send a backup off the machine on its own, and the case export is JSON. Scheduled off-site backup, PDF case export and a Postgres option for large hospitals come next.
+The vault also exports a patient case as PDF and JSON. The backup command can write a second copy to a mounted USB drive or another folder with `--copy-to`. For a large hospital, set `HOLD_VAULT_DB_URL` to a Postgres connection string; the vault then keeps its tables in the `hold_vault` schema. Backup and restore use the local SQLite file, so a Postgres install needs the database's own backup tool.
+
+To run a daily backup automatically, add this line to the server's crontab:
+
+```
+0 22 * * * cd /srv/hold && python -m hold.cli vault backup --email admin@yourclinic.com --password "$HOLD_ADMIN_PASSWORD" --copy-to /mnt/backup >> /var/log/hold-backup.log 2>&1
+```
+
+What the vault does not do yet: it checks one clinic at a time and does not run a full scheduled backup service by itself.
 
 ## How it did on real emails
 

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -75,6 +76,106 @@ CREATE TABLE IF NOT EXISTS backups (
 """
 
 
+PG_SCHEMA = """
+CREATE SCHEMA IF NOT EXISTS hold_vault;
+CREATE TABLE IF NOT EXISTS hold_vault.users (
+    id SERIAL PRIMARY KEY,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    salt BYTEA NOT NULL,
+    pw_hash BYTEA NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hold_vault.patients (
+    id SERIAL PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hold_vault.versions (
+    id SERIAL PRIMARY KEY,
+    patient_code TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    nonce BYTEA NOT NULL,
+    ciphertext BYTEA NOT NULL,
+    sha256 TEXT NOT NULL,
+    author TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    UNIQUE(patient_code, version)
+);
+CREATE TABLE IF NOT EXISTS hold_vault.audit (
+    id SERIAL PRIMARY KEY,
+    ts TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    prev_hash TEXT NOT NULL,
+    hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hold_vault.backups (
+    id SERIAL PRIMARY KEY,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    created_by TEXT NOT NULL
+);
+"""
+
+
+class _PgCursor:
+    def __init__(self, cur):
+        self.cur = cur
+
+    def fetchone(self):
+        return self.cur.fetchone()
+
+    def fetchall(self):
+        return self.cur.fetchall()
+
+
+class PgConn:
+    """Small wrapper so the same SQL runs on Postgres (schema hold_vault)."""
+
+    def __init__(self, dsn: str):
+        import psycopg2
+        from psycopg2.extras import RealDictCursor
+
+        self.dsn = dsn
+        self.con = psycopg2.connect(dsn, connect_timeout=10, cursor_factory=RealDictCursor)
+
+    def execute(self, sql: str, params=()):
+        sql = re.sub(r"\b(FROM|INTO|UPDATE|JOIN)\s+(users|patients|versions|audit|backups)\b", r"\1 hold_vault.\2", sql)
+        cur = self.con.cursor()
+        cur.execute(sql.replace("?", "%s"), params)
+        return _PgCursor(cur)
+
+    def executescript(self, script: str):
+        cur = self.con.cursor()
+        cur.execute(script.format(schema="hold_vault"))
+
+    def commit(self):
+        self.con.commit()
+
+    def rollback(self):
+        self.con.rollback()
+
+    def close(self):
+        self.con.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type:
+            self.con.rollback()
+        else:
+            self.con.commit()
+        self.con.close()
+
+
 class VaultError(Exception):
     def __init__(self, message: str, status: int = 400):
         super().__init__(message)
@@ -121,11 +222,19 @@ class Vault:
         self.data_dir = Path(data_dir) if data_dir else config.DATA_DIR
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "vault.db"
+        self.db_url = os.environ.get("HOLD_VAULT_DB_URL", "").strip()
         self.key = load_key(self.data_dir, key)
-        with self.connect() as con:
-            con.executescript(SCHEMA)
+        if self.db_url:
+            model = PG_SCHEMA.replace("hold_vault", "{schema}")
+            with self.connect() as con:
+                con.executescript(model)
+        else:
+            with self.connect() as con:
+                con.executescript(SCHEMA)
 
-    def connect(self) -> sqlite3.Connection:
+    def connect(self):
+        if self.db_url:
+            return PgConn(self.db_url)
         con = sqlite3.connect(str(self.db_path), timeout=10)
         con.row_factory = sqlite3.Row
         return con
@@ -143,8 +252,10 @@ class Vault:
             con.execute("INSERT INTO users (email, name, role, salt, pw_hash, created_at) VALUES (?,?,?,?,?,?)",
                         (email, name.strip() or email, role, salt, _hash_password(password, salt), _now()))
             con.commit()
-        except sqlite3.IntegrityError:
-            raise VaultError("That email already has an account.")
+        except Exception as exc:
+            if exc.__class__.__name__ == "IntegrityError":
+                raise VaultError("That email already has an account.")
+            raise
         finally:
             con.close()
         self.append_audit(actor or "system", "user_created", email, "role=" + role)
@@ -303,6 +414,8 @@ class Vault:
     # --- backup and restore ---
     def backup(self, actor: dict, copy_dir: str | None = None) -> dict:
         self._allowed(actor, "backup")
+        if self.db_url:
+            raise VaultError("Backup uses the installed server with the local SQLite file. This demo runs on the shared database.", 400)
         out_dir = self.data_dir / "backups"
         out_dir.mkdir(parents=True, exist_ok=True)
         tmp = out_dir / "vault-snapshot.db"
@@ -336,6 +449,8 @@ class Vault:
 
     def restore(self, actor: dict, backup_file: str) -> dict:
         self._allowed(actor, "backup")
+        if self.db_url:
+            raise VaultError("Restore uses the installed server with the local SQLite file. This demo runs on the shared database.", 400)
         path = self.data_dir / "backups" / Path(backup_file).name
         if not path.exists():
             raise VaultError("Backup file not found.", 404)
