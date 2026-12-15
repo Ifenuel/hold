@@ -335,7 +335,9 @@ def test_web_pages_and_evidence(tmp_path):
     js = c.get(loc + "/report.json").json()
     assert js["sha256"] == parse_email(raw("real-payment-lure.eml")).sha256
     r = c.post("/check", data={"raw": "hello", "csrf_token": tok}, follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"].startswith("/?error=")
+    assert r.status_code == 303 and r.headers["location"].startswith("/case/H-")
+    r2 = c.post("/check", data={"raw": "", "csrf_token": tok}, follow_redirects=False)
+    assert r2.status_code == 303 and r2.headers["location"].startswith("/?error=") and r2.headers["location"].endswith("#check")
     # suppliers
     pt = c.get("/suppliers")
     tok2 = _re.search(r'name="csrf_token" value="([^"]+)"', pt.text).group(1)
@@ -2113,3 +2115,42 @@ def test_call_transcripts_for_otp_digits_card_details_and_remote_access_are_held
     assert r3["verdict"] == "HOLD" and "remote_access" in [f["code"] for f in r3["findings"]]
     good = "Hello, this is Tunde from Acme Supplies. The invoice for 850,000 naira is due on Friday. Please confirm if you received it by email."
     assert analyze_message(good, kind="call")["verdict"] == "OK"
+
+
+def test_ip_provider_uses_real_network_name(monkeypatch):
+    from hold.iploc import lookup_ip
+    import httpx
+    class FakeResp:
+        status_code = 200
+        def json(self):
+            return {"success": True, "city": "Paris", "region": "Ile-de-France", "country": "France",
+                    "connection": {"asn": 200484, "isp": "Brevo SAS", "org": "IP addresses are assigned statically", "domain": "brevo.com"},
+                    "security": {"proxy": False, "vpn": False, "tor": False, "relay": False}}
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: FakeResp())
+    r = lookup_ip("77.32.148.28")
+    assert r["ok"] is True
+    assert r["provider"] == "Brevo SAS"
+    assert r["datacenter"] is True
+    assert "email delivery service" in r["note"] and "Brevo SAS" in r["note"]
+
+
+def test_headerless_paste_is_checked_with_clear_note():
+    from hold.engine import analyze
+    r = analyze(b"Dear customer, sign in and verify your password now: http://gtbank-verify-login.example/restore", suppliers=[], online=False)
+    assert r["verdict"] == "CHECK"
+    codes = [f["code"] for f in r["findings"]]
+    assert "no_headers" in codes
+    note = [f for f in r["findings"] if f["code"] == "no_headers"][0]
+    assert "From header" in note["detail"]
+
+
+def test_bank_impersonation_names_the_bank_and_domain():
+    from hold.engine import analyze
+    eml = b'From: "GTBank Security" <odunayoawoyo@12184529.brevosend.com>\r\nSubject: Urgent: GTBank login blocked\r\nDate: Tue, 15 Dec 2026 15:18:34 +0000\r\nMessage-ID: <gt@example.com>\r\n\r\nDear customer, verify your password now: http://gtbank-verify-login.example/restore'
+    r = analyze(eml, suppliers=[], online=False)
+    assert r["verdict"] == "HOLD"
+    assert r["headline"] == "This is not from GTBank. Do not click or reply."
+    assert any("used the GTBank name" in x and "12184529.brevosend.com" in x for x in r["summary"])
+    f = [x for x in r["findings"] if x["code"] == "bank_name_mismatch"][0]
+    assert f["title"].startswith("The display name says GTBank, but the domain is")
+    assert "GTBank does not send from 12184529.brevosend.com" in f["detail"]

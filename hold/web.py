@@ -169,11 +169,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             data = raw.encode("utf-8", errors="replace")
             name = "pasted-email.eml"
         if not data:
-            return RedirectResponse("/?error=Add+an+email+file+or+paste+the+email", status_code=303)
+            return RedirectResponse("/?error=Add+an+email+file+or+paste+the+email#check", status_code=303)
         if len(data) > MAX_BYTES:
-            return RedirectResponse("/?error=That+file+is+too+big.+Keep+it+under+2+MB", status_code=303)
-        if b"From:" not in data[:20000] and b"from:" not in data[:20000]:
-            return RedirectResponse("/?error=That+does+not+look+like+a+full+email+with+headers.+Download+the+original+.eml", status_code=303)
+            return RedirectResponse("/?error=That+file+is+too+big.+Keep+it+under+2+MB#check", status_code=303)
         actor = _team_actor(request)
         org_id = ""
         subject = ""

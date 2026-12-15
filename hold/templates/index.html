@@ -237,7 +237,7 @@
         </div>
         <div class="form-card reveal d1">
           <div class="form-top"><span>HOLD / CHECK</span><b>CHECKS RUN LIVE</b></div>
-          {% if error %}<div class="alert" role="alert">{{ error }}</div>{% endif %}
+          <div class="alert" id="check-error" role="alert"{% if not error %} hidden{% endif %}>{{ error or "" }}</div>
           <form method="post" action="/check" enctype="multipart/form-data">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="field">
@@ -250,7 +250,7 @@
             <div class="field">
               <label for="raw">Or paste the full email, headers first</label>
               <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;Date: Tue, 15 Dec 2026 09:00:00 +0100&#10;..."></textarea>
-              <div class="hint">Paste the whole message: From, Reply-To, Subject and the rest. Without headers the mail checks cannot run.</div>
+              <div class="hint">Paste the whole message: From, Reply-To, Subject and the rest. With no headers, Hold checks the words and links only and says so.</div>
             </div>
             <div class="field">
               <label for="password">Password for a locked PDF or Office file (optional)</label>

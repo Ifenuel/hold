@@ -161,4 +161,33 @@
       next.focus(); next.click();
     });
   });
+
+  // Email check form: clear message near the form, and a busy state while checks run
+  var checkForm = document.querySelector('form[action="/check"]');
+  if (checkForm) {
+    var rawBox = checkForm.querySelector('#raw');
+    var fileBox = checkForm.querySelector('#file');
+    var checkBtn = checkForm.querySelector('button[type="submit"]');
+    checkForm.addEventListener('submit', function (e) {
+      var hasFile = fileBox && fileBox.files && fileBox.files.length > 0;
+      var hasText = rawBox && rawBox.value.trim().length > 0;
+      var err = document.getElementById('check-error');
+      if (!hasFile && !hasText) {
+        e.preventDefault();
+        if (err) {
+          err.textContent = 'Add an email file or paste the email first.';
+          err.hidden = false;
+          err.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+        return;
+      }
+      if (err) err.hidden = true;
+      if (checkBtn) {
+        checkBtn.disabled = true;
+        checkBtn.setAttribute('aria-busy', 'true');
+        checkBtn.innerHTML = 'Checking the email…';
+      }
+    });
+  }
 })();
+

@@ -8,7 +8,31 @@ _DATACENTER_WORDS = (
     "google", "amazon", "aws", "microsoft", "azure", "cloudflare", "digitalocean", "ovh",
     "hetzner", "m247", "leaseweb", "vultr", "akamai", "fastly", "oracle", "alibaba",
     "tencent", "linode", "contabo", "scaleway", "mailgun", "sendgrid", "brevo", "mailchimp",
+    "postmark", "amazon ses", "constant contact", "klaviyo", "hubspot", "zoho", "sparkpost",
 )
+_MAIL_WORDS = ("mail", "postmark", "brevo", "sendgrid", "mailgun", "mailchimp", "amazon ses", "smtp", "campaign", "klaviyo", "hubspot", "sparkpost")
+_GENERIC_ORG = (
+    "ip addresses are assigned", "ip address is assigned", "assigned statically", "assigned dynamically",
+    "static ip", "dynamic ip", "not available", "unknown", "private", "reserved",
+)
+
+
+def _provider_name(conn: dict) -> str:
+    """Pick the real network name, not a generic allocation note."""
+    for key in ("isp", "org", "domain"):
+        value = str(conn.get(key) or "").strip()
+        if not value:
+            continue
+        low = value.lower()
+        if any(word in low for word in _GENERIC_ORG):
+            continue
+        return value
+    return ""
+
+
+def _is_mail_network(name: str) -> bool:
+    low = (name or "").lower()
+    return any(word in low for word in _MAIL_WORDS)
 
 
 def lookup_ip(ip: str, timeout: float = 3.0) -> dict:
@@ -40,7 +64,7 @@ def lookup_ip(ip: str, timeout: float = 3.0) -> dict:
         return dict(base)
     conn = data.get("connection") or {}
     sec = data.get("security") or {}
-    provider = conn.get("org") or conn.get("isp") or conn.get("domain") or ""
+    provider = _provider_name(conn)
     base.update({
         "ok": True,
         "city": data.get("city") or "",
@@ -54,8 +78,10 @@ def lookup_ip(ip: str, timeout: float = 3.0) -> dict:
     note = "Approximate network location. It is not proof of a person's address. A VPN, proxy or shared network can change it."
     if base["proxy"]:
         note = "This IP is marked as a VPN, proxy or relay exit. The location shown belongs to that network, not the sender."
+    elif base["datacenter"] and _is_mail_network(provider):
+        note = "This IP belongs to %s, an email delivery service. The message was sent through this service, not from the sender's own server. The city is only an estimate." % provider
     elif base["datacenter"]:
-        note = "This IP belongs to a hosting, mail or data-centre provider. It can hide the sender's real location. The city is only an estimate."
+        note = "This IP belongs to %s, a hosting or data-centre provider. It can hide the sender's real location. The city is only an estimate." % (provider or "a hosting provider")
     base["note"] = note
     _CACHE[ip] = base
     return dict(base)

@@ -86,6 +86,24 @@ def _finding(code: str, severity: str, title: str, detail: str, advice: str = ""
     return {"code": code, "severity": severity, "title": title, "detail": detail, "advice": advice}
 
 
+_BANK_BRANDS = {
+    "gtbank": "GTBank", "uba": "UBA", "fcmb": "FCMB", "cbn": "CBN", "nibss": "NIBSS",
+    "opay": "OPay", "palmpay": "PalmPay", "kuda": "Kuda", "moniepoint": "Moniepoint",
+    "paystack": "Paystack", "flutterwave": "Flutterwave", "interswitch": "Interswitch",
+    "fidelity bank": "Fidelity Bank", "access bank": "Access Bank", "zenith bank": "Zenith Bank",
+    "first bank": "First Bank", "union bank": "Union Bank", "sterling bank": "Sterling Bank",
+    "wema bank": "Wema Bank", "stanbic": "Stanbic", "polaris bank": "Polaris Bank",
+    "ecobank": "Ecobank", "jaiz bank": "Jaiz Bank", "providus bank": "Providus Bank",
+    "keystone bank": "Keystone Bank", "unity bank": "Unity Bank", "carbon": "Carbon",
+    "fairmoney": "FairMoney", "united bank for africa": "United Bank for Africa",
+    "guaranty trust": "Guaranty Trust", "central bank of nigeria": "Central Bank of Nigeria",
+}
+
+
+def _brand(name: str) -> str:
+    return _BANK_BRANDS.get((name or "").lower(), (name or "").title())
+
+
 def envelope_from_domain(addr: str) -> str:
     return (addr or "").rsplit("@", 1)[-1].lower() if "@" in (addr or "") else (addr or "(unknown)")
 
@@ -102,6 +120,11 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "Hold could not read the headers. Send the full email with all headers, not a forward.",
                                  "Download the original message with its headers and check again."))
         return _report(doc, findings, {}, {}, filename=filename, online=online)
+
+    if not (doc.from_addr or doc.from_domain):
+        findings.append(_finding("no_headers", "medium", "Hold could not read the sender from this paste",
+                                 "The text has no From header. SPF, DKIM, DMARC and sender domain checks did not run. Hold checked the words, links and files only.",
+                                 "Paste the full email with all headers, or upload the original .eml file, to check the real sender."))
 
     # Payment facts first; other checks use them.
     pw = find_payment_words(doc.subject, doc.body_text)
@@ -241,16 +264,20 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
 
     # Display name claims.
     bank_claims = bank_name_in(doc.from_name)
+    bank_brand = ""
     for b in bank_claims:
+        brand = _brand(b)
         if is_free_mail(doc.from_domain):
-            findings.append(_finding("bank_name_free_mail", "high", "The display name says %s, but the email is a free mail account" % b.title(),
-                                     "From: %s. A bank does not write to customers from a free email account." % doc.from_addr,
-                                     "Do not click, reply or pay. Contact your bank through its app."))
+            findings.append(_finding("bank_name_free_mail", "high", "The display name says %s, but the email is a free mail account" % brand,
+                                     "From: %s. %s does not write to customers from a free email account." % (doc.from_addr, brand),
+                                     "Do not click, reply or pay. Open the %s app or call the number on your card." % brand))
+            bank_brand = brand
             break
         if b.replace(" ", "") not in doc.from_domain and b not in doc.from_domain:
-            findings.append(_finding("bank_name_mismatch", "high", "The display name says %s, but the domain is %s" % (b.title(), doc.from_domain),
-                                     "From: %s." % doc.from_addr,
-                                     "The name is being used to gain trust. Check the real domain."))
+            findings.append(_finding("bank_name_mismatch", "high", "The display name says %s, but the domain is %s" % (brand, doc.from_domain),
+                                     "From: %s. %s does not send from %s." % (doc.from_addr, brand, doc.from_domain),
+                                     "Do not click, reply or pay. Open the %s app or call the number on your card." % brand))
+            bank_brand = brand
             break
 
     if claimed_supplier and not matched_supplier:
@@ -531,7 +558,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     }
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
                                          "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts,
-                                         "link_scans": link_scans, "ai_style": ai_style},
+                                         "link_scans": link_scans, "ai_style": ai_style,
+                                         "impersonation": {"brand": bank_brand, "domain": doc.from_domain} if bank_brand else {}},
                    filename=filename, online=online)
 
 
@@ -539,9 +567,12 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
     score = sum(SEVERITY_WEIGHT.get(f["severity"], 0) for f in findings)
     highs = [f for f in findings if f["severity"] == "high"]
     mediums = [f for f in findings if f["severity"] == "medium"]
+    impersonation = (extra or {}).get("impersonation") or {}
     if highs or score >= 40:
         verdict = "HOLD"
         headline = "Stop. Do not pay or reply."
+        if impersonation.get("brand"):
+            headline = "This is not from %s. Do not click or reply." % impersonation["brand"]
     elif score >= 15:
         verdict = "CHECK"
         headline = "Be careful. Confirm by phone first."
@@ -559,6 +590,8 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
     issues = len(findings)
     summary = []
     if verdict == "HOLD":
+        if impersonation.get("brand"):
+            summary.append("The sender used the %s name, but the message came from %s." % (impersonation["brand"], impersonation.get("domain") or "another domain"))
         summary.append("%d red flag%s found. The message looks like fraud." % (issues, "" if issues == 1 else "s"))
     elif verdict == "CHECK":
         summary.append("%d warning%s found. Do not act until you confirm." % (issues, "" if issues == 1 else "s"))
