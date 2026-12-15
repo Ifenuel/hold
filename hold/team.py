@@ -17,6 +17,8 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from . import mailer
+
 PLANS = {
     "free": {"name": "Free", "price": "$0", "checks": 25, "members": 2, "suppliers": 3, "watches": 1, "api_keys": 1},
     "team": {"name": "Team", "price": "$49 / month", "checks": 1000, "members": 10, "suppliers": 50, "watches": 10, "api_keys": 5},
@@ -538,6 +540,15 @@ class Team:
                 "kind": kind, "severity": severity, "title": title, "body": body, "created_at": now,
                 "report_url": "https://hold-woad.vercel.app/case/%s" % case_id if case_id else "",
             })
+        if deliver and org and org.get("alert_email"):
+            try:
+                mail = mailer.send_alert_email(org, title, body, case_id)
+                if mail.get("sent"):
+                    delivery = (delivery + "; " if delivery else "") + "email sent"
+                elif mail.get("skipped"):
+                    delivery = (delivery + "; " if delivery else "") + "email skipped: %s" % mail["skipped"]
+            except Exception as exc:
+                delivery = (delivery + "; " if delivery else "") + "email failed: %s" % str(exc)[:160]
         aid = self._insert(
             "INSERT INTO org_alerts (org_id, case_id, kind, severity, title, body, delivery, created_at, read) VALUES (?,?,?,?,?,?,?,?,?)",
             (org_id, case_id or "", kind[:40], severity[:20], title[:300], (body or "")[:4000], delivery[:300], now, 0),

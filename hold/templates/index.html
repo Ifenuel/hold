@@ -170,19 +170,6 @@
     </div>
   </section>
 
-  {% if cases %}
-  <section>
-    <div class="sec-head"><span class="num">09</span><h2>Recent checks</h2><span class="tail">This instance</span></div>
-    <div class="list">
-      {% for c in cases %}
-      <div class="case-row">
-        <a href="/case/{{ c.id }}">{{ c.filename or "pasted email" }}</a>
-        <span class="pill {% if c.verdict == 'HOLD' %}fail{% elif c.verdict == 'CHECK' %}warn{% else %}pass{% endif %}">{{ c.verdict }}</span>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
-  {% endif %}
 
 </div>
 {% endblock %}

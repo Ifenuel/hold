@@ -19,7 +19,7 @@ from .recall import build_recall_letter
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 
-from . import config
+from . import config, mailer
 from .service import Hold
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import Team, TeamError, PLANS
@@ -135,7 +135,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/", response_class=HTMLResponse)
     def index(request: Request, error: str = ""):
-        return templates.TemplateResponse(request, "index.html", _ctx(request, cases=hold.cases(8), suppliers=hold.suppliers(), error=error))
+        return templates.TemplateResponse(request, "index.html", _ctx(request, suppliers=hold.suppliers(), error=error))
 
     def _csrf_fail(request: Request, given: str):
         if not given or not hmac.compare_digest(given, request.cookies.get("hold_csrf", "")):
@@ -492,7 +492,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except TeamError as exc:
             return templates.TemplateResponse(request, "team_login.html",
                                               _ctx(request, msg="", err=str(exc), plan_note=""), status_code=exc.status)
-        resp = RedirectResponse("/team?msg=Workspace+created.+Add+a+watch+or+check+an+email.", status_code=303)
+        note = ""
+        try:
+            welcome = mailer.send_welcome_email(org, user)
+            mailer.send_signup_notice(org, user)
+            if welcome.get("sent"):
+                note = " Check your email for the welcome message."
+        except Exception:
+            pass
+        resp = RedirectResponse("/team?msg=" + quote_plus("Workspace created. Add a watch or check an email." + note), status_code=303)
         return _set_team_cookie(resp, user, request)
 
     @app.post("/team/login")

@@ -1249,3 +1249,60 @@ def test_vault_rejects_bad_clinical_dates_and_explains_duplicate_staff(tmp_path)
     assert "already has an account" in page.text
     b = c.post("/vault/backup", data={"csrf_token": tok}, follow_redirects=False)
     assert b.status_code == 303
+
+
+# --- Brevo email ---
+
+def test_mailer_skips_without_key(monkeypatch):
+    from hold import mailer
+    monkeypatch.delenv("HOLD_BREVO_API_KEY", raising=False)
+    out = mailer.send_email("a@example.com", "Hi", "<p>Hi</p>")
+    assert out["sent"] is False
+    assert "HOLD_BREVO_API_KEY" in out["skipped"]
+
+
+def test_mailer_posts_to_brevo(monkeypatch):
+    from hold import mailer
+    monkeypatch.setenv("HOLD_BREVO_API_KEY", "test-key")
+    monkeypatch.setenv("HOLD_MAIL_FROM", "sender@example.com")
+    seen = {}
+
+    class Resp:
+        status_code = 201
+        content = b'{"messageId":"<abc@example.com>"}'
+        text = ""
+
+        def json(self):
+            return {"messageId": "<abc@example.com>"}
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        seen.update({"url": url, "json": json, "headers": headers})
+        return Resp()
+
+    monkeypatch.setattr(mailer.httpx, "post", fake_post)
+    out = mailer.send_email("a@example.com", "Hi", "<p>Hi</p>", "Hi", ["hold-test"])
+    assert out["sent"] is True
+    assert out["message_id"] == "<abc@example.com>"
+    assert seen["url"] == mailer.BREVO_URL
+    assert seen["headers"]["api-key"] == "test-key"
+    assert seen["json"]["sender"]["email"] == "sender@example.com"
+    assert seen["json"]["to"] == [{"email": "a@example.com"}]
+    assert seen["json"]["tags"] == ["hold-test"]
+
+
+def test_mailer_raises_on_brevo_error(monkeypatch):
+    from hold import mailer
+    monkeypatch.setenv("HOLD_BREVO_API_KEY", "test-key")
+
+    class Resp:
+        status_code = 401
+        content = b'{"message":"bad key"}'
+        text = '{"message":"bad key"}'
+
+    monkeypatch.setattr(mailer.httpx, "post", lambda *a, **k: Resp())
+    try:
+        mailer.send_email("a@example.com", "Hi", "<p>Hi</p>")
+    except mailer.MailError as exc:
+        assert "401" in str(exc)
+    else:
+        raise AssertionError("MailError not raised")
