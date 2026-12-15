@@ -101,6 +101,7 @@
     {% if error %}<div class="alert">{{ error }}</div>{% endif %}
     <div class="panel">
       <form method="post" action="/check" enctype="multipart/form-data" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div>
           <label for="file">Original email file (.eml)</label>
           <input id="file" type="file" name="file" accept=".eml,.txt,message/rfc822">
@@ -162,7 +163,7 @@
       </div>
       <div class="card">
         <span class="tag">Next</span>
-        <h3>Hospital first-response kit</h3>
+        <h3><a href="/hospitals">Hospital checks</a></h3>
         <p>The same evidence code goes into a first-response kit for small hospitals hit by ransomware or a patient-record leak. In 2025 African healthcare faced about 3,575 cyberattacks a week, up 38%, and Nigerian private hospitals are among the most targeted. The kit runs offline from a USB stick, images a machine, and writes the same custody log. After that: a mailbox add-in, a lookalike radar for your own domain, and a bank recall letter built from the pack.</p>
       </div>
     </div>

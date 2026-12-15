@@ -235,6 +235,29 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "It starts with 'Dear customer' or similar instead of your name.",
                                  "A real supplier you pay already knows your name."))
 
+    # Extortion, stolen patient data and staff password lures.
+    low_text = (doc.subject + "\n" + doc.body_text).lower()
+    health_terms = ["patient record", "patient data", "medical record", "patient information", "health record", "hospital record", "clinic record"]
+    leak_terms = ["leak", "publish", "release the data", "sell the data", "sell your data", "expose", "ransom", "bitcoin", "btc", "usdt", "crypto", "pay within", "pay us", "payment", "encrypted"]
+    if any(t in low_text for t in health_terms) and any(t in low_text for t in leak_terms):
+        findings.append(_finding("health_data_threat", "high", "The email threatens to leak patient records",
+                                 "It talks about patient or medical records and a leak, a sale, or a payment demand.",
+                                 "Do not pay or reply. Keep the email. Report it to your data protection officer and the police."))
+    extortion_terms = ["ransom", "bitcoin", "btc", "usdt", "monero", "crypto", "encrypted your files", "locked your files", "your files are", "pay within", "hours to pay"]
+    ext_hits = [t for t in extortion_terms if t in low_text]
+    if len(ext_hits) >= 2:
+        findings.append(_finding("extortion", "high", "The email demands a ransom or a crypto payment",
+                                 "Words found: %s." % ", ".join(ext_hits[:5]),
+                                 "Do not pay. Keep the email as evidence and call your security team or the police."))
+    cred_terms = ["password", "reset your password", "verify your account", "sign in", "log in", "login", "microsoft 365", "office 365", "webmail", "mailbox is full", "it support", "helpdesk", "account will be closed", "account locked", "mailbox will be"]
+    cred_hits = [t for t in cred_terms if t in low_text]
+    link_bad = any(l["mismatch"] for l in links_out)
+    if len(cred_hits) >= 2:
+        sev = "high" if (link_bad or risky) else "medium"
+        findings.append(_finding("credential_lure", sev, "The email tries to get a password or a sign-in",
+                                 "Words found: %s." % ", ".join(cred_hits[:5]),
+                                 "Do not click. Go to the site by typing its address yourself and tell your IT team."))
+
     # Keep one finding per code, strongest severity first.
     order = {"high": 0, "medium": 1, "low": 2}
     uniq = {}

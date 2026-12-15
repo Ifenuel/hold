@@ -3,18 +3,19 @@
 {% block navsup %}on{% endblock %}
 {% block body %}
 <div class="wrap">
-  <div class="hero" style="grid-template-columns:1fr;padding:48px 0 30px;gap:12px">
+  <div class="hero st-24">
     <div>
       <div class="kicker">Trusted accounts</div>
-      <h1 style="font-size:clamp(32px,4.6vw,50px);margin:14px 0 12px">Suppliers you pay.</h1>
-      <p class="sub" style="margin-bottom:0">Save the domain and the bank account you already trust for each supplier. If an email changes the account number, Hold holds the payment.</p>
+      <h1 class="st-25">Suppliers you pay.</h1>
+      <p class="sub st-26">Save the domain and the bank account you already trust for each supplier. If an email changes the account number, Hold holds the payment.</p>
     </div>
   </div>
 
-  <section style="padding-top:8px">
+  <section class="st-27">
     <div class="sec-head"><span class="num">01</span><h2>Add a supplier</h2><span class="tail">Saved locally</span></div>
     <div class="panel">
       <form method="post" action="/suppliers/add" class="stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="grid2">
           <div><label>Name</label><input type="text" name="name" placeholder="Acme Supplies" required></div>
           <div><label>Domain (without www)</label><input type="text" name="domain" placeholder="acmesupplies.com"></div>
@@ -29,18 +30,18 @@
     </div>
   </section>
 
-  <section style="padding-top:40px">
+  <section class="st-28">
     <div class="sec-head"><span class="num">02</span><h2>Saved suppliers</h2><span class="tail">{{ suppliers|length }} total</span></div>
     {% if suppliers %}
     <div class="findings">
       {% for s in suppliers %}
-      <div class="panel" style="padding:16px 18px">
+      <div class="panel st-29">
         <div class="rows">
-          <div class="row"><div class="rk">Name</div><div class="rv" style="font-weight:600">{{ s.name }}</div></div>
+          <div class="row"><div class="rk">Name</div><div class="rv st-30">{{ s.name }}</div></div>
           <div class="row"><div class="rk">Domain</div><div class="rv mono">{{ s.domain or "—" }}</div></div>
           <div class="row"><div class="rk">Bank</div><div class="rv">{{ s.bank or "—" }}</div></div>
           <div class="row"><div class="rk">Account</div><div class="rv mono">{{ s.account or "—" }}</div></div>
-          <div class="row"><div class="rk">Manage</div><div class="rv"><form method="post" action="/suppliers/{{ s.id }}/delete"><button class="btn small danger" type="submit">Remove</button></form></div></div>
+          <div class="row"><div class="rk">Manage</div><div class="rv"><form method="post" action="/suppliers/{{ s.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form></div></div>
         </div>
       </div>
       {% endfor %}

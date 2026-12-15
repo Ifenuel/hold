@@ -1,12 +1,15 @@
 """Small web app: upload an email, get a verdict, download the evidence pack."""
 from __future__ import annotations
 
+import hmac
 import os
+import secrets
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse
 from fastapi.templating import Jinja2Templates
+from fastapi.staticfiles import StaticFiles
 
 from . import config
 from .service import Hold
@@ -14,6 +17,18 @@ from .service import Hold
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = HERE.parent / "demo"
 MAX_BYTES = 2 * 1024 * 1024
+
+SECURITY_HEADERS = {
+    "x-content-type-options": "nosniff",
+    "x-frame-options": "DENY",
+    "referrer-policy": "strict-origin-when-cross-origin",
+    "permissions-policy": "geolocation=(), camera=(), microphone=(), payment=()",
+    "cross-origin-opener-policy": "same-origin",
+    "content-security-policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; "
+        "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    ),
+}
 
 DEMO_CASES = [
     {"key": "invoice", "file": "real-payment-lure.eml", "label": "Payment lure", "note": "Real phishing email, free mail sender"},
@@ -24,11 +39,33 @@ DEMO_CASES = [
 
 def create_app(data_dir: str | None = None, online: bool | None = None) -> FastAPI:
     app = FastAPI(title="Hold", docs_url=None, redoc_url=None)
+    app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     templates = Jinja2Templates(directory=str(HERE / "templates"))
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        token = request.cookies.get("hold_csrf") or ""
+        fresh = len(token) < 20
+        if fresh:
+            token = secrets.token_urlsafe(24)
+        request.state.csrf_token = token
+        if request.method == "POST":
+            said = request.headers.get("origin") or request.headers.get("referer") or ""
+            host = request.headers.get("host", "")
+            if said and said.split("//")[-1].split("/")[0] != host:
+                return JSONResponse(status_code=403, content={"detail": "This form came from another site."}, headers=SECURITY_HEADERS)
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if fresh:
+            response.set_cookie("hold_csrf", token, httponly=True, samesite="lax",
+                                secure=request.url.scheme == "https", max_age=60 * 60 * 12)
+        return response
     hold = Hold(data_dir, online=online)
 
     def _ctx(request: Request, **kw):
-        base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS}
+        base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
+                "csrf_token": getattr(request.state, "csrf_token", "")}
         base.update(kw)
         return base
 
@@ -40,8 +77,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def index(request: Request, error: str = ""):
         return templates.TemplateResponse(request, "index.html", _ctx(request, cases=hold.cases(8), suppliers=hold.suppliers(), error=error))
 
+    def _csrf_fail(request: Request, given: str):
+        if not given or not hmac.compare_digest(given, request.cookies.get("hold_csrf", "")):
+            return HTMLResponse("<h1>This form cannot be used</h1><p>Open the page again and send it from there.</p>",
+                                status_code=403, headers=SECURITY_HEADERS)
+        return None
+
     @app.post("/check")
-    async def check(request: Request, raw: str = Form(""), file: UploadFile | None = File(None)):
+    async def check(request: Request, raw: str = Form(""), file: UploadFile | None = File(None), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
         data = b""
         name = ""
         if file is not None and file.filename:
@@ -91,18 +137,28 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(404, "Case not found")
         return JSONResponse(report)
 
+    @app.get("/hospitals", response_class=HTMLResponse)
+    def hospitals_page(request: Request):
+        return templates.TemplateResponse(request, "hospitals.html", _ctx(request))
+
     @app.get("/suppliers", response_class=HTMLResponse)
     def suppliers_page(request: Request):
         return templates.TemplateResponse(request, "suppliers.html", _ctx(request, suppliers=hold.suppliers()))
 
     @app.post("/suppliers/add")
-    def supplier_add(name: str = Form(...), domain: str = Form(""), email: str = Form(""), bank: str = Form(""), account: str = Form("")):
+    def supplier_add(request: Request, name: str = Form(...), domain: str = Form(""), email: str = Form(""), bank: str = Form(""), account: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
         if name.strip():
             hold.add_supplier(name, domain, email, bank, account)
         return RedirectResponse("/suppliers", status_code=303)
 
     @app.post("/suppliers/{supplier_id}/delete")
-    def supplier_delete(supplier_id: int):
+    def supplier_delete(request: Request, supplier_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
         hold.delete_supplier(supplier_id)
         return RedirectResponse("/suppliers", status_code=303)
 

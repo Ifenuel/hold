@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Hold for hospitals — check the email before records or money leak{% endblock %}
+{% block navhosp %}on{% endblock %}
+{% block body %}
+<div class="wrap">
+
+  <div class="hero">
+    <div>
+      <div class="kicker">Email forensics · Hospitals and clinics · Lagos, Nigeria</div>
+      <h1>Hospitals get the same email. <em>They pay more.</em></h1>
+      <p class="sub">A clinic gets a message about patient records, a ransom, or a supplier's new bank account. Hold checks the full email with its headers, flags the extortion, the password lure and the invoice fraud, and keeps the proof in an evidence pack for the police, the bank or the data protection officer.</p>
+      <div class="actions">
+        <a class="btn primary" href="/#check">Check a hospital email</a>
+        <a class="btn" href="#checks">What Hold checks</a>
+      </div>
+    </div>
+    <div class="spec">
+      <div class="spec-head"><span>HOSPITAL CHECKS</span><span class="live"><i></i>HOLD v0.2</span></div>
+      <div class="spec-body">
+        <div class="spec-row"><span>Patient data threat</span><span>record leak + demand</span></div>
+        <div class="spec-row"><span>Ransom demand</span><span>ransom, BTC, USDT</span></div>
+        <div class="spec-row"><span>Staff password lure</span><span>reset · webmail · IT support</span></div>
+        <div class="spec-row"><span>Supplier invoice fraud</span><span>account vs saved supplier</span></div>
+        <div class="spec-row"><span>Proof</span><span>SHA-256 · chain log · PDF</span></div>
+      </div>
+    </div>
+  </div>
+
+  <section id="problem">
+    <div class="sec-head"><span class="num">01</span><h2>Why hospitals</h2><span class="tail">The problem</span></div>
+    <div class="three">
+      <div class="card">
+        <span class="tag">The attack</span>
+        <h3>Patient data and money in one inbox</h3>
+        <p>Check Point Research reported about 3,575 cyberattacks a week on healthcare organisations worldwide in 2025, 38% more than the year before. A hospital holds both patient records and supplier payments, so one phishing email can lead to a leak, a ransom, or a paid fake invoice.</p>
+      </div>
+      <div class="card">
+        <span class="tag">The gap</span>
+        <h3>No security desk on night shift</h3>
+        <p>Small clinics and private hospitals in Nigeria rarely have a security team. A duty nurse or accounts officer gets the email and decides alone. The header fields that show whether the sender is real are already in the message, but no one reads them.</p>
+      </div>
+      <div class="card">
+        <span class="tag">The proof</span>
+        <h3>A screenshot is not evidence</h3>
+        <p>A report to the police, the data protection office or the bank needs the original message with its headers and a clear timeline. Hold keeps the original file, its SHA-256 hash and a hash-chained custody log from the first second, so the evidence is ready when the report is written.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="checks">
+    <div class="sec-head"><span class="num">02</span><h2>What Hold checks in a hospital email</h2><span class="tail">Live checks</span></div>
+    <div class="two">
+      <div class="card">
+        <span class="tag">Health specific</span>
+        <h3>Patient-record extortion</h3>
+        <p>If the email talks about patient or medical records together with a leak, a sale, or a payment demand, Hold stops the check with a red HOLD. It flags ransom and crypto demands too: bitcoin, BTC, USDT, monero, pay within a deadline. The advice is clear: do not pay, keep the email, report it.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Staff and suppliers</span>
+        <h3>Password lures, fake IT, fake invoices</h3>
+        <p>Hold flags emails that ask staff to reset a password, sign in to Office 365 or webmail, or contact IT support, especially when the link leads to a different domain. It also catches fake invoices: sender domain age, lookalike domains, SPF, DKIM, DMARC, and a changed bank account against the supplier you saved.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="use">
+    <div class="sec-head"><span class="num">03</span><h2>How a hospital uses it</h2><span class="tail">Three steps</span></div>
+    <div class="steps">
+      <div class="step"><div class="sn">STEP 01</div><h3>Save your real suppliers</h3><p>Add the lab, the drug supplier and the equipment firms you already pay, with their domain and bank account. This takes ten minutes and is the part that catches invoice fraud.</p></div>
+      <div class="step"><div class="sn">STEP 02</div><h3>Paste or upload the email</h3><p>Get the original message with headers: in Outlook and Gmail, download the .eml. Upload it or paste it. Hold runs the checks live and gives a verdict: OK, CHECK or HOLD.</p></div>
+      <div class="step"><div class="sn">STEP 03</div><h3>Hand over the evidence pack</h3><p>Download the PDF and JSON report. The original email, its hash and the custody log travel with the report to the police, the bank, or the data protection officer.</p></div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="sec-head"><span class="num">04</span><h2>Limits and what comes next</h2><span class="tail">Honest scope</span></div>
+    <div class="two">
+      <div class="card">
+        <span class="tag">Limits today</span>
+        <h3>What it does not do yet</h3>
+        <p>Hold checks one email at a time. It does not scan a machine, a network, or a mailbox. It does not tell you whether a file on a hospital computer is encrypted. A HOLD verdict supports a decision by a person; it is not a legal finding.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Next</span>
+        <h3>First-response kit for a hit hospital</h3>
+        <p>The next step is an offline kit on a USB stick that images one machine and writes the same custody log for a ransomware or patient-record case. Until then, Hold covers the email that starts the incident. The email checks work for every small organisation, not only hospitals: see the <a href="/">main page</a>.</p>
+      </div>
+    </div>
+  </section>
+
+</div>
+{% endblock %}

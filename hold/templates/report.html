@@ -2,15 +2,15 @@
 {% block title %}{{ r.verdict }} — {{ r.email.subject or "email" }} — Hold{% endblock %}
 {% block navhome %}on{% endblock %}
 {% block body %}
-<div class="wrap" style="padding-top:28px">
-  <div class="kicker" style="margin-bottom:10px"><a href="/" style="color:var(--muted)">← NEW CHECK</a> &nbsp;/&nbsp; CASE {{ r.case_id }}</div>
+<div class="wrap st-1">
+  <div class="kicker st-2"><a href="/" class="st-3">← NEW CHECK</a> &nbsp;/&nbsp; CASE {{ r.case_id }}</div>
 
   <div class="verdict {{ r.verdict }}">
     <div class="vtop">
       <div>
         <div class="vlabel">{{ r.verdict }}</div>
         <div class="big">{{ r.headline }}</div>
-        {% for s in r.summary %}<p style="margin:0 0 4px;color:var(--muted);font-size:15px">{{ s }}</p>{% endfor %}
+        {% for s in r.summary %}<p class="st-4">{{ s }}</p>{% endfor %}
       </div>
       <div class="score">SCORE {{ r.score }}</div>
     </div>
@@ -28,7 +28,7 @@
     </div>
   </div>
 
-  <section style="padding-top:40px">
+  <section class="st-5">
     <div class="sec-head"><span class="num">01</span><h2>What Hold found</h2><span class="tail">{{ r.findings|length }} findings</span></div>
     {% if r.findings %}
     <div class="findings">
@@ -45,7 +45,7 @@
     {% endif %}
   </section>
 
-  <section style="padding-top:40px">
+  <section class="st-6">
     <div class="sec-head"><span class="num">02</span><h2>The message</h2><span class="tail">As received</span></div>
     <div class="panel">
       <div class="rows">
@@ -60,7 +60,7 @@
     </div>
   </section>
 
-  <section style="padding-top:40px">
+  <section class="st-7">
     <div class="sec-head"><span class="num">03</span><h2>Email authentication</h2><span class="tail">Live DNS</span></div>
     <div class="authgrid">
       <div class="authcard">
@@ -80,24 +80,24 @@
       </div>
     </div>
     {% if r.auth.auth_results_raw %}
-    <div class="panel" style="margin-top:12px">
-      <div class="rk mono" style="font-size:11px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Recorded by the receiving mail server</div>
-      <div class="mono" style="font-size:11.5px;color:var(--muted);overflow-wrap:anywhere">{{ r.auth.auth_results_raw[:400] }}</div>
+    <div class="panel st-8">
+      <div class="rk mono st-9">Recorded by the receiving mail server</div>
+      <div class="mono st-10">{{ r.auth.auth_results_raw[:400] }}</div>
     </div>
     {% endif %}
   </section>
 
-  <section style="padding-top:40px">
+  <section class="st-11">
     <div class="sec-head"><span class="num">04</span><h2>Sender domain</h2><span class="tail">RDAP registry</span></div>
     <div class="panel">
       <div class="rows">
-        <div class="row"><div class="rk">Domain</div><div class="rv mono">{{ r.domain.from_domain or "—" }}{% if r.domain.free_mail %} <span class="pill warn" style="margin-left:6px">free mail</span>{% endif %}</div></div>
+        <div class="row"><div class="rk">Domain</div><div class="rv mono">{{ r.domain.from_domain or "—" }}{% if r.domain.free_mail %} <span class="pill warn st-12">free mail</span>{% endif %}</div></div>
         <div class="row"><div class="rk">Registered on</div><div class="rv">{% if r.domain.created %}{{ r.domain.created[:10] }}{% if r.domain.age_days is not none %} — {{ r.domain.age_days }} days old{% endif %}{% elif r.domain.free_mail %}—{% else %}Not found in RDAP{% endif %}</div></div>
         <div class="row"><div class="rk">Registrar</div><div class="rv">{{ r.domain.registrar or "—" }}</div></div>
         {% if r.domain.rdap_error %}<div class="row"><div class="rk">Lookup note</div><div class="rv muted">{{ r.domain.rdap_error }}</div></div>{% endif %}
       </div>
       {% if r.domain.lookalikes %}
-      <div class="findings" style="margin-top:14px">
+      <div class="findings st-13">
         {% for l in r.domain.lookalikes %}
         <div class="finding high">
           <div class="ft"><span class="sev">HIGH</span>Looks like {{ l.reference_name }} ({{ l.reference }})</div>
@@ -110,7 +110,7 @@
   </section>
 
   {% if r.payments.is_payment or r.payments.accounts %}
-  <section style="padding-top:40px">
+  <section class="st-14">
     <div class="sec-head"><span class="num">05</span><h2>Payment details</h2><span class="tail">Account check</span></div>
     <div class="panel">
       <div class="rows">
@@ -120,7 +120,7 @@
         {% if r.payments.accounts %}<div class="row"><div class="rk">Accounts in email</div><div class="rv mono">{% for a in r.payments.accounts %}{{ a.account }}{% if a.bank %} ({{ a.bank }}){% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</div></div>{% endif %}
         <div class="row"><div class="rk">Supplier</div><div class="rv">{{ r.payments.supplier or r.payments.claimed_supplier or "Not in your saved list" }}</div></div>
         {% if r.payments.bank_check.checked %}
-        <div class="row"><div class="rk">Saved account</div><div class="rv"><span class="mono">{{ r.payments.bank_check.expected_account }}</span> {% if r.payments.bank_check.match is sameas true %}<span class="pill pass" style="margin-left:6px">matches</span>{% elif r.payments.bank_check.match is sameas false %}<span class="pill fail" style="margin-left:6px">differs</span>{% endif %}</div></div>
+        <div class="row"><div class="rk">Saved account</div><div class="rv"><span class="mono">{{ r.payments.bank_check.expected_account }}</span> {% if r.payments.bank_check.match is sameas true %}<span class="pill pass st-15">matches</span>{% elif r.payments.bank_check.match is sameas false %}<span class="pill fail st-16">differs</span>{% endif %}</div></div>
         {% endif %}
       </div>
     </div>
@@ -128,14 +128,14 @@
   {% endif %}
 
   {% if r.links %}
-  <section style="padding-top:40px">
+  <section class="st-17">
     <div class="sec-head"><span class="num">06</span><h2>Links in the email</h2><span class="tail">{{ r.links|length }} found</span></div>
     <div class="panel">
       <div class="rows">
         {% for l in r.links[:8] %}
         <div class="row">
-          <div class="rk">{{ l.domain or "unknown" }}{% if l.mismatch %} <span class="pill warn" style="margin-left:4px">differs</span>{% endif %}</div>
-          <div class="rv mono" style="font-size:12px;color:var(--muted)">{{ l.url[:160] }}</div>
+          <div class="rk">{{ l.domain or "unknown" }}{% if l.mismatch %} <span class="pill warn st-18">differs</span>{% endif %}</div>
+          <div class="rv mono st-19">{{ l.url[:160] }}</div>
         </div>
         {% endfor %}
       </div>
@@ -143,12 +143,12 @@
   </section>
   {% endif %}
 
-  <section style="padding-top:40px">
+  <section class="st-20">
     <div class="sec-head"><span class="num">07</span><h2>Evidence integrity</h2><span class="tail">Sealed</span></div>
     <div class="panel">
-      <div class="rows" style="margin-bottom:14px">
+      <div class="rows st-21">
         <div class="row"><div class="rk">SHA-256 of original</div><div class="rv"><div class="hashbox">{{ r.sha256 }}</div></div></div>
-        <div class="row"><div class="rk">Custody log</div><div class="rv">{% if r.custody_valid.ok %}<span class="pill pass">chain valid</span>{% else %}<span class="pill fail">chain broken — {{ r.custody_valid.reason }}</span>{% endif %} <span class="muted" style="margin-left:6px">{{ r.custody_valid.entries }} entries, each carrying the hash of the one before it</span></div></div>
+        <div class="row"><div class="rk">Custody log</div><div class="rv">{% if r.custody_valid.ok %}<span class="pill pass">chain valid</span>{% else %}<span class="pill fail">chain broken — {{ r.custody_valid.reason }}</span>{% endif %} <span class="muted st-22">{{ r.custody_valid.entries }} entries, each carrying the hash of the one before it</span></div></div>
       </div>
       <div class="timeline">
         {% for e in r.custody %}
@@ -164,7 +164,7 @@
     </div>
   </section>
 
-  <section style="padding-top:40px">
+  <section class="st-23">
     <div class="sec-head"><span class="num">08</span><h2>Body text</h2><span class="tail">First 1500 characters</span></div>
     <div class="excerpt">{{ r.body_excerpt }}</div>
   </section>

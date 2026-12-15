@@ -1,0 +1,26 @@
+env:
+  contexts:
+    - name: hold-local
+      urls:
+        - http://127.0.0.1:8020
+      includePaths:
+        - "http://127\\.0\\.0\\.1:8020.*"
+jobs:
+  - type: spider
+    parameters:
+      maxDuration: 1
+      maxDepth: 2
+  - type: passiveScan-wait
+    parameters:
+      maxDuration: 1
+  - type: activeScan
+    parameters:
+      maxDuration: 1
+      maxRuleDurationInMins: 1
+      maxScanDurationInMins: 1
+  - type: report
+    parameters:
+      template: traditional-html
+      reportDir: .
+      reportFile: zap-report.html
+      reportTitle: Hold ZAP scan

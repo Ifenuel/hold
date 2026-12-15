@@ -1,6 +1,6 @@
 # Hold
 
-Hold checks an email before money leaves. The page explains the problem, the aim and the checks, and lets you run a real email through it. You give it the full message with its headers. It checks SPF, DKIM and DMARC, looks at how old the sender domain is and how close it is to a domain you already trust, finds the bank account in the message, and compares that account with the one you saved for that supplier. Then it keeps the proof: the original email by its SHA-256 hash, a hash-chained custody log, and a PDF evidence pack you can send to your bank, a lawyer or the police.
+Hold checks an email before money leaves. It also checks the emails hospitals get: patient-record extortion, ransom demands and staff password lures. The page explains the problem, the aim and the checks, and lets you run a real email through it. You give it the full message with its headers. It checks SPF, DKIM and DMARC, looks at how old the sender domain is and how close it is to a domain you already trust, finds the bank account in the message, and compares that account with the one you saved for that supplier. Then it keeps the proof: the original email by its SHA-256 hash, a hash-chained custody log, and a PDF evidence pack you can send to your bank, a lawyer or the police.
 
 I built this because business email compromise is the second costliest crime type in the FBI's 2025 report and the top route for payments fraud in the AFP survey. Small firms in Nigeria and across Africa have no one to check a message for them.
 
@@ -29,6 +29,9 @@ The tools that check DMARC and lookalike domains exist for large companies with 
 - Compares the sender domain with your saved suppliers and your own domains: one or two letters different, a hyphen added, the real name plus a word like verify, or lookalike letters.
 - Finds 10-digit account numbers in payment context, amounts, change-of-account wording and pressure words.
 - Compares the account in the email with the account you saved for that supplier. A different account stops the payment.
+- Flags patient-record extortion: a message that talks about patient or medical records together with a leak, a sale, or a payment demand.
+- Flags ransom and crypto demands: ransom, bitcoin, BTC, USDT, monero, pay within a deadline.
+- Flags staff password lures: reset your password, sign in to Office 365 or webmail, contact IT support, especially when links lead to another domain.
 - Lists links whose domain is not the sender's domain, and flags attachments that can run code or hide files.
 - Keeps a SHA-256 of the original email and a custody log where every entry carries the hash of the entry before it.
 - Writes a PDF evidence pack and a JSON report.
@@ -47,7 +50,8 @@ The tools that check DMARC and lookalike domains exist for large companies with 
 | ReportLab | The PDF evidence pack. |
 | SQLite | Stores saved suppliers and past cases. |
 | hashlib | SHA-256 hashing for the email and the custody chain. |
-| pytest | 20 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
+| OWASP ZAP 2.17.1 | Active scan of the local app before release. Result: 0 high, 0 medium, 1 low (the scan ran on 127.0.0.1, so ZAP notes the local address itself). |
+| pytest | 22 tests, including real phishing emails and a signed message that passes, then fails after one character changes. |
 
 No email is sent to a third-party checker. Hold only asks DNS and RDAP, and keeps the message on your machine.
 
@@ -88,6 +92,32 @@ The `demo` folder has three real phishing emails from the PhishingPot research d
 - `real-cloud-suspension.eml`: a fake cloud storage suspension from a domain with no SPF, DKIM or DMARC. Verdict HOLD. No SPF, no DKIM, no DMARC, links to another domain, pressure words.
 - `real-payout-lure.eml`: a fake crypto payout claim. Verdict HOLD. Broken DKIM, DMARC failed, links to another domain.
 
+## How it did on real emails
+
+I ran Hold on 118 real phishing emails from the PhishingPot dataset with live DNS and RDAP checks on. 76 came back HOLD, 39 came back CHECK, and 3 came back OK. The three OK ones had no failed authentication check, no mismatched links and no payment demand. Hold is one check, not a verdict by itself. The full run is the same engine this page uses.
+
+## Install it on your own server
+
+Hold runs on one machine in your network. It only needs outbound DNS and HTTPS for the registry lookup. The emails, the database and the evidence packs stay in one data folder on that machine.
+
+With Docker:
+
+```bash
+docker compose up -d --build
+# open http://127.0.0.1:8000
+```
+
+The container binds to 127.0.0.1 and keeps its data in the `hold-data` volume. Put it behind an HTTPS reverse proxy (Caddy or Nginx) before staff use it from other computers, because the form token and passwords must not travel in plain HTTP.
+
+Without Docker, on any machine with Python 3.11 or newer:
+
+```bash
+pip install -r requirements.txt
+HOLD_DATA_DIR=/var/lib/hold python -m hold.cli serve --host 127.0.0.1 --port 8000
+```
+
+Set the environment from `.env.example`: `HOLD_DATA_DIR` (where cases live), `HOLD_OWN_DOMAINS` (your own domains to catch lookalikes), `HOLD_DNS_TIMEOUT` and `HOLD_HTTP_TIMEOUT`. Back up the data folder; it holds the suppliers list, the case database and every evidence pack.
+
 ## API
 
 - `GET /healthz` returns `{"ok": true}`
@@ -96,13 +126,16 @@ The `demo` folder has three real phishing emails from the PhishingPot research d
 - `GET /case/{id}` the report page
 - `GET /case/{id}/evidence.pdf` the evidence pack
 - `GET /case/{id}/report.json` the JSON report
+- `GET /hospitals` the hospital checks page
 - `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`
 
-## What v0.1 does not do yet
+Every form carries a one-time token in a cookie and a hidden field. A post without it gets a 403.
 
-I checked one email at a time for now. Hold does not connect to a mailbox and does not block mail at a gateway yet. It does not call the supplier for you either. RDAP registration data is missing for some domain endings, and the supplier list starts empty until you add the people you pay. An automated check gives you evidence to support a decision; it is not a legal finding. When money is on the line, call the person on the number you already have.
+## What v0.2 does not do yet
 
-Next, using the same custody code and report format: a first-response kit for small hospitals hit by ransomware or a patient-record leak, a mailbox add-in, a lookalike radar for your own domain, and a bank recall letter built from the pack.
+I check one email at a time for now. Hold does not connect to a mailbox and does not block mail at a gateway. It does not call the supplier for you either. It does not scan a computer, a network or a mailbox; it does not tell you whether files on a hospital computer are encrypted. RDAP registration data is missing for some domain endings, and the supplier list starts empty until you add the people you pay. An automated check gives you evidence to support a decision; it is not a legal finding. When money is on the line, call the person on the number you already have.
+
+Next, using the same custody code and report format: an offline USB kit that images one machine for a hospital hit by ransomware or a patient-record leak, a mailbox add-in, a lookalike radar for your own domain, and a bank recall letter built from the pack.
 
 ## Sources
 

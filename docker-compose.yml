@@ -1,0 +1,13 @@
+services:
+  hold:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      HOLD_DATA_DIR: /data
+      HOLD_OWN_DOMAINS: ""
+    volumes:
+      - hold-data:/data
+    restart: unless-stopped
+volumes:
+  hold-data:

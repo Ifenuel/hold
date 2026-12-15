@@ -292,9 +292,12 @@ def test_web_pages_and_evidence(tmp_path):
     assert "Check the email before" in r.text
     assert "The problem" in r.text and "The aim and the solution" in r.text
     assert "Limits and what comes next" in r.text
-    assert "IBM Plex Mono" in r.text
+    assert "/static/fonts.css" in r.text and "/static/hold.css" in r.text
+    assert "fonts.googleapis" not in r.text
+    import re as _re
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', r.text).group(1)
     eml = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
-    r = c.post("/check", data={"raw": eml}, follow_redirects=False)
+    r = c.post("/check", data={"raw": eml, "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303
     loc = r.headers["location"]
     assert loc.startswith("/case/H-")
@@ -305,14 +308,18 @@ def test_web_pages_and_evidence(tmp_path):
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
     js = c.get(loc + "/report.json").json()
     assert js["sha256"] == parse_email(raw("real-payment-lure.eml")).sha256
-    r = c.post("/check", data={"raw": "hello"}, follow_redirects=False)
+    r = c.post("/check", data={"raw": "hello", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/?error=")
     # suppliers
-    r = c.post("/suppliers/add", data={"name": "Acme", "domain": "acme.com", "bank": "Zenith", "account": "0123456789"}, follow_redirects=False)
+    pt = c.get("/suppliers")
+    tok2 = _re.search(r'name="csrf_token" value="([^"]+)"', pt.text).group(1)
+    r = c.post("/suppliers/add", data={"name": "Acme", "domain": "acme.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok2}, follow_redirects=False)
     assert r.status_code == 303
     assert "Acme" in c.get("/suppliers").text
-    r = c.post("/suppliers/1/delete", follow_redirects=False)
+    r = c.post("/suppliers/1/delete", data={"csrf_token": tok2}, follow_redirects=False)
     assert r.status_code == 303
+    r = c.post("/check", data={"raw": eml}, follow_redirects=False)
+    assert r.status_code == 403
 
 
 def test_demo_route_runs_on_real_email(tmp_path):
@@ -324,3 +331,44 @@ def test_demo_route_runs_on_real_email(tmp_path):
     r = c.get("/demo/invoice", follow_redirects=False)
     assert r.status_code == 303
     assert c.get(r.headers["location"]).status_code == 200
+
+
+def test_hospital_extortion_and_password_lure():
+    from hold.engine import analyze
+
+    kid = (
+        "From: Billing Team <billing@hospital-supply.example>\r\n"
+        "To: accounts@clinic.example\r\n"
+        "Subject: Your patient records will be published\r\n"
+        "Message-ID: <x1@hospital-supply.example>\r\n"
+        "\r\n"
+        "We hold 40,000 patient records from your hospital. Pay 0.5 bitcoin within 48 hours or we publish the patient data.\r\n"
+    ).encode()
+    r = analyze(kid, suppliers=[], own_domains=[], online=False)
+    codes = {f["code"] for f in r["findings"]}
+    assert "health_data_threat" in codes
+    assert r["verdict"] == "HOLD"
+
+    lure = (
+        "From: IT Helpdesk <it@office365-reset.example>\r\n"
+        "To: staff@clinic.example\r\n"
+        "Subject: Your password expires today\r\n"
+        "Message-ID: <x2@office365-reset.example>\r\n"
+        "\r\n"
+        "Reset your password now or your mailbox will be closed. Sign in at https://office365-login.example/verify\r\n"
+    ).encode()
+    r2 = analyze(lure, suppliers=[], own_domains=[], online=False)
+    codes2 = {f["code"] for f in r2["findings"]}
+    assert "credential_lure" in codes2
+
+
+def test_hospital_page():
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    import tempfile
+
+    app = create_app(tempfile.mkdtemp())
+    r = TestClient(app).get("/hospitals")
+    assert r.status_code == 200
+    assert "patient records" in r.text.lower()
+    assert "content-security-policy" in {k.lower() for k in r.headers}
