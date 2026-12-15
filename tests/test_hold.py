@@ -991,10 +991,10 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     good = c.post("/app/settings", data={"webhook_url": "https://example.com/hook", "alert_email": "security@lagoon.ng", "csrf_token": tok}, follow_redirects=False)
     assert good.status_code == 303 and "msg=" in good.headers["location"]
     settings_page = c.get("/app/settings")
-    assert "awoyoemmanuel12@gmail.com" in settings_page.text and "Email for Team plan" in settings_page.text
+    assert "mailto:awoyoemmanuel12@gmail.com" in settings_page.text and "Email me" in settings_page.text and ">awoyoemmanuel12@gmail.com<" not in settings_page.text
     assert "Request upgrade" not in settings_page.text
     pricing = c.get("/pricing")
-    assert pricing.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in pricing.text
+    assert pricing.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in pricing.text and "Email me" in pricing.text and "$49" not in pricing.text and ">awoyoemmanuel12@gmail.com<" not in pricing.text
     assert "Request Team" not in pricing.text
 
     # mark alerts read
@@ -1125,7 +1125,7 @@ def test_team_admin_api_and_email_invoice_cta(tmp_path, monkeypatch):
     dash = c.get("/app")
     tok = _csrf(dash.text)
     settings = c.get("/app/settings")
-    assert "awoyoemmanuel12@gmail.com" in settings.text and "Email for Team plan" in settings.text
+    assert "mailto:awoyoemmanuel12@gmail.com" in settings.text and "Email me" in settings.text and ">awoyoemmanuel12@gmail.com<" not in settings.text
     assert "https://pay.example.com/team-49" not in settings.text
     # admin list needs master key
     assert c.get("/api/v1/orgs").status_code == 401
@@ -1161,7 +1161,7 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     for path in ["/team/suppliers", "/team/watches", "/team/alerts", "/team/members", "/team/keys", "/team/settings", "/pricing", "/app"]:
         rr = c.get(path)
         assert rr.status_code == 200, (path, rr.status_code)
-    assert "mailto:awoyoemmanuel12@gmail.com" in c.get("/pricing").text
+    assert "mailto:awoyoemmanuel12@gmail.com" in c.get("/pricing").text and "Email me" in c.get("/pricing").text
     r = c.post("/suppliers/add", data={"name": "Route Supplier", "domain": "route.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
     page = c.get("/team/suppliers")

@@ -36,7 +36,7 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also r
 
 **A safer server and mail path.** The gateway blocks risky mail before delivery. The guard shows the weak places on the server and how to fix them. The watcher gives a small team labels in Gmail without a mail administrator.
 
-**A shared cloud workspace for the team.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches. It starts free. Larger testing on Team or Bank is arranged by email at awoyoemmanuel12@gmail.com. The plans are shown on `/pricing`, and Settings has email buttons with the workspace id filled in. The team gets an invoice by email, and the plan limits are raised after payment is confirmed. No card is charged from the site.
+**A shared cloud workspace for the team.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches. It starts free. Larger testing on a monthly or custom plan is arranged through the Email me button on `/pricing` and in Settings. Settings fills in the workspace id. The team gets an invoice by email, and the plan limits are raised after payment is confirmed. No card is charged from the site.
 
 **Alerts before the payment leaves.** A mailbox watch reads only unread mail over IMAP, checks each message with the same engine, and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and writes an alert with the registration date and registrar. Every alert is kept in the workspace and sent to the team webhook if one is set. A scheduled runner calls `/api/cron/watch` with the cron secret; an external scheduler can call the same endpoint every few minutes, and the Vercel cron entry runs a daily check as a fallback.
 
@@ -201,7 +201,7 @@ Open `/team` to create a workspace or sign in. `/app` redirects to the same work
 
 The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report URL, evidence PDF URL and the checks left for the workspace.
 
-How a larger plan is switched on: the customer emails awoyoemmanuel12@gmail.com to test Team ($49/month) or Bank (custom) and asks for an invoice. The workspace id is in Settings and in the email button. After the invoice is paid, the deployment owner activates the plan with the master API key. No payment link is shown on the site, and no card is charged automatically.
+How a larger plan is switched on: the customer uses the Email me button on `/pricing` or in Settings and asks for a monthly or custom plan invoice. The workspace id is in Settings and in the email button. After the invoice is paid, the deployment owner activates the plan with the master API key. No payment link is shown on the site, and no card is charged automatically.
 
 ```
 curl -H "X-API-Key: $HOLD_API_KEY" https://hold-woad.vercel.app/api/v1/orgs
