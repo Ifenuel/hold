@@ -141,4 +141,4 @@ Use `existingSecret` with keys `HOLD_PLATFORM_SECRET` and `HOLD_PLATFORM_DB_URL`
 - Back up PostgreSQL with `pg_dump`; there is no built-in backup job yet.
 - Mail credentials are encrypted with a key derived from `HOLD_PLATFORM_SECRET`. Changing or losing that secret makes saved mail credentials unreadable.
 - Run behind HTTPS. Agents enforce HTTPS for non-localhost servers.
-- See `platform/docs/threat-model.md` and `platform/docs/update-signing.md`.
+- See `platform/docs/update-signing.md`.
