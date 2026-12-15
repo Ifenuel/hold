@@ -990,10 +990,12 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     assert bad.status_code == 303 and "err=" in bad.headers["location"]
     good = c.post("/app/settings", data={"webhook_url": "https://example.com/hook", "alert_email": "security@lagoon.ng", "csrf_token": tok}, follow_redirects=False)
     assert good.status_code == 303 and "msg=" in good.headers["location"]
-    upg = c.post("/app/upgrade", data={"plan": "team", "note": "10 seats", "csrf_token": tok}, follow_redirects=False)
-    assert upg.status_code == 303
-    assert "team" in c.get("/app/settings").text.lower()
-    assert c.get("/pricing").status_code == 200
+    settings_page = c.get("/app/settings")
+    assert "awoyoemmanuel12@gmail.com" in settings_page.text and "Email for Team plan" in settings_page.text
+    assert "Request upgrade" not in settings_page.text
+    pricing = c.get("/pricing")
+    assert pricing.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in pricing.text
+    assert "Request Team" not in pricing.text
 
     # mark alerts read
     read = c.post("/app/alerts/read", data={"csrf_token": tok}, follow_redirects=False)
@@ -1109,7 +1111,7 @@ def test_cron_endpoint_secret(tmp_path, monkeypatch):
     assert c.get("/api/cron/watch", headers={"authorization": "Bearer cron-secret-1"}).status_code == 200
 
 
-def test_team_admin_api_and_payment_link_env(tmp_path, monkeypatch):
+def test_team_admin_api_and_email_invoice_cta(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from hold.web import create_app
 
@@ -1122,13 +1124,13 @@ def test_team_admin_api_and_payment_link_env(tmp_path, monkeypatch):
     c.post("/app/signup", data={"org_name": "Pay Co", "name": "Owner", "email": "owner@pay.co", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
     dash = c.get("/app")
     tok = _csrf(dash.text)
-    c.post("/app/upgrade", data={"plan": "team", "csrf_token": tok}, follow_redirects=False)
     settings = c.get("/app/settings")
-    assert "https://pay.example.com/team-49" in settings.text
+    assert "awoyoemmanuel12@gmail.com" in settings.text and "Email for Team plan" in settings.text
+    assert "https://pay.example.com/team-49" not in settings.text
     # admin list needs master key
     assert c.get("/api/v1/orgs").status_code == 401
     orgs = c.get("/api/v1/orgs", headers={"x-api-key": "master-xyz"}).json()["orgs"]
-    assert len(orgs) == 1 and orgs[0]["name"] == "Pay Co" and orgs[0]["upgrade_requests"][0]["plan"] == "team"
+    assert len(orgs) == 1 and orgs[0]["name"] == "Pay Co" and orgs[0]["upgrade_requests"] == []
     oid = orgs[0]["id"]
     # activate plan with master key
     r = c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "master-xyz"}, json={"plan": "team"})
@@ -1159,6 +1161,7 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     for path in ["/team/suppliers", "/team/watches", "/team/alerts", "/team/members", "/team/keys", "/team/settings", "/pricing", "/app"]:
         rr = c.get(path)
         assert rr.status_code == 200, (path, rr.status_code)
+    assert "mailto:awoyoemmanuel12@gmail.com" in c.get("/pricing").text
     r = c.post("/suppliers/add", data={"name": "Route Supplier", "domain": "route.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
     page = c.get("/team/suppliers")

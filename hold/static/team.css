@@ -185,3 +185,6 @@
 .meter-bar.full::-moz-progress-bar{background:var(--hold)}
 .toast{bottom:88px}
 @media(min-width:641px){.toast{bottom:24px}}
+
+.mt-8{margin-top:8px}
+.pc-unit{font-size:13px;color:var(--muted)}

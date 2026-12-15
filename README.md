@@ -36,7 +36,7 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also r
 
 **A safer server and mail path.** The gateway blocks risky mail before delivery. The guard shows the weak places on the server and how to fix them. The watcher gives a small team labels in Gmail without a mail administrator.
 
-**A shared cloud workspace for the team.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches. It starts free and moves to Team or Bank when the team needs more checks, seats, suppliers, watches or API keys. The plans are presented on `/pricing`; an owner can request an upgrade from Settings. Card checkout is connected to the workspace before a paid plan is activated, and no card is charged automatically from the pricing page.
+**A shared cloud workspace for the team.** An organisation gets one workspace with members and roles (owner, admin, analyst, viewer), shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and lookalike-domain watches. It starts free. Larger testing on Team or Bank is arranged by email at awoyoemmanuel12@gmail.com. The plans are shown on `/pricing`, and Settings has email buttons with the workspace id filled in. The team gets an invoice by email, and the plan limits are raised after payment is confirmed. No card is charged from the site.
 
 **Alerts before the payment leaves.** A mailbox watch reads only unread mail over IMAP, checks each message with the same engine, and writes an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and writes an alert with the registration date and registrar. Every alert is kept in the workspace and sent to the team webhook if one is set. A scheduled runner calls `/api/cron/watch` with the cron secret; an external scheduler can call the same endpoint every few minutes, and the Vercel cron entry runs a daily check as a fallback.
 
@@ -197,11 +197,11 @@ The Gmail add-on in `addon/` checks an email I already have open.
 
 ## Cloud team workspace and watches
 
-Open `/team` to create a workspace or sign in. `/app` redirects to the same workspace pages. The owner can add members on `/team/members`, create API keys on `/team/keys`, set a webhook and request a plan upgrade on `/team/settings`, and add watches on `/team/watches`. Team suppliers live on `/team/suppliers`. Suppliers saved while signed in belong to that workspace and are used for every team check.
+Open `/team` to create a workspace or sign in. `/app` redirects to the same workspace pages. The owner can add members on `/team/members`, create API keys on `/team/keys`, set a webhook and see the larger-plan email button on `/team/settings`, and add watches on `/team/watches`. Team suppliers live on `/team/suppliers`. Suppliers saved while signed in belong to that workspace and are used for every team check.
 
 The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report URL, evidence PDF URL and the checks left for the workspace.
 
-How a paid plan is collected and switched on: create a Paystack or Stripe payment page for Team ($49/month) and Bank (custom), then set `HOLD_TEAM_PAYMENT_LINK` and `HOLD_BANK_PAYMENT_LINK` to those HTTPS links on the deployment. A workspace that requests a plan sees the payment button in Settings. After the payment is confirmed, the deployment owner lists requests and activates the plan with the master API key:
+How a larger plan is switched on: the customer emails awoyoemmanuel12@gmail.com to test Team ($49/month) or Bank (custom) and asks for an invoice. The workspace id is in Settings and in the email button. After the invoice is paid, the deployment owner activates the plan with the master API key. No payment link is shown on the site, and no card is charged automatically.
 
 ```
 curl -H "X-API-Key: $HOLD_API_KEY" https://hold-woad.vercel.app/api/v1/orgs
@@ -209,7 +209,7 @@ curl -X POST -H "X-API-Key: $HOLD_API_KEY" -H "Content-Type: application/json" \
   -d '{"plan":"team"}' https://hold-woad.vercel.app/api/v1/orgs/ORG-ID/plan
 ```
 
-Both admin calls need the master `HOLD_API_KEY`; workspace keys cannot list organisations or change a plan. Until the payment links are set, an upgrade request is stored in the workspace and shown in Settings, and no card is charged.
+Both admin calls need the master `HOLD_API_KEY`; workspace keys cannot list organisations or change a plan. Larger plans are handled by email and invoice; the site never stores card details.
 
 Set `CRON_SECRET` on the deployment and call `GET /api/cron/watch` with `Authorization: Bearer <secret>` or `?secret=<secret>`. The scheduled runner checks every active mailbox and domain watch across all workspaces and records each result on the watch. With `HOLD_DB_URL` set, workspaces, watches, alerts and keys are stored in Postgres in the `hold_app` schema. Watch mailbox passwords are stored encrypted with the vault key.
 

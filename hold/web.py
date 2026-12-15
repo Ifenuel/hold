@@ -123,16 +123,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def _chart_from_form(form) -> dict:
         return {k: form.get(k, "") for k in DEMOGRAPHIC + CLINICAL}
 
-    def _payment_links() -> dict:
-        out = {}
-        for plan in ("team", "bank"):
-            link = (os.environ.get("HOLD_%s_PAYMENT_LINK" % plan.upper(), "") or "").strip()
-            out[plan] = link if link.startswith("https://") else ""
-        return out
-
     def _ctx(request: Request, **kw):
         base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
-                "csrf_token": getattr(request.state, "csrf_token", ""), "payment_links": _payment_links()}
+                "csrf_token": getattr(request.state, "csrf_token", "")}
         base.update(kw)
         return base
 
@@ -465,7 +458,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                                               _team_ctx(request, actor, cases=cases, msg=msg, err=err))
         plan_note = ""
         if plan in ("team", "bank"):
-            plan_note = "Sign in or create a workspace first. Then open Settings and request the %s plan." % ("Team" if plan == "team" else "Bank")
+            plan_note = "Create a free workspace first. To test the %s plan, email awoyoemmanuel12@gmail.com for an invoice." % ("Team" if plan == "team" else "Bank")
         return templates.TemplateResponse(request, "team_login.html",
                                           _ctx(request, msg=msg, err=err, plan_note=plan_note))
 
@@ -749,9 +742,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
-        requests = team.upgrade_requests(actor["org_id"])
         return templates.TemplateResponse(request, "team_settings.html",
-                                          _team_ctx(request, actor, requests=requests, msg=msg, err=err))
+                                          _team_ctx(request, actor, msg=msg, err=err))
 
     @app.post("/team/settings")
     @app.post("/app/settings")
@@ -768,21 +760,6 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except TeamError as exc:
             return RedirectResponse("/team/settings?err=" + quote_plus(str(exc)), status_code=303)
         return RedirectResponse("/team/settings?msg=Settings+saved.", status_code=303)
-
-    @app.post("/team/upgrade")
-    @app.post("/app/upgrade")
-    def team_upgrade_request(request: Request, plan: str = Form("team"), note: str = Form(""), csrf_token: str = Form("")):
-        bad = _csrf_fail(request, csrf_token)
-        if bad:
-            return bad
-        actor = _team_actor(request)
-        if not actor:
-            return RedirectResponse("/team", status_code=303)
-        try:
-            team.request_upgrade(actor, plan, note)
-        except TeamError as exc:
-            return RedirectResponse("/team/settings?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/settings?msg=Upgrade+request+saved.+We+will+contact+you+with+payment+details.", status_code=303)
 
     @app.get("/vault")
     def vault_home(request: Request):

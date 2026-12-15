@@ -26,30 +26,16 @@
     <p class="wp-sub">{{ plan.name }} — {{ plan.price }}</p>
     <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used this month. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
     {% if org.plan == "free" %}
-    <form method="post" action="/team/upgrade" class="ws-stack mt-14">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div><label for="plan">Move to a paid plan</label><select id="plan" name="plan"><option value="team">Team — $49 / month</option><option value="bank">Bank — Custom</option></select></div>
-      <div><label for="note">What does your team need?</label><textarea id="note" name="note" rows="2" placeholder="10 members, 4 inboxes, 50 suppliers"></textarea></div>
-      <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Request upgrade</button></div>
-    </form>
-    {% else %}
-    <p class="team-note mt-12">This workspace is on the {{ plan.name }} plan.</p>
-    {% endif %}
-    {% if requests %}
     <div class="mt-14">
-      <p class="ws-nav-label ws-subhead">Your requests</p>
-      {% for r in requests %}<p class="team-note ws-request">{{ (r.created_at|string)[:16] }} · {{ r.plan }} · {{ r.status }}</p>{% endfor %}
-    </div>
-    {% endif %}
-    {% if payment_links.team or payment_links.bank %}
-    <div class="mt-14">
-      <p class="ws-nav-label ws-subhead">Complete payment</p>
-      <p class="team-note mt-4">Pay through the secure payment page. The plan is switched on for this workspace after payment is confirmed.</p>
+      <p class="ws-nav-label ws-subhead">Test a larger plan</p>
+      <p class="team-note mt-4">Need more checks, members, suppliers or watches? Email <a class="accent" href="mailto:awoyoemmanuel12@gmail.com">awoyoemmanuel12@gmail.com</a> for an invoice and a larger plan. Include your workspace id {{ org.id }}.</p>
       <div class="flex-row">
-        {% if payment_links.team %}<a class="btn primary small" href="{{ payment_links.team }}" target="_blank" rel="noopener">Pay for Team — $49</a>{% endif %}
-        {% if payment_links.bank %}<a class="btn small" href="{{ payment_links.bank }}" target="_blank" rel="noopener">Pay for Bank</a>{% endif %}
+        <a class="btn primary small" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20Team%20plan%20for%20{{ org.id }}&amp;body=Hello%20Emmanuel%2C%0A%0AI%20want%20to%20test%20the%20Team%20plan%20on%20Hold.%0A%0AWorkspace%20id%3A%20{{ org.id }}%0AOrganisation%3A%20{{ org.name }}%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20each%20month%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email for Team plan</a>
+        <a class="btn small" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20Bank%20plan%20for%20{{ org.id }}&amp;body=Hello%20Emmanuel%2C%0A%0AI%20want%20to%20test%20the%20Bank%20plan%20on%20Hold.%0A%0AWorkspace%20id%3A%20{{ org.id }}%0AOrganisation%3A%20{{ org.name }}%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20each%20month%3A%0ASetup%20needed%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email for Bank plan</a>
       </div>
     </div>
+    {% else %}
+    <p class="team-note mt-12">This workspace is on the {{ plan.name }} plan.</p>
     {% endif %}
   </div>
 </div>
