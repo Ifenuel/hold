@@ -128,7 +128,7 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | OWASP ZAP 2.17.1 | Active scan of the local app. Result: 0 high, 0 medium, 1 low. |
 | bandit | Python code scan. Result: 0 high, 3 medium, 19 low; the medium findings are the mail gateway binding to all interfaces so a mail server can reach it. |
 | OSV | Vulnerability database check for the pinned dependency. Result: 0 advisories. |
-| pytest | 107 tests, including real phishing emails, QR payment images, remote QR image decoding, fake PDF links, malicious PDF and attachment parsing, locked PDFs and Office files, image payloads, disk image ISO checks, firmware volume detection, PE ransomware command markers, zip bombs, a 33 MB stream scan, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, AI style cues, SMS and call text checks, endpoint audit checks, and lost temp-file recovery. |
+| pytest | 109 tests, including real phishing emails, QR payment images, remote QR image decoding, fake PDF links, malicious PDF and attachment parsing, locked PDFs and Office files, image payloads, disk image ISO checks, firmware volume detection, PE ransomware command markers, zip bombs, a 33 MB stream scan, real legitimate PDF files, link destination checks, hidden Office macros, a signed message that fails after one character changes, AI style cues, SMS and call text checks, endpoint audit checks, and lost temp-file recovery. |
 
 The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md). The threat coverage, test status for each attack type and the African threat data behind it are in [docs/security-tests.md](docs/security-tests.md).
 

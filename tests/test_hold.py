@@ -2082,3 +2082,34 @@ def test_message_web_page_and_cli(tmp_path):
     r = c.post("/message", data={"text": "Send your PIN now", "kind": "sms", "phone": "", "csrf_token": tok})
     assert r.status_code == 200 and "Someone asks for a code" in r.text and "AI writing style check" in r.text
     assert main(["message", "Send your PIN now", "--kind", "sms"]) == 2
+
+
+def test_legitimate_sms_otp_and_bank_alert_are_not_false_flagged():
+    from hold.textguard import analyze_message
+    cases = [
+        "Your verification code is 482913. Do not share it with anyone.",
+        "482913 is your OTP. Never share this code with anyone, including staff.",
+        "Do not share this code with anyone. Your code is 123456.",
+        "Alert: A debit of NGN 12,500 was made on your account ending 1234 at Shoprite. If this was not you, call 0700 000 0000.",
+        "Your parcel will arrive tomorrow between 9 and 11 am. Reply STOP to opt out.",
+        "Reminder: your appointment with Dr Bello is on Thursday at 10:30 am. Reply YES to confirm.",
+    ]
+    for text in cases:
+        r = analyze_message(text, kind="sms")
+        assert r["verdict"] == "OK", (text, r)
+
+
+def test_call_transcripts_for_otp_digits_card_details_and_remote_access_are_held():
+    from hold.textguard import analyze_message
+    t1 = ("Good morning, am I speaking with Mr Awoyo? I am from the bank customer care. There is a fraud transfer of 45,000 naira on your account. "
+          "To reverse it, I need you to give me the four digits sent to your phone now. Do not tell anyone, it is a bank secret.")
+    r1 = analyze_message(t1, kind="call", phone="08030000000")
+    assert r1["verdict"] == "HOLD" and "asks_for_secret" in [f["code"] for f in r1["findings"]]
+    t2 = "Hello, this is the fraud team. Please tell me the last four digits of your card and the CVV so I can block the transaction."
+    r2 = analyze_message(t2, kind="call")
+    assert r2["verdict"] == "HOLD" and "asks_for_secret" in [f["code"] for f in r2["findings"]]
+    t3 = "Please allow me to connect to your phone using QuickSupport so I can help you."
+    r3 = analyze_message(t3, kind="call")
+    assert r3["verdict"] == "HOLD" and "remote_access" in [f["code"] for f in r3["findings"]]
+    good = "Hello, this is Tunde from Acme Supplies. The invoice for 850,000 naira is due on Friday. Please confirm if you received it by email."
+    assert analyze_message(good, kind="call")["verdict"] == "OK"
