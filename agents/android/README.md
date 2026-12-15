@@ -32,7 +32,7 @@ Enter `https://...` platform URL and one-time enrollment token in the app, or se
 - Risk rules (accessibility + overlay + SMS; accessibility + overlay; accessibility + SMS; device admin; sideloaded; developer mode; unknown sources; Android < 10; patch > 180 / > 365 days): **tested** with 5 passing JVM unit tests.
 - SMS rules: optional module; **tested** with 4 passing JVM unit tests. Incoming SMS shows a local notification; no message content is uploaded.
 - File hashing: SHA-256 helper only; Android has no built-in ClamAV/YARA; no file byte upload.
-- UI is programmatic dark theme; not visually tested on a phone or emulator.
+- UI uses a light theme by default and a dark palette when the phone is in dark mode; status messages appear under the button that was tapped. Built and compiled; not visually tested on a phone or emulator.
 - APK permission check with aapt: `standard` has INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS only; `sms` adds RECEIVE_SMS and READ_SMS.
 
 ## SMS and Google Play

@@ -14,7 +14,7 @@ I kept FastAPI for the backend because the existing Hold code and tests are alre
 - Device report upload, server-side risk scoring, alerts for critical/high findings.
 - Audit log for sign-in, policy, enrollment, device and mail actions.
 - Microsoft 365 (Graph) and Google Workspace (Gmail API) connectors. Credentials are encrypted at rest with a key derived from `HOLD_PLATFORM_SECRET`.
-- Dashboard served at `/` and `/dashboard` by the same FastAPI process.
+- Dashboard served at `/` and `/dashboard` by the same FastAPI process, using the same light/dark visual system as the Hold site: 6 tabs (Overview, Devices, Alerts, Policy, Setup, Audit), status messages under the action, and device/audit tables that become cards on phones.
 - Docker Compose, Dockerfile and a Helm chart for self-hosting.
 
 ## Status labels
@@ -22,7 +22,7 @@ I kept FastAPI for the backend because the existing Hold code and tests are alre
 | Area | Status | Notes |
 |---|---|---|
 | Multi-tenant API, roles, enrollment, reports, alerts, audit | **tested** | 8 platform tests, including cross-tenant reads/writes refused on every endpoint. |
-| Dashboard served | **tested** (route + JS syntax) | Clicking through in a real browser is **untested**. |
+| Dashboard served | **tested** (route + HTML checks + JS syntax) | Layout and click-through in a real browser are **untested**; recheck on a phone and desktop before release. |
 | Graph connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Microsoft 365 tenant. |
 | Gmail connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Google Workspace tenant. |
 | Mail scan using `hold.engine` | **mock-tested** | Local mock connector path tested. Live provider paths are untested. |
@@ -75,7 +75,7 @@ For offline tests use `HOLD_PLATFORM_MAIL_ONLINE=0`.
 
 ## Enroll an agent
 
-1. Create an enrollment token in the dashboard (Enrollment tab) or `POST /api/v1/enrollment-tokens` as admin/owner.
+1. Create an enrollment token in the dashboard (Setup tab) or `POST /api/v1/enrollment-tokens` as admin/owner.
 2. Give the token to the agent. It calls `POST /api/v1/devices/enroll` once and receives a device token.
 3. The agent fetches `GET /api/v1/devices/me/policy` and uploads `POST /api/v1/devices/me/reports`.
 
