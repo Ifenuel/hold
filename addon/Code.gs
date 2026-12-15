@@ -129,8 +129,8 @@ function scanInbox() {
   try {
     JSON.parse(props.getProperty("HOLD_INBOX_SEEN_IDS") || "[]").forEach(function (id) { seen[id] = true; });
   } catch (err) {}
-  var myEmail = Session.getActiveUser().getEmail();
-  var threads = GmailApp.search("is:unread newer_than:2d -in:chats", 0, 25);
+  var myEmail = props.getProperty("HOLD_INBOX_EMAIL") || "awoyoemmanuel12@gmail.com";
+  var threads = GmailApp.search("is:unread newer_than:2d in:anywhere -in:chats", 0, 25);
   threads.forEach(function (thread) {
     thread.getMessages().forEach(function (msg) {
       var id = msg.getId();
@@ -139,7 +139,7 @@ function scanInbox() {
       seen[id] = true;
       var from = msg.getFrom() || "";
       var subject = msg.getSubject() || "(no subject)";
-      if (from.indexOf(myEmail) >= 0 || from.toLowerCase().indexOf("brevosend.com") >= 0 || subject.indexOf("[Hold]") === 0) return;
+      if (from.indexOf(myEmail) >= 0 || subject.indexOf("[Hold]") === 0) return;
       var raw = msg.getRawContent();
       var body = null;
       try {
