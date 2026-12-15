@@ -26,7 +26,7 @@
     <button class="btn primary" type="submit">{{ "Save first version" if mode == "new" else "Save new version" }}</button>
   </form>
   {% if mode == "view" and actor.role != 'reception' %}
-  <div class="actions st-gap"><a class="btn" href="/vault/records/{{ code }}/export.json">Export case (JSON)</a><a class="btn" href="/vault/records">Back to patients</a></div>
+  <div class="actions st-gap"><a class="btn" href="/vault/records/{{ code }}/export.pdf">Export case (PDF)</a><a class="btn" href="/vault/records/{{ code }}/export.json">Export case (JSON)</a><a class="btn" href="/vault/records">Back to patients</a></div>
   {% if history and history|length > 1 %}
   <div class="sec-head st-top-pad"><span class="num">HISTORY</span><h2>Earlier versions</h2><span class="tail">Kept, not overwritten</span></div>
   <div class="rows">

@@ -227,7 +227,26 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/vault/login", response_class=HTMLResponse)
     def vault_login_page(request: Request):
-        return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="", users=len(vault.users())))
+        n = len(vault.users())
+        setup = n == 0 and os.environ.get("HOLD_VAULT_SETUP", "") == "1"
+        return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="", users=n, setup=setup))
+
+    @app.post("/vault/setup")
+    def vault_setup(request: Request, email: str = Form(""), name: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        if len(vault.users()) > 0 or os.environ.get("HOLD_VAULT_SETUP", "") != "1":
+            return RedirectResponse("/vault/login", status_code=303)
+        try:
+            user = vault.create_user(email, name, "admin", password, actor="setup")
+        except VaultError as exc:
+            return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error=str(exc), users=0, setup=True), status_code=422)
+        found = vault.auth(email, password)
+        resp = RedirectResponse("/vault/records", status_code=303)
+        resp.set_cookie("hold_vault_session", _session(found["id"]), httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", max_age=8 * 3600)
+        return resp
 
     @app.post("/vault/login")
     def vault_login(request: Request, email: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
@@ -314,6 +333,19 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             hist = vault.history(actor, code) if actor["role"] != "reception" else []
             return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=str(exc)), status_code=exc.status)
         return RedirectResponse("/vault/records/" + code, status_code=303)
+
+    @app.get("/vault/records/{code}/export.pdf")
+    def vault_export_pdf(request: Request, code: str):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        try:
+            out = hold.data_dir / "cases" / ("vault-%s-extract.pdf" % code)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            vault.export_pdf(actor, code, str(out))
+        except VaultError as exc:
+            raise HTTPException(exc.status, str(exc))
+        return FileResponse(str(out), media_type="application/pdf", filename="hold-vault-%s.pdf" % code)
 
     @app.get("/vault/records/{code}/export.json")
     def vault_export(request: Request, code: str):

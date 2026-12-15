@@ -301,7 +301,7 @@ class Vault:
         return {"ok": True, "entries": len(rows), "last_hash": prev}
 
     # --- backup and restore ---
-    def backup(self, actor: dict) -> dict:
+    def backup(self, actor: dict, copy_dir: str | None = None) -> dict:
         self._allowed(actor, "backup")
         out_dir = self.data_dir / "backups"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -317,13 +317,22 @@ class Vault:
         path = out_dir / ("vault-%s.holdbak" % time.strftime("%Y%m%d-%H%M%S"))
         path.write_bytes(nonce + blob)
         digest = _sha(path.read_bytes())
+        copied = ""
+        if copy_dir:
+            off = Path(copy_dir)
+            off.mkdir(parents=True, exist_ok=True)
+            target = off / path.name
+            target.write_bytes(path.read_bytes())
+            if _sha(target.read_bytes()) != digest:
+                raise VaultError("The off-machine copy did not match. Check that drive.", 500)
+            copied = str(target)
         con = self.connect()
         con.execute("INSERT INTO backups (path, sha256, created_at, created_by) VALUES (?,?,?,?)",
                     (path.name, digest, _now(), actor["email"]))
         con.commit()
         con.close()
         self.append_audit(actor["email"], "backup_created", path.name, "sha256=" + digest)
-        return {"file": path.name, "sha256": digest, "bytes": path.stat().st_size}
+        return {"file": path.name, "sha256": digest, "bytes": path.stat().st_size, "copied_to": copied}
 
     def restore(self, actor: dict, backup_file: str) -> dict:
         self._allowed(actor, "backup")
@@ -366,3 +375,52 @@ class Vault:
         self.append_audit(actor["email"], "case_exported", code, "versions=%d" % len(rows))
         return {"patient_code": code, "exported_at": _now(), "exported_by": actor["email"],
                 "versions": versions, "audit": [dict(a) for a in audits], "audit_chain": self.verify_audit()}
+
+    def export_pdf(self, actor: dict, code: str, path: str) -> dict:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.pdfgen import canvas
+
+        data = self.export_case(actor, code)
+        latest = data["versions"][-1]
+        c = canvas.Canvas(path, pagesize=A4)
+        w, h = A4
+        y = h - 60
+        c.setFont("Helvetica-Bold", 15)
+        c.drawString(50, y, "Hold Vault — patient record extract")
+        y -= 18
+        c.setFont("Helvetica", 9)
+        c.drawString(50, y, "Patient %s · exported %s by %s" % (code, data["exported_at"], data["exported_by"]))
+        y -= 24
+        for k, v in latest["chart"].items():
+            c.setFont("Helvetica-Bold", 9)
+            c.drawString(50, y, k.replace("_", " ").title() + ":")
+            c.setFont("Helvetica", 9)
+            text = str(v or "—")
+            for line in [text[i:i + 90] for i in range(0, len(text), 90)][:8] or ["—"]:
+                c.drawString(150, y, line)
+                y -= 12
+            y -= 3
+            if y < 120:
+                c.showPage()
+                y = h - 60
+        y -= 10
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(50, y, "Version history and hashes")
+        y -= 16
+        c.setFont("Courier", 8)
+        for v in data["versions"]:
+            c.drawString(50, y, "v%s  %s  %s  %s  sha256 %s" % (v["version"], v["created_at"], v["author"], v["note"][:30], v["sha256"][:24]))
+            y -= 11
+        y -= 10
+        c.setFont("Helvetica-Bold", 10)
+        c.drawString(50, y, "Audit chain: %s (%s entries)" % ("valid" if data["audit_chain"]["ok"] else "BROKEN", data["audit_chain"]["entries"]))
+        y -= 14
+        c.setFont("Courier", 7)
+        for a in data["audit"][-30:]:
+            c.drawString(50, y, "%s %s %s %s %s" % (a["ts"], a["actor"][:22], a["action"], a["subject"], a["detail"][:42]))
+            y -= 9
+            if y < 60:
+                c.showPage()
+                y = h - 60
+        c.save()
+        return {"file": path}

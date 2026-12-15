@@ -444,3 +444,17 @@ def test_vault_encryption_roles_audit_backup(tmp_path):
     assert len(ex["versions"]) == 2
     with pytest.raises(VaultError):
         v.export_case(reception, code)
+
+
+def test_vault_pdf_and_offsite_backup(tmp_path):
+    from hold.vault import Vault
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.test", "Admin", "admin", "longpassword1")
+    admin = v.auth("admin@clinic.test", "longpassword1")
+    code = v.register_patient(admin, {"full_name": "Test Patient", "notes": "review"}, "first")
+    b = v.backup(admin, copy_dir=str(tmp_path / "offsite"))
+    assert b["copied_to"] and (tmp_path / "offsite" / b["file"]).exists()
+    pdf = tmp_path / "out.pdf"
+    v.export_pdf(admin, code, str(pdf))
+    assert pdf.read_bytes()[:4] == b"%PDF"

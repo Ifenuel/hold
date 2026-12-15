@@ -11,7 +11,19 @@
     </div>
   </div>
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-  {% if users == 0 %}
+  {% if setup %}
+  <form method="post" action="/vault/setup" class="panel stack st-form-narrow">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <p class="mono-note">First-time setup: create the admin account for this vault.</p>
+    <label for="name">Your name</label>
+    <input id="name" name="name" required>
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" required>
+    <label for="password">Password (10 characters or more)</label>
+    <input id="password" name="password" type="password" minlength="10" required>
+    <button class="btn primary" type="submit">Create admin and sign in</button>
+  </form>
+  {% elif users == 0 %}
   <div class="panel"><p>No users yet. On the server, run: <span class="mono">python -m hold.cli vault add-user --email admin@clinic.com --name Admin --role admin --password-stdin</span></p></div>
   {% endif %}
   <form method="post" action="/vault/login" class="panel stack st-form-narrow">
