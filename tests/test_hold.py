@@ -314,10 +314,10 @@ def test_web_pages_and_evidence(tmp_path):
     assert c.get("/healthz").json()["ok"] is True
     r = c.get("/")
     assert r.status_code == 200
-    assert "Check the email before" in r.text
-    assert "The problem" in r.text and "The aim and the solution" in r.text
-    assert "Limits and honest scope" in r.text
-    assert "/static/fonts.css" in r.text and "/static/hold.css" in r.text
+    assert "Read the email." in r.text and "Check the file." in r.text
+    assert "Nine checks" in r.text and "FILE SCANNER" in r.text
+    assert "EVIDENCE PACK" in r.text
+    assert "/static/fonts.css" in r.text and "/static/landing.css" in r.text
     assert "fonts.googleapis" not in r.text
     import re as _re
     tok = _re.search(r'name="csrf_token" value="([^"]+)"', r.text).group(1)
@@ -1196,7 +1196,7 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     app = create_app(str(tmp_path), online=False)
     c = TestClient(app)
     home = c.get("/")
-    assert home.status_code == 200 and 'data-menu-toggle="site-menu"' in home.text and 'id="site-menu"' in home.text
+    assert home.status_code == 200 and 'data-menu-toggle="landing-menu"' in home.text and 'id="landing-menu"' in home.text
     r = c.get("/team")
     assert r.status_code == 200 and "Create your team" in r.text
     tok = _csrf(r.text)

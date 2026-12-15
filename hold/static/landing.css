@@ -154,8 +154,8 @@ h2.display .blue{color:var(--blue)}
 .scan-step.on{opacity:1;transform:none;color:#DADBE2}
 .scan-step .mark{flex:none;width:17px;height:17px;border-radius:50%;border:1px solid #444651;display:grid;place-items:center;font-size:10px;margin-top:1px;color:transparent;transition:background .25s,border-color .25s,color .25s}
 .scan-step.done .mark{background:var(--lime);border-color:var(--lime);color:#08090C}
-.scan-step.alert{color:#FFB4AE}
-.scan-step.alert .mark{background:#FF6B5F;border-color:#FF6B5F;color:#08090C}
+.scan-step.is-alert{color:#FFB4AE}
+.scan-step.is-alert .mark{background:#FF6B5F;border-color:#FF6B5F;color:#08090C}
 .scan-verdict{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding-top:16px;border-top:1px solid #252731;opacity:0;transform:translateY(6px);transition:opacity .4s,transform .4s}
 .scan-verdict.on{opacity:1;transform:none}
 .scan-verdict .v{font-family:var(--display);font-weight:800;font-size:30px;letter-spacing:-.04em;color:#FF6B5F;line-height:1}

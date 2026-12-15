@@ -12,6 +12,7 @@ Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also r
 - **Checks the money.** It finds bank accounts, amounts, change-of-account wording and pressure words. It compares the account in the email with the account I saved for that supplier. A different account stops the payment.
 - **Checks stolen mailboxes.** SPF, DKIM and DMARC can all pass when a criminal steals a real mailbox. Hold still holds a signed sender that asks for a new bank account, flags a new mailbox on the same domain, a fake `Re:` with no thread headers, a reply chain from another domain and a QR code payment request.
 - **Reads QR codes in email images.** Hold decodes attached and inline images with zxing-cpp and Pillow. It pulls out the payee, UPI ID, bank account, bank name and amount, compares the account with the saved supplier account, and shows the decoded text in the finding and the evidence pack. A QR link that opens another domain is flagged too.
+- **Reads every attached file and file link for malware.** Hold checks the real file type, not only the name. It flags a link that says `.pdf` but opens an HTML page or installer, file-sharing buckets and downloads, PDFs with JavaScript, launch actions or embedded files, a fake PDF that is not a PDF, macros, archives with hidden payloads and files with two endings like `invoice.pdf.exe`. It reads the bytes as data and never opens or runs the file.
 - **Keeps evidence.** Hold stores the original email, a SHA-256 hash, a hash-chained custody log, a JSON report, a PDF evidence pack and a one-page bank recall letter with the case details filled in.
 - **Gives staff a call step.** Save the supplier phone number I already know, print a one-page call sheet with the questions to ask, and log the call outcome with the case and notes. If the supplier made no request, the email is fraud.
 - **Blocks mail before delivery.** As an SMTP mail gateway, Hold checks each message before the mail server sees it. A HOLD message gets a 550 rejection. Clean mail is forwarded. With `--block-check`, CHECK mail is blocked too.
@@ -90,7 +91,7 @@ Hold is one check, not a final verdict by itself. When money is on the line, cal
 | OWASP ZAP 2.17.1 | Active scan of the local app. Result: 0 high, 0 medium, 1 low. |
 | bandit | Python code scan. Result: 0 high, 3 medium, 19 low; the medium findings are the mail gateway binding to all interfaces so a mail server can reach it. |
 | OSV | Vulnerability database check for the pinned dependency. Result: 0 advisories. |
-| pytest | 42 tests, including real phishing emails, QR payment images, a signed message that fails after one character changes, and lost temp-file recovery. |
+| pytest | 64 tests, including real phishing emails, QR payment images, fake PDF links, malicious PDF and attachment parsing, a signed message that fails after one character changes, and lost temp-file recovery. |
 
 The full tool notes and install steps are in [docs/security-tools.md](docs/security-tools.md).
 
@@ -137,7 +138,7 @@ The Gmail add-on runs Hold on an email that is already open. It does not block m
 
 For the add-on to work, the Hold server or website must have `HOLD_API_KEY` set, and the Apps Script project must have `HOLD_URL` and `HOLD_API_KEY` in its script properties. The add-on calls `POST /api/v1/check` with the raw email and that key.
 
-If the Hold panel does not appear in the phone Gmail app on your version, open Gmail in your phone browser, or download the message and upload it at the Hold website.
+If the Hold panel does not appear in the phone Gmail app on your version, open Gmail in your phone browser, or download the message and upload it at the Hold website. If an old Hold card is already open, close it, reopen the email, or restart the Gmail app so it loads the current card.
 
 To install the add-on from scratch:
 

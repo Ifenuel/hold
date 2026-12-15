@@ -10,10 +10,6 @@ function onGmailMessage(e) {
   try {
     var message = getMessage(e);
     var subject = message.getSubject() || "(no subject)";
-    var cached = getCachedResult(message.getId());
-    if (cached) {
-      return buildCard(subject, cached, (cached.summary || []).join(" "), message.getId());
-    }
     return buildCard(subject, null, "Click Check with Hold below. Hold reads this email, its headers and any file inside, then shows the verdict and the reasons.", message.getId());
   } catch (err) {
     return buildCard("Hold", null, "Hold could not read this email. Close the add-on and open it again.", "");

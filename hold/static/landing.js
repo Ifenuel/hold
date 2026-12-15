@@ -86,7 +86,7 @@
   var scanTimers = [];
   function clearScan() {
     scanTimers.forEach(clearTimeout); scanTimers = [];
-    scanSteps.forEach(function (s) { s.classList.remove('on', 'done', 'alert'); });
+    scanSteps.forEach(function (s) { s.classList.remove('on', 'done', 'is-alert'); });
     if (progress) progress.style.width = '0';
     if (verdict) verdict.classList.remove('on');
   }
@@ -100,8 +100,8 @@
     scanSteps.forEach(function (step, idx) {
       var t = setTimeout(function () {
         step.classList.add('on');
-        var isAlert = step.classList.contains('is-alert');
-        step.classList.add(isAlert ? 'alert' : 'done');
+        var isAlert = step.hasAttribute('data-danger');
+        step.classList.add(isAlert ? 'is-alert' : 'done');
         var mark = step.querySelector('.mark');
         if (mark) mark.textContent = isAlert ? '!' : '✓';
         if (progress) progress.style.width = Math.round(((idx + 1) / scanSteps.length) * 100) + '%';
@@ -123,8 +123,8 @@
   if (scanSteps.length) {
     if (reduce || !('IntersectionObserver' in window)) {
       scanSteps.forEach(function (s, idx) {
-        s.classList.add('on'); s.classList.add(s.classList.contains('is-alert') ? 'alert' : 'done');
-        var m = s.querySelector('.mark'); if (m) m.textContent = s.classList.contains('is-alert') ? '!' : '✓';
+        s.classList.add('on'); s.classList.add(s.hasAttribute('data-danger') ? 'is-alert' : 'done');
+        var m = s.querySelector('.mark'); if (m) m.textContent = s.hasAttribute('data-danger') ? '!' : '✓';
         if (progress) progress.style.width = '100%';
       });
       if (verdict) verdict.classList.add('on');
