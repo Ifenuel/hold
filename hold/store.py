@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
 
@@ -54,6 +55,36 @@ def _pg_url() -> str:
     return (os.environ.get("HOLD_DB_URL", "") or os.environ.get("HOLD_VAULT_DB_URL", "")).strip()
 
 
+_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders"
+_APP_TABLE_RE = re.compile(r"\b(FROM|INTO|UPDATE|JOIN)\s+(" + _APP_TABLES + r")\b", re.I)
+
+
+def _app_sql(sql: str) -> str:
+    return _APP_TABLE_RE.sub(lambda m: f"{m.group(1)} hold_app.{m.group(2)}", sql)
+
+
+class _PgCursor:
+    def __init__(self, cur):
+        self._cur = cur
+
+    def execute(self, sql, params=()):
+        return self._cur.execute(_app_sql(sql), params)
+
+    def __getattr__(self, name):
+        return getattr(self._cur, name)
+
+
+class _PgConn:
+    def __init__(self, con):
+        self._con = con
+
+    def cursor(self, *args, **kwargs):
+        return _PgCursor(self._con.cursor(*args, **kwargs))
+
+    def __getattr__(self, name):
+        return getattr(self._con, name)
+
+
 def _pg():
     import psycopg2
 
@@ -91,7 +122,7 @@ def _pg():
     )
     con.commit()
     cur.close()
-    return con
+    return _PgConn(con)
 
 
 def connect(db_path: Path) -> sqlite3.Connection:

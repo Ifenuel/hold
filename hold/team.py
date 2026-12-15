@@ -60,25 +60,25 @@ CREATE TABLE IF NOT EXISTS org_upgrade_requests (
 """
 
 PG_SCHEMA = [
-    """CREATE TABLE IF NOT EXISTS orgs (
+    """CREATE TABLE IF NOT EXISTS hold_app.orgs (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT DEFAULT '', plan TEXT DEFAULT 'free',
         period TEXT DEFAULT '', checks_used INTEGER DEFAULT 0, webhook_url TEXT DEFAULT '',
         alert_email TEXT DEFAULT '', created_at TEXT NOT NULL)""",
-    """CREATE TABLE IF NOT EXISTS org_users (
+    """CREATE TABLE IF NOT EXISTS hold_app.org_users (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, email TEXT UNIQUE NOT NULL, name TEXT DEFAULT '',
         role TEXT NOT NULL DEFAULT 'viewer', salt TEXT NOT NULL, pw_hash TEXT NOT NULL, created_at TEXT NOT NULL)""",
-    """CREATE TABLE IF NOT EXISTS org_api_keys (
+    """CREATE TABLE IF NOT EXISTS hold_app.org_api_keys (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, name TEXT DEFAULT '', prefix TEXT NOT NULL,
         key_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL, last_used TEXT DEFAULT '', active INTEGER DEFAULT 1)""",
-    """CREATE TABLE IF NOT EXISTS org_watches (
+    """CREATE TABLE IF NOT EXISTS hold_app.org_watches (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, kind TEXT NOT NULL, label TEXT DEFAULT '',
         config TEXT DEFAULT '', active INTEGER DEFAULT 1, last_run TEXT DEFAULT '', last_status TEXT DEFAULT '',
         last_message TEXT DEFAULT '', state TEXT DEFAULT '{}', created_at TEXT NOT NULL)""",
-    """CREATE TABLE IF NOT EXISTS org_alerts (
+    """CREATE TABLE IF NOT EXISTS hold_app.org_alerts (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, case_id TEXT DEFAULT '', kind TEXT DEFAULT '',
         severity TEXT DEFAULT '', title TEXT NOT NULL, body TEXT DEFAULT '', delivery TEXT DEFAULT '',
         created_at TEXT NOT NULL, read INTEGER DEFAULT 0)""",
-    """CREATE TABLE IF NOT EXISTS org_upgrade_requests (
+    """CREATE TABLE IF NOT EXISTS hold_app.org_upgrade_requests (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
         created_at TEXT NOT NULL, status TEXT DEFAULT 'new')""",
 ]
@@ -100,6 +100,16 @@ def _period() -> str:
 
 def _hash_pw(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2 ** 14, r=8, p=1, dklen=32)
+
+
+_TEAM_TABLE_RE = re.compile(
+    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|suppliers)\b",
+    re.I,
+)
+
+
+def _app_sql(sql: str) -> str:
+    return _TEAM_TABLE_RE.sub(lambda m: f"{m.group(1)} hold_app.{m.group(2)}", sql)
 
 
 class Team:
@@ -127,7 +137,6 @@ class Team:
             con = psycopg2.connect(self.pg_url, connect_timeout=10, cursor_factory=RealDictCursor)
             cur = con.cursor()
             cur.execute("CREATE SCHEMA IF NOT EXISTS hold_app")
-            cur.execute("SET search_path TO hold_app")
             con.commit()
             cur.close()
             return con, True
@@ -138,7 +147,7 @@ class Team:
     def _exec(self, sql: str, params=()):
         con, pg = self._connect()
         cur = con.cursor()
-        cur.execute(sql.replace("?", "%s") if pg else sql, params)
+        cur.execute(_app_sql(sql.replace("?", "%s")) if pg else sql, params)
         return con, cur
 
     def _one(self, sql: str, params=()):

@@ -282,12 +282,14 @@ def build_pdf(report: dict, case_id: str, pdf_path, custody: list[dict] | None =
         body_story = section_head("07", "Body text")
         body_story.append(Paragraph("First 1,500 characters of the email body, as received.", s["small"]))
         body_story.append(Spacer(1, 5))
-        body_txt = esc(report["body_excerpt"]).replace("\n", "<br/>")
-        excerpt_style = style("body_excerpt", fontSize=7.6, leading=10.0, textColor=INK_SOFT)
-        body_story.append(panel([Paragraph(body_txt, excerpt_style)], background=PANEL, padding=8))
+        body_txt = esc(report["body_excerpt"]).replace("\r\n", "\n").replace("\r", "\n")
+        body_txt = body_txt.replace("\n", "<br/>")
+        excerpt_style = style("body_excerpt", fontSize=7.6, leading=10.0, textColor=INK_SOFT,
+                              backColor=PANEL, borderColor=LINE, borderWidth=0.5, borderPadding=8)
+        body_story.append(Paragraph(body_txt, excerpt_style))
         body_story.append(Spacer(1, 9))
         body_story.append(notice_panel)
-        story.append(KeepTogether(body_story))
+        story.extend(body_story)
     else:
         story.append(notice_panel)
 

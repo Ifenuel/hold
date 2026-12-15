@@ -138,10 +138,12 @@ function scanInbox() {
       var id = msg.getId();
       if (seen[id]) return;
       if (msg.getDate().getTime() < cutoff) return;
-      seen[id] = true;
       var from = msg.getFrom() || "";
       var subject = msg.getSubject() || "(no subject)";
-      if (from.indexOf(myEmail) >= 0 || subject.indexOf("[Hold]") === 0) return;
+      if (from.indexOf(myEmail) >= 0 || subject.indexOf("[Hold]") === 0) {
+        seen[id] = true;
+        return;
+      }
       var raw = msg.getRawContent();
       var body = null;
       try {
@@ -154,6 +156,7 @@ function scanInbox() {
         });
         body = JSON.parse(resp.getContentText());
       } catch (err) { body = null; }
+      if (body) seen[id] = true;
       if (body && body.verdict && (body.verdict === "HOLD" || body.verdict === "CHECK")) {
         var summary = (body.summary || []).join(" ");
         var link = "https://hold-woad.vercel.app/case/" + body.case_id;
