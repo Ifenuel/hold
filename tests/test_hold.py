@@ -831,3 +831,26 @@ def test_fake_reply_prefix_without_thread_headers():
     r = analyze(rawmsg, suppliers=[], online=False)
     codes = [f["code"] for f in r["findings"]]
     assert "thread_hijack_new" in codes
+
+
+def test_evidence_and_recall_survive_lost_temp_files(tmp_path):
+    """On a host that clears temp files, the case in the database still gives both PDFs."""
+    import re as _re
+    import shutil
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    home = c.get("/")
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', home.text).group(1)
+    eml = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
+    r = c.post("/check", data={"raw": eml, "csrf_token": tok}, follow_redirects=False)
+    case_id = r.headers["location"].split("/case/")[-1]
+    shutil.rmtree(tmp_path / "cases")
+    page = c.get("/case/" + case_id)
+    assert page.status_code == 200 and "chain valid" in page.text
+    pdf = c.get("/case/" + case_id + "/evidence.pdf")
+    assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF"
+    recall = c.get("/case/" + case_id + "/recall-letter.pdf")
+    assert recall.status_code == 200 and recall.content[:4] == b"%PDF"

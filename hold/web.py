@@ -12,6 +12,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse, Response
+from io import BytesIO
+from .pdf import build_pdf
+from .recall import build_recall_letter
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 
@@ -157,20 +160,25 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.get("/case/{case_id}/evidence.pdf")
     def case_pdf(case_id: str):
         p = hold.pdf_path(case_id)
-        if not p.exists():
-            raise HTTPException(404, "Evidence pack not found")
-        return FileResponse(str(p), media_type="application/pdf", filename="hold-evidence-%s.pdf" % case_id)
-
-    @app.get("/case/{case_id}/recall-letter.pdf")
-    def case_recall_pdf(case_id: str):
-        from .recall import build_recall_letter
-
+        if p.exists():
+            return FileResponse(str(p), media_type="application/pdf", filename="hold-evidence-%s.pdf" % case_id)
         report = hold.case(case_id)
         if not report:
             raise HTTPException(404, "Case not found")
-        out = hold.case_dir(case_id) / "recall-letter.pdf"
-        build_recall_letter(report, str(out))
-        return FileResponse(str(out), media_type="application/pdf", filename="hold-recall-%s.pdf" % case_id)
+        buf = BytesIO()
+        build_pdf(report, case_id, buf, report.get("custody"))
+        return Response(content=buf.getvalue(), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="hold-evidence-%s.pdf"' % case_id})
+
+    @app.get("/case/{case_id}/recall-letter.pdf")
+    def case_recall_pdf(case_id: str):
+        report = hold.case(case_id)
+        if not report:
+            raise HTTPException(404, "Case not found")
+        buf = BytesIO()
+        build_recall_letter(report, buf)
+        return Response(content=buf.getvalue(), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="hold-recall-%s.pdf"' % case_id})
 
     @app.get("/case/{case_id}/report.json")
     def case_json(case_id: str):

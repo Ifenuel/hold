@@ -61,14 +61,17 @@ class CustodyLog:
         return entry
 
     def verify(self) -> dict:
-        entries = self.read()
-        prev = GENESIS
-        for i, e in enumerate(entries, 1):
-            if e.get("seq") != i:
-                return {"ok": False, "at": i, "reason": "sequence gap"}
-            if e.get("prev") != prev:
-                return {"ok": False, "at": i, "reason": "chain link does not match"}
-            if e.get("hash") != entry_hash(e):
-                return {"ok": False, "at": i, "reason": "entry was edited"}
-            prev = e["hash"]
-        return {"ok": True, "entries": len(entries), "head": prev}
+        return verify_entries(self.read())
+
+
+def verify_entries(entries: list[dict]) -> dict:
+    prev = GENESIS
+    for i, e in enumerate(entries, 1):
+        if e.get("seq") != i:
+            return {"ok": False, "at": i, "reason": "sequence gap"}
+        if e.get("prev") != prev:
+            return {"ok": False, "at": i, "reason": "chain link does not match"}
+        if e.get("hash") != entry_hash(e):
+            return {"ok": False, "at": i, "reason": "entry was edited"}
+        prev = e["hash"]
+    return {"ok": True, "entries": len(entries), "head": prev}

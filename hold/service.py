@@ -8,9 +8,9 @@ from pathlib import Path
 
 from . import config
 from .engine import analyze
-from .evidence import CustodyLog, now_iso
+from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
-from .store import add_supplier, delete_supplier, get_case, list_calls, list_cases, list_suppliers, log_call, save_case
+from .store import add_supplier, delete_supplier, get_case, get_case_record, list_calls, list_cases, list_suppliers, log_call, save_case
 
 
 class Hold:
@@ -46,15 +46,23 @@ class Hold:
         return list_cases(self.db_path, limit)
 
     def case(self, case_id: str) -> dict | None:
-        report = get_case(self.db_path, case_id)
-        if report:
-            chain = self.case_dir(case_id) / "chain.jsonl"
-            if chain.exists():
-                log = CustodyLog(chain)
-                report["custody"] = log.read()
-                report["custody_valid"] = log.verify()
-            elif "custody" in report:
-                report.setdefault("custody_valid", {"ok": True, "entries": len(report.get("custody", [])), "head": ""})
+        report, _original, saved_chain = get_case_record(self.db_path, case_id)
+        if not report:
+            return None
+        chain = self.case_dir(case_id) / "chain.jsonl"
+        if chain.exists():
+            log = CustodyLog(chain)
+            entries = log.read()
+            report["custody"] = entries
+            report["custody_valid"] = log.verify()
+        elif saved_chain:
+            report["custody"] = saved_chain
+            report["custody_valid"] = verify_entries(saved_chain)
+        elif report.get("custody"):
+            report["custody_valid"] = verify_entries(report["custody"])
+        else:
+            report["custody"] = []
+            report["custody_valid"] = {"ok": False, "reason": "not stored for this case", "entries": 0, "head": ""}
         return report
 
     def case_dir(self, case_id: str) -> Path:
@@ -75,11 +83,12 @@ class Hold:
         log.append(case_id, "received", "Original email stored as original.eml. bytes=%d sha256=%s" % (len(raw), report["sha256"]))
         log.append(case_id, "checked", "Checks finished. verdict=%s score=%s findings=%d" % (report["verdict"], report["score"], len(report["findings"])))
         (cdir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-        save_case(self.db_path, case_id, now_iso(), filename, report["sha256"], report["verdict"], report["score"], report)
         log.append(case_id, "evidence", "Evidence pack written. report.json sha256=%s" % _sha_file(cdir / "report.json"))
 
         report["custody"] = log.read()
         report["custody_valid"] = log.verify()
+        save_case(self.db_path, case_id, now_iso(), filename, report["sha256"], report["verdict"], report["score"], report,
+                  original=raw, chain=report["custody"])
         build_pdf(report, case_id, str(cdir / "evidence.pdf"), report["custody"])
         return report
 

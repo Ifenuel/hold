@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS cases (
     sha256 TEXT DEFAULT '',
     verdict TEXT DEFAULT '',
     score INTEGER DEFAULT 0,
-    report TEXT NOT NULL
+    report TEXT NOT NULL,
+    original BLOB,
+    chain TEXT DEFAULT ''
 );
 """
 
@@ -63,8 +65,11 @@ def _pg():
     cur.execute(
         """CREATE TABLE IF NOT EXISTS cases (
             id TEXT PRIMARY KEY, created_at TEXT NOT NULL, filename TEXT DEFAULT '', sha256 TEXT DEFAULT '',
-            verdict TEXT DEFAULT '', score INTEGER DEFAULT 0, report JSONB NOT NULL)"""
+            verdict TEXT DEFAULT '', score INTEGER DEFAULT 0, report JSONB NOT NULL,
+            original BYTEA, chain JSONB)"""
     )
+    cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS original BYTEA")
+    cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS chain JSONB")
     con.commit()
     cur.close()
     return con
@@ -78,7 +83,12 @@ def connect(db_path: Path) -> sqlite3.Connection:
     cols = {r[1] for r in con.execute("PRAGMA table_info(suppliers)")}
     if "phone" not in cols:
         con.execute("ALTER TABLE suppliers ADD COLUMN phone TEXT DEFAULT ''")
-        con.commit()
+    case_cols = {r[1] for r in con.execute("PRAGMA table_info(cases)")}
+    if "original" not in case_cols:
+        con.execute("ALTER TABLE cases ADD COLUMN original BLOB")
+    if "chain" not in case_cols:
+        con.execute("ALTER TABLE cases ADD COLUMN chain TEXT DEFAULT ''")
+    con.commit()
     return con
 
 
@@ -191,13 +201,21 @@ def list_calls(db_path: Path, supplier_id: int, limit: int = 20) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def save_case(db_path: Path, case_id: str, created_at: str, filename: str, sha256: str, verdict: str, score: int, report: dict) -> None:
+def save_case(db_path: Path, case_id: str, created_at: str, filename: str, sha256: str, verdict: str, score: int, report: dict,
+              original: bytes | None = None, chain: list | None = None) -> None:
+    chain_json = json.dumps(chain) if chain is not None else None
     if _pg_url():
+        from psycopg2 import Binary
+
         con = _pg()
         cur = con.cursor()
         cur.execute(
-            "INSERT INTO cases (id, created_at, filename, sha256, verdict, score, report) VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb) ON CONFLICT (id) DO UPDATE SET report=EXCLUDED.report",
-            (case_id, created_at, filename, sha256, verdict, score, json.dumps(report)),
+            "INSERT INTO cases (id, created_at, filename, sha256, verdict, score, report, original, chain) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s::jsonb,%s,%s::jsonb) "
+            "ON CONFLICT (id) DO UPDATE SET report=EXCLUDED.report, "
+            "original=COALESCE(EXCLUDED.original, cases.original), chain=COALESCE(EXCLUDED.chain, cases.chain)",
+            (case_id, created_at, filename, sha256, verdict, score, json.dumps(report),
+             Binary(original) if original is not None else None, chain_json),
         )
         con.commit()
         cur.close()
@@ -205,28 +223,44 @@ def save_case(db_path: Path, case_id: str, created_at: str, filename: str, sha25
         return
     con = connect(db_path)
     con.execute(
-        "INSERT OR REPLACE INTO cases (id, created_at, filename, sha256, verdict, score, report) VALUES (?,?,?,?,?,?,?)",
-        (case_id, created_at, filename, sha256, verdict, score, json.dumps(report)),
+        "INSERT INTO cases (id, created_at, filename, sha256, verdict, score, report, original, chain) "
+        "VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET report=excluded.report, "
+        "original=COALESCE(excluded.original, cases.original), chain=COALESCE(excluded.chain, cases.chain)",
+        (case_id, created_at, filename, sha256, verdict, score, json.dumps(report), original, chain_json),
     )
     con.commit()
     con.close()
 
 
-def get_case(db_path: Path, case_id: str) -> dict | None:
+def get_case_record(db_path: Path, case_id: str) -> tuple[dict | None, bytes | None, list | None]:
+    """Return the report, the original email bytes and the custody log stored with a case."""
     if _pg_url():
         con = _pg()
         cur = con.cursor()
-        cur.execute("SELECT report FROM cases WHERE id=%s", (case_id,))
+        cur.execute("SELECT report, original, chain FROM cases WHERE id=%s", (case_id,))
         row = cur.fetchone()
         cur.close()
         con.close()
         if not row:
-            return None
-        return row[0] if isinstance(row[0], dict) else json.loads(row[0])
+            return None, None, None
+        report = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+        original = bytes(row[1]) if row[1] is not None else None
+        chain = row[2] if isinstance(row[2], list) else (json.loads(row[2]) if row[2] else None)
+        return report, original, chain
     con = connect(db_path)
-    row = con.execute("SELECT report FROM cases WHERE id=?", (case_id,)).fetchone()
+    row = con.execute("SELECT report, original, chain FROM cases WHERE id=?", (case_id,)).fetchone()
     con.close()
-    return json.loads(row["report"]) if row else None
+    if not row:
+        return None, None, None
+    report = json.loads(row["report"])
+    original = bytes(row["original"]) if row["original"] is not None else None
+    chain = json.loads(row["chain"]) if row["chain"] else None
+    return report, original, chain
+
+
+def get_case(db_path: Path, case_id: str) -> dict | None:
+    report, _original, _chain = get_case_record(db_path, case_id)
+    return report
 
 
 def list_cases(db_path: Path, limit: int = 20) -> list[dict]:

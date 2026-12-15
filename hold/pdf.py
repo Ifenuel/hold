@@ -47,7 +47,7 @@ def build_pdf(report: dict, case_id: str, pdf_path: str, custody: list[dict] | N
     story.append(Paragraph("Evidence integrity", h))
     story.append(Paragraph("SHA-256 of the original email as received: <b>%s</b>" % _esc(report.get("sha256", "")), mono))
     story.append(Spacer(1, 4))
-    story.append(Paragraph("Any change to the original email, even one character, changes this hash. The original file is kept unmodified beside this report as original.eml.", small))
+    story.append(Paragraph("Any change to the original email, even one character, changes this hash. The original file is kept unmodified with the case record as original.eml.", small))
 
     story.append(Paragraph("Findings", h))
     findings = report.get("findings", [])
@@ -105,7 +105,7 @@ def build_pdf(report: dict, case_id: str, pdf_path: str, custody: list[dict] | N
     ct.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#D0D5DD")), ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#F2F4F7")), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
     story.append(ct)
     story.append(Spacer(1, 3))
-    story.append(Paragraph("Each entry carries the hash of the entry before it. Edit any entry and every hash after it stops matching. Full hashes are in chain.jsonl beside this report.", small))
+    story.append(Paragraph("Each entry carries the hash of the entry before it. Edit any entry and every hash after it stops matching. Full hashes are in the custody log stored with the case.", small))
 
     if report.get("body_excerpt"):
         story.append(Paragraph("Body text (first 1500 characters)", h))
