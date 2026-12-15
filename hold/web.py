@@ -17,7 +17,7 @@ MAX_BYTES = 2 * 1024 * 1024
 
 DEMO_CASES = [
     {"key": "invoice", "file": "real-payment-lure.eml", "label": "Payment lure", "note": "Real phishing email, free mail sender"},
-    {"key": "cloud", "file": "real-cloud-suspension.eml", "label": "Suspended account", "note": "Real phishing email, fake cloud host"},
+    {"key": "cloud", "file": "real-cloud-suspension.eml", "label": "Suspended account", "note": "Real phishing email, no SPF, DKIM or DMARC"},
     {"key": "payout", "file": "real-payout-lure.eml", "label": "Payout claim", "note": "Real phishing email, broken DKIM"},
 ]
 
