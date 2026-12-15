@@ -25,7 +25,15 @@
       <a class="btn primary" href="/case/{{ r.case_id }}/evidence.pdf">Download evidence pack (PDF)</a>
       <a class="btn" href="/case/{{ r.case_id }}/report.json">JSON</a>
       <a class="btn" href="/case/{{ r.case_id }}/recall-letter.pdf">Bank recall letter (PDF)</a>
+      {% if r.verdict in ['HOLD', 'CHECK'] and not trusted_sender %}
+      <form method="post" action="/case/{{ r.case_id }}/legitimate" style="display:inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn" type="submit">This is legitimate — remember this sender</button>
+      </form>
+      {% endif %}
     </div>
+    {% if msg %}<div class="panel"><b>{{ msg }}</b></div>{% endif %}
+    {% if trusted_sender %}<div class="panel muted">This sender is on your legitimate list. Hold will not flag this sender again.</div>{% endif %}
   </div>
 
   <section class="st-5">

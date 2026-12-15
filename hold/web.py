@@ -177,7 +177,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         raise HTTPException(404, "Unknown demo")
 
     @app.get("/case/{case_id}", response_class=HTMLResponse)
-    def case_page(request: Request, case_id: str):
+    def case_page(request: Request, case_id: str, msg: str = ""):
         if not _case_allowed(request, case_id):
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
         report = hold.case(case_id)
@@ -185,7 +185,38 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return HTMLResponse(
                 "<h1>Case not found</h1><p>This case was removed or the link is old. Open Hold and check the email again.</p>"
                 "<p><a href=\"/\">Open Hold</a></p>", status_code=404)
-        return templates.TemplateResponse(request, "report.html", _ctx(request, r=report, case_id=case_id))
+        org_id = hold.case_org(case_id)
+        sender = (report.get("email") or {})
+        trusted = hold.is_trusted_sender(org_id or "public", sender.get("from_addr", ""), sender.get("from_domain", ""))
+        return templates.TemplateResponse(request, "report.html",
+                                          _ctx(request, r=report, case_id=case_id, msg=msg,
+                                               trusted_sender=trusted, case_org_id=org_id))
+
+    @app.post("/case/{case_id}/legitimate")
+    def case_legitimate(request: Request, case_id: str, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        if not _case_allowed(request, case_id):
+            raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+        report = hold.case(case_id)
+        if not report:
+            raise HTTPException(404, "Case not found.")
+        org_id = hold.case_org(case_id)
+        actor = _team_actor(request)
+        if org_id:
+            if not actor or actor["org_id"] != org_id:
+                raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+            try:
+                team.require_write(actor)
+            except TeamError as exc:
+                return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus(str(exc))), status_code=303)
+        sender = report.get("email") or {}
+        from_addr = (sender.get("from_addr") or "").strip().lower()
+        if not from_addr or "@" not in from_addr:
+            return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Hold could not read the sender address.")), status_code=303)
+        hold.trust_sender(org_id or "public", from_addr, "", (actor or {}).get("email", "") or "public")
+        return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Saved. Hold will not flag this sender again.")), status_code=303)
 
     @app.get("/case/{case_id}/evidence.pdf")
     def case_pdf(request: Request, case_id: str):

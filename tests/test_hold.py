@@ -1306,3 +1306,18 @@ def test_mailer_raises_on_brevo_error(monkeypatch):
         assert "401" in str(exc)
     else:
         raise AssertionError("MailError not raised")
+
+
+# --- trusted sender ---
+
+def test_trusted_sender_is_remembered(tmp_path):
+    h = Hold(tmp_path, online=False)
+    first = h.check(raw("real-payout-lure.eml"), "real-payout-lure.eml")
+    assert first["verdict"] in ("HOLD", "CHECK")
+    sender = first["email"]["from_addr"]
+    h.trust_sender("public", sender)
+    second = h.check(raw("real-payout-lure.eml"), "real-payout-lure.eml")
+    assert second["verdict"] == "OK"
+    assert second["score"] == 0
+    assert second["trusted_sender"]["email"] == sender.lower()
+    assert "legitimate" in " ".join(second["summary"]).lower()

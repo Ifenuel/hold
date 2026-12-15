@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS cases (
     original BLOB,
     chain TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS trusted_senders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL DEFAULT 'public',
+    email TEXT NOT NULL DEFAULT '',
+    domain TEXT NOT NULL DEFAULT '',
+    created_by TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(scope, email, domain)
+);
 """
 
 
@@ -74,6 +83,12 @@ def _pg():
     cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS original BYTEA")
     cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS chain JSONB")
     cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS org_id TEXT DEFAULT ''")
+    cur.execute(
+        """CREATE TABLE IF NOT EXISTS trusted_senders (
+            id SERIAL PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'public', email TEXT NOT NULL DEFAULT '',
+            domain TEXT NOT NULL DEFAULT '', created_by TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now(),
+            UNIQUE(scope, email, domain))"""
+    )
     con.commit()
     cur.close()
     return con
@@ -328,5 +343,70 @@ def list_cases(db_path: Path, limit: int = 20, org_id: str | None = None) -> lis
         rows = con.execute("SELECT id, created_at, filename, verdict, score FROM cases ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
     else:
         rows = con.execute("SELECT id, created_at, filename, verdict, score FROM cases WHERE org_id=? ORDER BY created_at DESC LIMIT ?", (org_id, limit)).fetchall()
+    con.close()
+    return [dict(r) for r in rows]
+
+
+def add_trusted_sender(db_path: Path, scope: str, email: str = "", domain: str = "", created_by: str = "") -> dict:
+    scope = (scope or "public").strip()
+    email = (email or "").strip().lower()
+    domain = (domain or "").strip().lower()
+    if not email and not domain:
+        raise ValueError("Need a sender email or domain.")
+    if _pg_url():
+        con = _pg(); cur = con.cursor()
+        cur.execute(
+            "INSERT INTO trusted_senders (scope, email, domain, created_by) VALUES (%s,%s,%s,%s) "
+            "ON CONFLICT (scope, email, domain) DO UPDATE SET created_by=EXCLUDED.created_by RETURNING *",
+            (scope, email, domain, created_by),
+        )
+        row = cur.fetchone(); cols = [d[0] for d in cur.description]
+        con.commit(); cur.close(); con.close()
+        return dict(zip(cols, row))
+    con = connect(db_path)
+    con.execute(
+        "INSERT INTO trusted_senders (scope, email, domain, created_by) VALUES (?,?,?,?) "
+        "ON CONFLICT(scope, email, domain) DO UPDATE SET created_by=excluded.created_by",
+        (scope, email, domain, created_by),
+    )
+    con.commit()
+    row = con.execute("SELECT * FROM trusted_senders WHERE scope=? AND email=? AND domain=?", (scope, email, domain)).fetchone()
+    con.close()
+    return dict(row)
+
+
+def is_trusted_sender(db_path: Path, scope: str, from_addr: str = "", from_domain: str = "") -> dict | None:
+    scope = (scope or "public").strip()
+    email = (from_addr or "").strip().lower()
+    domain = (from_domain or "").strip().lower()
+    if not email and not domain:
+        return None
+    if _pg_url():
+        con = _pg(); cur = con.cursor()
+        cur.execute(
+            "SELECT * FROM trusted_senders WHERE scope=%s AND ((email<>'' AND lower(email)=%s) OR (email='' AND domain<>'' AND lower(domain)=%s)) LIMIT 1",
+            (scope, email, domain),
+        )
+        row = cur.fetchone(); cols = [d[0] for d in cur.description] if row else []
+        cur.close(); con.close()
+        return dict(zip(cols, row)) if row else None
+    con = connect(db_path)
+    row = con.execute(
+        "SELECT * FROM trusted_senders WHERE scope=? AND ((email<>'' AND lower(email)=?) OR (email='' AND domain<>'' AND lower(domain)=?)) LIMIT 1",
+        (scope, email, domain),
+    ).fetchone()
+    con.close()
+    return dict(row) if row else None
+
+
+def list_trusted_senders(db_path: Path, scope: str) -> list[dict]:
+    scope = (scope or "public").strip()
+    if _pg_url():
+        import psycopg2.extras
+        con = _pg(); cur = con.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT * FROM trusted_senders WHERE scope=%s ORDER BY id DESC", (scope,))
+        rows = [dict(r) for r in cur.fetchall()]; cur.close(); con.close(); return rows
+    con = connect(db_path)
+    rows = con.execute("SELECT * FROM trusted_senders WHERE scope=? ORDER BY id DESC", (scope,)).fetchall()
     con.close()
     return [dict(r) for r in rows]

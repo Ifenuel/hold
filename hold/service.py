@@ -11,7 +11,8 @@ from .engine import analyze
 from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
 from .recall import build_recall_letter
-from .store import add_supplier, delete_supplier, get_case, get_case_org, get_case_record, list_calls, list_cases, list_suppliers, log_call, save_case
+from .store import (add_supplier, add_trusted_sender, delete_supplier, get_case, get_case_org, get_case_record,
+                     is_trusted_sender, list_calls, list_cases, list_suppliers, list_trusted_senders, log_call, save_case)
 
 
 class Hold:
@@ -70,6 +71,15 @@ class Hold:
             report["custody_valid"] = {"ok": False, "reason": "not stored for this case", "entries": 0, "head": ""}
         return report
 
+    def trust_sender(self, scope: str, email: str = "", domain: str = "", created_by: str = "") -> dict:
+        return add_trusted_sender(self.db_path, scope, email, domain, created_by)
+
+    def is_trusted_sender(self, scope: str, email: str = "", domain: str = "") -> dict | None:
+        return is_trusted_sender(self.db_path, scope, email, domain)
+
+    def trusted_senders(self, scope: str) -> list[dict]:
+        return list_trusted_senders(self.db_path, scope)
+
     def case_dir(self, case_id: str) -> Path:
         return self.data_dir / "cases" / case_id
 
@@ -88,6 +98,21 @@ class Hold:
         suppliers = self.suppliers(org_id) + list(extra_suppliers or [])
         report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename)
         report["case_id"] = case_id
+        trusted = is_trusted_sender(self.db_path, org_id or "public",
+                                    (report.get("email") or {}).get("from_addr", ""),
+                                    (report.get("email") or {}).get("from_domain", ""))
+        if trusted:
+            trusted = {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in trusted.items()}
+            report["trusted_sender"] = trusted
+            report["original_verdict"] = report.get("verdict", "")
+            report["original_score"] = report.get("score", 0)
+            report["suppressed_findings"] = report.get("findings", [])
+            report["verdict"] = "OK"
+            report["score"] = 0
+            report["findings"] = []
+            report["counts"] = {"high": 0, "medium": 0, "low": 0}
+            report["headline"] = "Trusted sender"
+            report["summary"] = ["You marked this sender as legitimate. Hold will not flag this sender again."]
         log = CustodyLog(cdir / "chain.jsonl")
         log.append(case_id, "received", "Original email stored as original.eml. bytes=%d sha256=%s" % (len(raw), report["sha256"]))
         log.append(case_id, "checked", "Checks finished. verdict=%s score=%s findings=%d" % (report["verdict"], report["score"], len(report["findings"])))
