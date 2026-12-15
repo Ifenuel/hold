@@ -596,5 +596,6 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
         "files": files,
         "link_scans": (extra or {}).get("link_scans", []),
         "qr_codes": qr_codes,
+        "ai_style": (extra or {}).get("ai_style", {}),
         "body_excerpt": (doc.body_text or "")[:1500],
     }
