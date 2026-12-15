@@ -4,7 +4,7 @@ I built Hold because small clinics, firms and suppliers lose money to fake email
 
 Hold checks one email in plain words and gives a verdict: HOLD, CHECK or OK. It keeps proof in a PDF pack that a bank, a lawyer or the police can read. It also protects patient records, checks the office server and blocks risky mail before delivery when it sits in front of the mail server.
 
-Hold runs as a hosted cloud workspace at hold-woad.vercel.app, and it can also run on a clinic or office server, or even a USB stick. On the cloud workspace, a team signs in, keeps its suppliers and cases together, runs always-on mailbox and domain watches, and gets alert emails and webhook alerts. On a local install, the email, the evidence and the supplier list stay on the machine.
+Hold runs as a hosted cloud workspace at hold-woad.vercel.app. It can also run on a clinic or office server or laptop with Python installed. The offline first-response kit can run from a USB stick on a computer with Python installed; the full web app is not a standalone program on a USB stick. On the cloud workspace, a team signs in, keeps its suppliers and cases together, runs always-on mailbox and domain watches, and gets alert emails and webhook alerts. On a local install, the email, the evidence and the supplier list stay on the machine.
 
 ## What Hold does now
 
