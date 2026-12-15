@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Cases — Hold{% endblock %}
+{% block description %}Recent Hold cases and real phishing samples.{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="hero st-24">
+    <div>
+      <div class="kicker">Cases</div>
+      <h1 class="st-25">Every check keeps a case.</h1>
+      <p class="sub st-26">A case holds the verdict, the reasons, the original email fingerprint and the evidence exports. Signed-in teams see their own cases here.</p>
+      <div class="actions mt-16">
+        <a class="btn primary" href="/#check">Check an email</a>
+        {% if not actor %}<a class="btn" href="/team">Team sign in</a>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if actor %}
+  <section class="st-5">
+    <div class="sec-head"><span class="num">01</span><h2>{{ org.name }} cases</h2><span class="tail">{{ cases|length }} shown</span></div>
+    {% if cases %}
+    <div class="case-table">
+      {% for c in cases %}
+      <div class="case-row">
+        <div class="cr-main">
+          <div class="cr-file">{{ c.filename or "email" }}</div>
+          <div class="cr-id">{{ c.id }} · score {{ c.score }}</div>
+          <div class="cr-meta">{{ (c.created_at|string)[:16] }} UTC</div>
+        </div>
+        <span class="chip {{ c.verdict }}">{{ c.verdict }}</span>
+        <div class="cr-actions">
+          <a class="btn small" href="/case/{{ c.id }}">Open case</a>
+          <a class="btn small" href="/case/{{ c.id }}/evidence.pdf">PDF</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="panel muted">No cases yet. Check an email from <a href="/#check" class="accent">the check page</a> or from your workspace overview. A HOLD or CHECK result creates an alert in your workspace.</div>
+    {% endif %}
+  </section>
+  {% else %}
+  <section class="st-5">
+    <div class="sec-head"><span class="num">01</span><h2>Real sample cases</h2><span class="tail">Public test emails</span></div>
+    <div class="samples">
+      {% for d in demo %}
+      <a class="sample" href="/demo/{{ d.key }}">
+        <div class="st"><span>REAL SAMPLE 0{{ loop.index }}</span><span>RUN →</span></div>
+        <h3>{{ d.label }}</h3>
+        <p>{{ d.note }}</p>
+        <div class="go">CHECK THIS EMAIL</div>
+      </a>
+      {% endfor %}
+    </div>
+    <p class="samples-note">These are real phishing messages from the public PhishingPot dataset. Each check runs live DNS and file checks. Automated checks give evidence for a decision. They are not a legal finding.</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

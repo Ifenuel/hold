@@ -1,6 +1,5 @@
 {% extends "base.html" %}
 {% block title %}Hold for hospitals — check the email before records or money leak{% endblock %}
-{% block navhosp %}on{% endblock %}
 {% block body %}
 <div class="wrap">
 
@@ -15,7 +14,7 @@
       </div>
     </div>
     <div class="spec">
-      <div class="spec-head"><span>HOSPITAL CHECKS</span><span class="live"><i></i>HOLD v0.3</span></div>
+      <div class="spec-head"><span>HOSPITAL CHECKS</span><span class="live"><i></i>HOLD beta</span></div>
       <div class="spec-body">
         <div class="spec-row"><span>Patient data threat</span><span>record leak + demand</span></div>
         <div class="spec-row"><span>Ransom demand</span><span>ransom, BTC, USDT</span></div>
@@ -53,7 +52,7 @@
       <div class="card">
         <span class="tag">Health specific</span>
         <h3>Patient-record extortion</h3>
-        <p>If the email talks about patient or medical records together with a leak, a sale, or a payment demand, Hold stops the check with a red HOLD. It flags ransom and crypto demands too: bitcoin, BTC, USDT, monero, pay within a deadline. The advice is clear: do not pay, keep the email, report it.</p>
+        <p>If the email talks about patient or medical records together with a leak, a sale, or a payment demand, Hold stops the check with a red HOLD. It flags ransom and crypto demands too: bitcoin, BTC, USDT, monero, pay within a deadline. SPF, DKIM and DMARC are checks that show whether the sender is allowed to send mail for that domain. The advice is clear: do not pay, keep the email, report it.</p>
       </div>
       <div class="card">
         <span class="tag">Staff and suppliers</span>
@@ -68,7 +67,7 @@
     <div class="steps">
       <div class="step"><div class="sn">STEP 01</div><h3>Save your real suppliers</h3><p>Add the lab, the drug supplier and the equipment firms you already pay, with their domain and bank account. This takes ten minutes and is the part that catches invoice fraud.</p></div>
       <div class="step"><div class="sn">STEP 02</div><h3>Paste or upload the email</h3><p>Get the original message with headers: in Outlook and Gmail, download the .eml. Upload it or paste it. Hold runs the checks live and gives a verdict: OK, CHECK or HOLD.</p></div>
-      <div class="step"><div class="sn">STEP 03</div><h3>Hand over the evidence pack</h3><p>Download the PDF and JSON report. The original email, its hash and the custody log travel with the report to the police, the bank, or the data protection officer.</p></div>
+      <div class="step"><div class="sn">STEP 03</div><h3>Hand over the evidence pack</h3><p>Download the PDF and JSON report. The original email, its SHA-256 fingerprint and the custody log travel with the report to the police, the bank, or the data protection officer.</p></div>
     </div>
   </section>
 

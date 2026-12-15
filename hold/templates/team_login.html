@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}Hold — team workspace{% endblock %}
-{% block navteam %}on{% endblock %}
+{% block bodyclass %}page-team-login{% endblock %}
 {% block body %}
 <div class="wrap">
   <div class="hero st-24">
@@ -15,18 +15,6 @@
   {% if plan_note %}<div class="alert warnmsg">{{ plan_note }}</div>{% endif %}
   <div class="auth-grid">
     <div class="auth-panel">
-      <div class="kicker">New workspace</div>
-      <h2>Create your team</h2>
-      <form method="post" action="/team/signup">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label for="org_name">Organisation name</label><input id="org_name" type="text" name="org_name" placeholder="Lagoon Clinic" required>
-        <label for="name">Your name</label><input id="name" type="text" name="name" placeholder="Ada Obi" required>
-        <label for="email">Work email</label><input id="email" type="email" name="email" placeholder="ada@lagoonclinic.ng" required>
-        <label for="password">Password (8 characters or more)</label><input id="password" type="password" name="password" minlength="8" autocomplete="new-password" required>
-        <button class="btn primary" type="submit">Create workspace</button>
-      </form>
-    </div>
-    <div class="auth-panel">
       <div class="kicker">Returning team</div>
       <h2>Sign in</h2>
       <form method="post" action="/team/login">
@@ -35,7 +23,19 @@
         <label for="lpassword">Password</label><input id="lpassword" type="password" name="password" autocomplete="current-password" required>
         <button class="btn primary" type="submit">Sign in</button>
       </form>
-      <p class="team-note mt-16">Free test: 25 checks a day, 2 members, 3 suppliers, 1 watch and 1 API key. The count resets the next day. Need more? <a href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AOrganisation%3A%0AChecks%20needed%20a%20day%3A%0A" class="accent">Email me</a>.</p>
+      <p class="team-note mt-16">Free test: 25 checks a day, 2 members, 3 suppliers, 1 watch and 1 API key. The count resets the next day. Need more? <a href="/limits" class="accent">See free test limits</a>.</p>
+    </div>
+    <div class="auth-panel">
+      <div class="kicker">New workspace</div>
+      <h2>Create your team</h2>
+      <form method="post" action="/team/signup">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="org_name">Organisation name</label><input id="org_name" type="text" name="org_name" placeholder="Lagoon Clinic" autocomplete="organization" required>
+        <label for="name">Your name</label><input id="name" type="text" name="name" placeholder="Ada Obi" autocomplete="name" required>
+        <label for="email">Work email</label><input id="email" type="email" name="email" placeholder="ada@lagoonclinic.ng" autocomplete="email" required>
+        <label for="password">Password (8 characters or more)</label><input id="password" type="password" name="password" minlength="8" autocomplete="new-password" required>
+        <button class="btn" type="submit">Create workspace</button>
+      </form>
     </div>
   </div>
 </div>

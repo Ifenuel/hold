@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Devices — Hold{% endblock %}
+{% block description %}Hold apps for phones, computers and self-hosted organization dashboards.{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="hero st-24">
+    <div>
+      <div class="kicker">Devices</div>
+      <h1 class="st-25">Hold on the phone and on the computer.</h1>
+      <p class="sub st-26">Check incoming SMS, scan a device, and report findings to a self-hosted Hold workspace. These are unsigned testing builds. Check the SHA-256 value after download.</p>
+      <div class="actions mt-16">
+        <a class="btn primary" href="/static/HoldPhoneGuard-1.0.apk" download>Download Android phone app</a>
+        <a class="btn" href="/message">Check an SMS in the browser</a>
+      </div>
+    </div>
+  </div>
+
+  <section class="st-5">
+    <div class="sec-head"><span class="num">01</span><h2>Phone app</h2><span class="tail">Android 8.0 or newer</span></div>
+    <div class="panel">
+      <h3>Hold Phone Guard 1.0</h3>
+      <p class="team-note">Reads incoming SMS with your permission and sends a HOLD or CHECK alert when the words look like a scam. It can check a pasted or spoken call transcript. It does not record live call audio. An iPhone cannot install an Android APK; use the <a href="/message" class="accent">SMS and call check page</a> on iPhone.</p>
+      <div class="flex-row mt-14">
+        <a class="btn primary" href="/static/HoldPhoneGuard-1.0.apk" download>Download APK</a>
+        <span class="small">Version 1.0 · Android 8.0 or newer</span>
+      </div>
+      <p class="wp-note mt-12">SHA-256: <span class="mono">f17946068502d19428b6c9a70de6b6e0e85f2895a15ec4170b61f362837ac7ce</span></p>
+      <p class="wp-note mt-8">Unsigned testing build. Android will show a warning before install. Keep this for testing only until a signing key is added.</p>
+    </div>
+  </section>
+
+  <section class="st-5">
+    <div class="sec-head"><span class="num">02</span><h2>Endpoint agents</h2><span class="tail">Unsigned testing builds</span></div>
+    <div class="panel">
+      <h3>Send device findings to your self-hosted workspace</h3>
+      <p class="team-note">These agents scan a device or inbox and report to a Hold platform server that your organisation runs. They need a server URL and an enrollment token from your own dashboard. File upload is opt in; by default the agent sends file hashes and local scan results only.</p>
+      <div class="grid2 mt-14">
+        <div class="panel">
+          <h4>Android standard</h4>
+          <p class="wp-note">Device scan and report. No SMS permission.</p>
+          <a class="btn small mt-8" href="/static/agents/HoldAgent-android-standard-1.0.0-unsigned.apk" download>Download standard APK</a>
+          <p class="wp-note mt-8">SHA-256: <span class="mono">9927f7be851dff1f7888471c123c84b6a3d630f83c17e16d5adfe2fe04e4a9b1</span></p>
+        </div>
+        <div class="panel">
+          <h4>Android SMS</h4>
+          <p class="wp-note">Adds SMS checks on a supported phone.</p>
+          <a class="btn small mt-8" href="/static/agents/HoldAgent-android-sms-1.0.0-unsigned.apk" download>Download SMS APK</a>
+          <p class="wp-note mt-8">SHA-256: <span class="mono">d042eee6d70274245dc6dc17ae9b38e45620041e2f82b4213d10f83f195d7d9a</span></p>
+        </div>
+        <div class="panel">
+          <h4>Linux desktop agent</h4>
+          <p class="wp-note">Command-line device scan and report for Linux.</p>
+          <a class="btn small mt-8" href="/static/agents/hold-agent-linux-amd64" download>Download Linux agent</a>
+          <p class="wp-note mt-8">SHA-256: <span class="mono">3833fead47a4f766ae122a019a1651ad00edec160961f702d156f982440f700e</span></p>
+        </div>
+        <div class="panel">
+          <h4>Windows and macOS</h4>
+          <p class="wp-note">Build files and an installer template are in the repository. No ready build is published on this page yet. The iOS client source is also in the repository and is not built.</p>
+          <a class="btn small mt-8" href="https://github.com/Ifenuel/hold/tree/master/agents" rel="noopener">View agent source</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="st-5">
+    <div class="sec-head"><span class="num">03</span><h2>Organization dashboard</h2><span class="tail">Self-hosted</span></div>
+    <div class="panel">
+      <h3>One place for devices, alerts and policy</h3>
+      <p class="team-note">The Hold platform backend runs on your own server with Docker Compose or Helm. It gives your team a dashboard for devices, alerts, policy, enrollment, mail connectors and audit. It is not deployed on this public site.</p>
+      <div class="flex-row mt-14">
+        <a class="btn" href="https://github.com/Ifenuel/hold/tree/master/platform" rel="noopener">Platform setup guide</a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

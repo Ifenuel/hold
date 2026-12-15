@@ -1,394 +1,322 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hold — read the email. Check the file. Hold the money.</title>
-<meta name="description" content="Hold checks an email for fraud, phishing links, unsafe PDFs and malware attachments before you click, then keeps a court-ready evidence pack.">
-<meta name="theme-color" content="#FBFAF7">
-<link rel="stylesheet" href="/static/fonts.css">
-<link rel="stylesheet" href="/static/landing.css">
-</head>
-<body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="hd">
-  <div class="wrap hd-in">
-    <a class="brand" href="/" aria-label="Hold home"><span class="brand-mark">H</span>Hold</a>
-    <nav class="hd-nav" aria-label="Main">
-      <a href="#scan">File scan</a>
-      <a href="#checks">Checks</a>
-      <a href="#samples">Real samples</a>
-      <a href="#evidence">Evidence</a>
-      <a href="/message">SMS &amp; calls</a>
-    </nav>
-    <div class="hd-right">
-      <a class="btn btn-dark btn-sm hd-cta-extra" href="/team">Open workspace <span class="arrow" aria-hidden="true">→</span></a>
-      <button class="menu-btn" type="button" data-menu-toggle="landing-menu" aria-controls="landing-menu" aria-expanded="false" aria-label="Open menu"><span></span><span></span><span></span></button>
+{% extends "base.html" %}
+{% block title %}Hold — read the email. Check the file. Hold the money.{% endblock %}
+{% block description %}Hold checks an email for fraud, phishing links, unsafe PDFs and malware attachments before you click, then keeps a court-ready evidence pack.{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/landing.css">{% endblock %}
+{% block bodyclass %}page-home{% endblock %}
+{% block body %}
+<section class="hero">
+  <div class="wrap hero-in">
+    <div class="eyebrow"><span class="pulse"></span><b>Hold</b> · email and file checks</div>
+    <h1>
+      <span class="line"><span>Read the email.</span></span>
+      <span class="line"><span class="blue">Check the file.</span></span>
+      <span class="line"><span>Hold the money.</span></span>
+    </h1>
+    <p class="hero-sub">Hold reads the sender, the links, the QR code and <b>every attached file</b>. Then it tells you to HOLD, CHECK or OK before you click.</p>
+    <div class="prompt" role="group" aria-label="Example Hold check">
+      <span class="dollar" aria-hidden="true">$</span>
+      <div class="prompt-code"><span class="typed" data-typed="hold check &quot;offer letter&quot; — read the PDF, trace every link, stop anything that runs code"></span><span class="caret" aria-hidden="true"></span></div>
+      <button class="copy-btn" type="button" data-copy-prompt="hold check &quot;offer letter&quot; — read the PDF, trace every link, stop anything that runs code" aria-label="Copy example command">Copy</button>
+    </div>
+    <div class="hero-ctas">
+      <a class="btn btn-blue" href="#check">Check an email free <span class="arrow" aria-hidden="true">→</span></a>
+    </div>
+    <div class="verdict-row" aria-label="Hold verdicts">
+      <span class="v-pill hold"><i></i><b>HOLD</b> stop. do not open</span>
+      <span class="v-pill check"><i></i><b>CHECK</b> confirm by phone</span>
+      <span class="v-pill ok"><i></i><b>OK</b> checks passed</span>
     </div>
   </div>
-  <div class="mobile-menu" id="landing-menu" hidden>
-    <a href="#scan">File scan <span class="m-arrow">→</span></a>
-    <a href="#checks">Checks <span class="m-arrow">→</span></a>
-    <a href="#samples">Real samples <span class="m-arrow">→</span></a>
-    <a href="#evidence">Evidence pack <span class="m-arrow">→</span></a>
-    <div class="m-sep"></div>
-    <a href="/suppliers">Suppliers <span class="m-arrow">→</span></a>
-    <a href="/hospitals">Hospitals <span class="m-arrow">→</span></a>
-    <a href="/message">Check an SMS or call text <span class="m-arrow">→</span></a>
-    <a href="/vault">Patient vault <span class="m-arrow">→</span></a>
-    <a class="m-cta" href="#check">Check an email free</a>
+  <div class="ticker" aria-hidden="true">
+    <div class="ticker-track">
+      <span>Sender checks</span><span>Link destination</span><span>Domain age</span><span>Lookalike domains</span><span>Fake file type</span><span>PDF scripts</span><span>Macros</span><span>Archive contents</span><span>QR code</span><span>Bank account</span>
+      <span>Sender checks</span><span>Link destination</span><span>Domain age</span><span>Lookalike domains</span><span>Fake file type</span><span>PDF scripts</span><span>Macros</span><span>Archive contents</span><span>QR code</span><span>Bank account</span>
+    </div>
   </div>
-</header>
+</section>
 
-<main id="main">
-  <section class="hero">
-    <div class="wrap hero-in">
-      <div class="eyebrow"><span class="pulse"></span><b>Hold</b> × your inbox × every file</div>
-      <h1>
-        <span class="line"><span>Read the email.</span></span>
-        <span class="line"><span class="blue">Check the file.</span></span>
-        <span class="line"><span>Hold the money.</span></span>
-      </h1>
-      <p class="hero-sub">Hold is the security guard for your inbox. It reads the sender, the links, the QR code and <b>every attached file</b> — then tells you to HOLD, CHECK or GO before you click.</p>
-      <div class="prompt" role="group" aria-label="Example Hold check">
-        <span class="dollar" aria-hidden="true">$</span>
-        <div class="prompt-code"><span class="typed" data-typed="hold check &quot;offer letter&quot; — read the PDF, trace every link, stop anything that runs code"></span><span class="caret" aria-hidden="true"></span></div>
-        <button class="copy-btn" type="button" data-copy-prompt="hold check &quot;offer letter&quot; — read the PDF, trace every link, stop anything that runs code" aria-label="Copy example command">Copy</button>
+<section class="sec" id="check">
+  <div class="wrap">
+    <div class="check-shell">
+      <div class="check-side reveal">
+        <div class="sec-label"><span class="idx">01</span><span class="rule"></span><span>FREE CHECK</span></div>
+        <h2>Check an email now.</h2>
+        <p>Upload the original email or paste it with its headers. Hold reads the sender, the links, the files and the payment details in one pass. No sign-up.</p>
+        <ol class="step-list">
+          <li><span class="n">01</span><span>Upload the original .eml file, or paste the full email.</span></li>
+          <li><span class="n">02</span><span>Hold runs live checks on the sender, links, files and bank details.</span></li>
+          <li><span class="n">03</span><span>You get HOLD, CHECK or OK in plain words, with the reasons.</span></li>
+        </ol>
       </div>
-      <div class="hero-ctas">
-        <a class="btn btn-blue" href="#check">Check an email free <span class="arrow" aria-hidden="true">→</span></a>
-        <a class="btn btn-ghost" href="#scan">See how it works <span class="arrow" aria-hidden="true">↓</span></a>
-      </div>
-      <div class="verdict-row" aria-label="Hold verdicts">
-        <span class="v-pill hold"><i></i><b>HOLD</b> stop. do not open</span>
-        <span class="v-pill check"><i></i><b>CHECK</b> confirm by phone</span>
-        <span class="v-pill ok"><i></i><b>OK</b> checks passed</span>
-      </div>
-    </div>
-    <div class="ticker" aria-hidden="true">
-      <div class="ticker-track">
-        <span>SPF</span><span>DKIM</span><span>DMARC</span><span>RDAP DOMAIN AGE</span><span>LOOKALIKE DOMAINS</span><span>LINK DESTINATION</span><span>FAKE FILE TYPE</span><span>PDF JAVASCRIPT SCAN</span><span>MACRO DETECTION</span><span>ARCHIVE PAYLOAD SCAN</span><span>QR CODE DECODE</span><span>BANK ACCOUNT MEMORY</span>
-        <span>SPF</span><span>DKIM</span><span>DMARC</span><span>RDAP DOMAIN AGE</span><span>LOOKALIKE DOMAINS</span><span>LINK DESTINATION</span><span>FAKE FILE TYPE</span><span>PDF JAVASCRIPT SCAN</span><span>MACRO DETECTION</span><span>ARCHIVE PAYLOAD SCAN</span><span>QR CODE DECODE</span><span>BANK ACCOUNT MEMORY</span>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec" id="scan">
-    <div class="wrap split">
-      <div class="reveal">
-        <div class="sec-label"><span class="idx">01</span><span class="rule"></span><span>FILE SCAN</span></div>
-        <h2 class="display">A link that says PDF.<br>It downloads <span class="blue">malware.</span></h2>
-        <p class="lede">A real email from a “friend” can pass every mail check. SPF passes. DKIM passes. DMARC passes. Then one link sends a fake installer instead of the offer letter.</p>
-        <div class="checks-inline">
-          <span>link text vs real file type</span><span>file-sharing hosts</span><span>PDF scripts</span><span>hidden executables</span>
-        </div>
-        <blockquote class="quote">Hold reads the link and the file as data. It never opens or runs anything. It finds what the eye misses, then stops the click.</blockquote>
-      </div>
-      <div class="scan-card reveal d1" aria-label="Demo: Hold scans a disguised file link">
-        <div class="scan-bar"><i></i><i></i><i></i><span class="file">friend-offer-lure.eml</span><span class="live">LIVE SCAN</span></div>
-        <div class="scan-body">
-          <div class="scan-mail">
-            <div class="scan-from"><span>From: forwarded message</span><span>Subject: Fwd:</span></div>
-            <div class="scan-subject">Please find the completed offer letter attached below.</div>
-            <div class="scan-line">The link looks like a normal document:</div>
-            <div class="scan-link"><span class="scan-says">Letter of Offer to Purchase.pdf</span><span class="scan-to">→ f005.backblazeb2.com/file/…/Adobe_Installer.html</span></div>
-          </div>
-          <div class="scan-progress"><i data-scan-progress></i></div>
-          <div class="scan-log">
-            <div class="scan-step"><span class="mark"></span><span>SPF pass · DKIM pass · DMARC pass — sender is real</span></div>
-            <div class="scan-step"><span class="mark"></span><span>Link text ends in .PDF — destination ends in .HTML</span></div>
-            <div class="scan-step"><span class="mark"></span><span>Host f005.backblazeb2.com is a file-sharing bucket, not a company</span></div>
-            <div class="scan-step" data-danger="1"><span class="mark"></span><span>Fake offer document can run a fake Adobe installer — stop the click</span></div>
-          </div>
-          <div class="scan-verdict" data-scan-verdict>
-            <div class="v">HOLD — 45<small>1 high red flag · evidence pack saved</small></div>
-            <button class="scan-replay" type="button" data-scan-replay>Replay scan</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec" id="checks">
-    <div class="wrap">
-      <div class="reveal">
-        <div class="sec-label"><span class="idx">02</span><span class="rule"></span><span>NINE CHECKS</span></div>
-        <h2 class="display">One email.<br><span class="blue">Nine checks.</span></h2>
-        <p class="lede">Most tools look at one thing. Hold reads the whole message and asks the questions that cost people money.</p>
-      </div>
-      <div class="tabs-wrap reveal d1">
-        <div class="tab-list" role="tablist" aria-label="What Hold checks">
-          <button class="tab-btn" role="tab" id="tab-sender" aria-controls="pane-sender" aria-selected="true" data-tab="sender" tabindex="0"><span class="tn">01</span>Sender</button>
-          <button class="tab-btn" role="tab" id="tab-links" aria-controls="pane-links" aria-selected="false" data-tab="links" tabindex="-1"><span class="tn">02</span>Links &amp; files</button>
-          <button class="tab-btn" role="tab" id="tab-money" aria-controls="pane-money" aria-selected="false" data-tab="money" tabindex="-1"><span class="tn">03</span>Money &amp; bank</button>
-          <button class="tab-btn" role="tab" id="tab-takeover" aria-controls="pane-takeover" aria-selected="false" data-tab="takeover" tabindex="-1"><span class="tn">04</span>Stolen mailbox</button>
-          <button class="tab-btn" role="tab" id="tab-proof" aria-controls="pane-proof" aria-selected="false" data-tab="proof" tabindex="-1"><span class="tn">05</span>Proof</button>
-        </div>
-        <div class="tab-panel">
-          <div class="tab-pane on" role="tabpanel" id="pane-sender" data-pane="sender" aria-labelledby="tab-sender">
-            <div class="kicker">WHO REALLY SENT IT</div>
-            <h3>Real sender. Real domain. Real age.</h3>
-            <p>Hold checks SPF against the sending computer, verifies the DKIM signature with the key in DNS, and checks DMARC alignment. It reads domain registration data and compares the name with your suppliers and your own domain.</p>
-            <div class="tab-list-demo">
-              <div><span>SPF</span><span>is this server allowed to send?</span></div>
-              <div><span>DKIM</span><span>is the signature valid and fresh?</span></div>
-              <div><span>DMARC</span><span>does the domain protect its own name?</span></div>
-              <div><span>RDAP</span><span>domain age, registrar, lookalikes</span></div>
+      <div class="form-card reveal d1">
+        <div class="form-top"><span>EMAIL CHECK</span><b>CHECKS RUN LIVE</b></div>
+        <div class="alert" id="check-error" role="alert"{% if not error %} hidden{% endif %}>{{ error or "" }}</div>
+        <form method="post" action="/check" enctype="multipart/form-data">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="field">
+            <label for="file">Original email file (.eml)</label>
+            <div class="file-drop">
+              <input id="file" type="file" name="file" accept=".eml,.txt,message/rfc822">
             </div>
+            <div class="hint">Gmail: open the email, open the three-dot menu, then choose Download message. Outlook: open More actions, then Save as file.</div>
           </div>
-          <div class="tab-pane" role="tabpanel" id="pane-links" data-pane="links" aria-labelledby="tab-links">
-            <div class="kicker">WHERE THE CLICK GOES</div>
-            <h3>The words say one thing. The link does another.</h3>
-            <p>Hold follows every link in the message and inside QR code images. It checks the real destination, the file extension, the link text and whether the host is a file-sharing bucket.</p>
-            <div class="tab-list-demo">
-              <div><span>Link text</span><span>Letter of Offer .pdf</span></div>
-              <div><span>Real destination</span><span class="bad">Adobe_Installer.html</span></div>
-              <div><span>Host</span><span class="bad">f005.backblazeb2.com</span></div>
-              <div><span>Result</span><span class="bad">HOLD — fake file link</span></div>
-            </div>
+          <div class="field">
+            <label for="raw">Or paste the full email, headers first</label>
+            <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;Date: Tue, 15 Dec 2026 09:00:00 +0100&#10;..."></textarea>
+            <div class="hint">Paste the whole message: From, Reply-To, Subject and the rest. With no headers, Hold checks only the words and links, and says so.</div>
           </div>
-          <div class="tab-pane" role="tabpanel" id="pane-money" data-pane="money" aria-labelledby="tab-money">
-            <div class="kicker">BANK DETAILS AND PAYMENTS</div>
-            <h3>If the account changes, Hold holds the money.</h3>
-            <p>Hold compares the account in the email with the account you saved for that supplier. It reads payment amounts, account numbers and QR code payment details. A changed account stops the payment.</p>
-            <div class="tab-list-demo">
-              <div><span>Saved supplier account</span><span>•••••• 4821</span></div>
-              <div><span>Account in this email</span><span class="bad">•••••• 0397</span></div>
-              <div><span>QR code</span><span>payee, account and amount decoded</span></div>
-              <div><span>Result</span><span class="bad">HOLD — call the supplier</span></div>
-            </div>
-          </div>
-          <div class="tab-pane" role="tabpanel" id="pane-takeover" data-pane="takeover" aria-labelledby="tab-takeover">
-            <div class="kicker">WHEN THE REAL MAILBOX IS STOLEN</div>
-            <h3>A signed email can still be a thief.</h3>
-            <p>SPF, DKIM and DMARC all pass when someone reads the real mailbox. Hold catches a bank change from a signed sender, a new mailbox on the same domain, a fake reply thread and a broken thread from another domain.</p>
-            <div class="tab-list-demo">
-              <div><span>Signed sender asks for a new bank</span><span class="bad">HOLD</span></div>
-              <div><span>Reply header points to another domain</span><span class="bad">HOLD</span></div>
-              <div><span>Saved contact changed</span><span>call the saved number</span></div>
-              <div><span>Call sheet</span><span>one-page PDF with what to ask</span></div>
-            </div>
-          </div>
-          <div class="tab-pane" role="tabpanel" id="pane-proof" data-pane="proof" aria-labelledby="tab-proof">
-            <div class="kicker">COURT-READY EVIDENCE</div>
-            <h3>Proof the bank can verify.</h3>
-            <p>Hold keeps the original email byte-for-byte, hashes it with SHA-256 and writes every step to a hash-chained custody log. Export the evidence pack and a recall letter as PDF for your bank, lawyer or the police.</p>
-            <div class="tab-list-demo">
-              <div><span>Original email</span><span>SHA-256 hash</span></div>
-              <div><span>Custody log</span><span>each entry hashes the one before it</span></div>
-              <div><span>Evidence PDF</span><span>headers, checks, timeline</span></div>
-              <div><span>Recall letter</span><span>ready for your bank</span></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec" id="files">
-    <div class="wrap">
-      <div class="reveal">
-        <div class="sec-label"><span class="idx">03</span><span class="rule"></span><span>FILE SCANNER</span></div>
-        <h2 class="display">Built to catch what <span class="blue">looks safe.</span></h2>
-        <p class="lede">A file name is only a label. Hold reads the bytes inside every attachment and checks every file link before the file reaches your computer.</p>
-      </div>
-      <div class="scanner-grid reveal d1">
-        <div class="scan-feature">
-          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg></div>
-          <div class="num">01</div>
-          <h3>PDFs with hidden code</h3>
-          <p>Hold reads the PDF structure for JavaScript, launch actions, automatic actions and embedded files. A normal offer letter does not need code. Hold holds it.</p>
-        </div>
-        <div class="scan-feature">
-          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div>
-          <div class="num">02</div>
-          <h3>Links that lie about files</h3>
-          <p>A link says “Offer Letter.pdf” and opens “Adobe_Installer.html” on a file-sharing host. Hold compares the words, the real file type and the host.</p>
-        </div>
-        <div class="scan-feature">
-          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></div>
-          <div class="num">03</div>
-          <h3>Archives with a payload</h3>
-          <p>Hold lists the files inside a ZIP before you extract anything. A hidden .exe, script, web page or macro file inside an archive is a red flag.</p>
-        </div>
-        <div class="scan-feature">
-          <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg></div>
-          <div class="num">04</div>
-          <h3>Fake files and macros</h3>
-          <p>A file named .pdf that is really a web page or Windows program is held. Macro-enabled Office files are held. Nothing is opened or run.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec" id="check">
-    <div class="wrap">
-      <div class="check-shell">
-        <div class="check-side reveal">
-          <div class="sec-label"><span class="idx">04</span><span class="rule"></span><span>FREE CHECK</span></div>
-          <h2>Check an email now.</h2>
-          <p>Upload the original email or paste it with its headers. Hold reads the sender, the links, the files and the payment details in one pass. No sign-up.</p>
-          <ol class="step-list">
-            <li><span class="n">01</span><span>Upload the original .eml, or paste the full email.</span></li>
-            <li><span class="n">02</span><span>Hold runs live mail, link, file and payment checks.</span></li>
-            <li><span class="n">03</span><span>You get HOLD, CHECK or OK in plain words, with the reasons.</span></li>
-            <li><span class="n">04</span><span>Download the evidence PDF and recall letter if you need them.</span></li>
-          </ol>
-        </div>
-        <div class="form-card reveal d1">
-          <div class="form-top"><span>HOLD / CHECK</span><b>CHECKS RUN LIVE</b></div>
-          <div class="alert" id="check-error" role="alert"{% if not error %} hidden{% endif %}>{{ error or "" }}</div>
-          <form method="post" action="/check" enctype="multipart/form-data">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <details class="check-extra">
+            <summary>Add a password for a locked PDF or Office file</summary>
             <div class="field">
-              <label for="file">Original email file (.eml)</label>
-              <div class="file-drop">
-                <input id="file" type="file" name="file" accept=".eml,.txt,message/rfc822">
-              </div>
-              <div class="hint">Gmail: open the email, three dots, Download message. Outlook: More actions, Save as file. Then upload it here.</div>
-            </div>
-            <div class="field">
-              <label for="raw">Or paste the full email, headers first</label>
-              <textarea id="raw" name="raw" placeholder="From: Billing Desk &lt;billing@example.com&gt;&#10;Reply-To: accounts@example-verify.com&#10;Subject: Invoice 4471&#10;Date: Tue, 15 Dec 2026 09:00:00 +0100&#10;..."></textarea>
-              <div class="hint">Paste the whole message: From, Reply-To, Subject and the rest. With no headers, Hold checks the words and links only and says so.</div>
-            </div>
-            <div class="field">
-              <label for="password">Password for a locked PDF or Office file (optional)</label>
-              <input id="password" type="password" name="password" autocomplete="off" placeholder="Only if you know it. It is not saved.">
+              <label for="password">File password (optional)</label>
+              <input id="password" type="password" name="password" autocomplete="off" placeholder="Only if you know it">
               <div class="hint">Hold tries this password in memory to read a locked file. It is never saved or shown in the case.</div>
             </div>
-            <div class="form-actions">
-              <button class="btn btn-blue" type="submit">Check this email <span class="arrow" aria-hidden="true">→</span></button>
-              <span class="small">free · no sign-up · evidence kept</span>
-            </div>
-            <p class="hint">Free test: 25 email checks a day. The count resets the next day. Need more for your business? <a href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AOrganisation%3A%0AChecks%20needed%20a%20day%3A%0A">Email me</a>.</p>
-          </form>
-        </div>
+          </details>
+          <div class="form-actions">
+            <button class="btn btn-blue" type="submit">Check this email <span class="arrow" aria-hidden="true">→</span></button>
+            <span class="small">free · no sign-up · evidence kept</span>
+          </div>
+          <p class="hint">Free test: 25 email checks a day. The count resets the next day. Need more for your business? <a href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AOrganisation%3A%0AChecks%20needed%20a%20day%3A%0A">Email me</a> or <a href="/limits">see free test limits</a>.</p>
+        </form>
       </div>
-    </div>
-  </section>
-
-  <section class="sec" id="samples">
-    <div class="wrap">
-      <div class="reveal">
-        <div class="sec-label"><span class="idx">05</span><span class="rule"></span><span>REAL SAMPLES</span></div>
-        <h2 class="display">Try it on <span class="blue">real phishing.</span></h2>
-        <p class="lede">Three real messages from the public PhishingPot research dataset, collected by honey pots and anonymised by its maintainer. I did not write or edit them. Each runs the same checks against live DNS and RDAP.</p>
-      </div>
-      <div class="samples reveal d1">
-        {% for d in demo %}
-        <a class="sample" href="/demo/{{ d.key }}">
-          <div class="st"><span>REAL SAMPLE 0{{ loop.index }}</span><span>RUN →</span></div>
-          <h3>{{ d.label }}</h3>
-          <p>{{ d.note }}</p>
-          <div class="go">CHECK THIS EMAIL</div>
-        </a>
-        {% endfor %}
-      </div>
-      <p class="samples-note">Hold checks the sender, the links, the files, the bank details and the QR code. Automated checks give evidence for a decision. They are not a legal finding.</p>
-    </div>
-  </section>
-
-  <section class="sec" id="evidence">
-    <div class="wrap">
-      <div class="evidence reveal">
-        <div>
-          <div class="sec-label"><span class="idx">06</span><span class="rule"></span><span>EVIDENCE PACK</span></div>
-          <h2>Proof the bank can <span class="blue">verify.</span></h2>
-          <p>A bank recall or a police report needs the original message, not a screenshot. Hold keeps the original file, hashes it before any check runs, and records every step in a hash-chained custody log.</p>
-          <a class="btn btn-white" href="#check">Create an evidence pack <span class="arrow" aria-hidden="true">→</span></a>
-        </div>
-        <div class="hash-card" aria-label="Example evidence record">
-          <div class="hc-top"><span>EVIDENCE / CASE H-7F3A</span><span>CHAIN OK</span></div>
-          <div class="hc-row"><span>Original</span><span>original.eml · byte-for-byte</span></div>
-          <div class="hc-row"><span>SHA-256</span><span>9f2c…7ab1 · unchanged</span></div>
-          <div class="hc-row"><span>Link</span><span class="bad">.pdf text → .html download</span></div>
-          <div class="hc-row"><span>Verdict</span><span class="bad">HOLD · 45</span></div>
-          <div class="hc-row"><span>File scan</span><span class="bad">fake installer link held</span></div>
-          <div class="hc-row"><span>Custody log</span><span class="good">6 entries · hash chain valid</span></div>
-          <div class="hc-row"><span>Exports</span><span>evidence.pdf · recall-letter.pdf</span></div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec" id="built">
-    <div class="wrap">
-      <div class="reveal">
-        <div class="sec-label"><span class="idx">07</span><span class="rule"></span><span>BUILT FOR YOU</span></div>
-        <h2 class="display">A security team<br>for people who have <span class="blue">none.</span></h2>
-        <p class="lede">A small supplier, a clinic, a school, a shop, a bank team. Hold gives the same careful read to everyone, with evidence you can hand over.</p>
-      </div>
-      <div class="built-grid reveal d1">
-        <div class="built feature">
-          <div class="b-tag">TEAM WORKSPACE</div>
-          <h3>One shared desk for your team.</h3>
-          <p>Team sign-in, saved suppliers, watch lists, alerts, members and API keys. Free test: 25 checks a day.</p>
-          <a class="b-link" href="/team">Open the workspace →</a>
-        </div>
-        <div class="built">
-          <div class="b-tag">HOSPITALS &amp; CLINICS</div>
-          <h3>Mail checks and patient records.</h3>
-          <p>Supplier calls, a mail gateway, a server guard and an encrypted records vault.</p>
-          <a class="b-link" href="/hospitals">See hospital tools →</a>
-        </div>
-        <div class="built">
-          <div class="b-tag">FREE TEST</div>
-          <h3>25 checks a day, free.</h3>
-          <p>Test Hold on any email. The count resets the next day. Need more for your business? Message me.</p>
-          <a class="b-link" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AOrganisation%3A%0AChecks%20needed%20a%20day%3A%0A">Email me →</a>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="sec sec-last" id="start">
-    <div class="wrap">
-      <div class="final reveal">
-        <h2>One click can empty an account. Check first.</h2>
-        <p>Read the email. Check every link. Scan every file. Hold the money until you are sure.</p>
-        <div class="cta-row">
-          <a class="btn btn-white" href="#check">Check an email free <span class="arrow" aria-hidden="true">→</span></a>
-          <a class="btn btn-ghost" href="/team">Open workspace</a>
-        </div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer class="ft">
-  <div class="wrap">
-    <div class="ft-in">
-      <div class="ft-brand">
-        <a class="brand" href="/" aria-label="Hold home"><span class="brand-mark">H</span>Hold</a>
-        <p>The email security guard. Checks the sender, the links, the files, the QR code and the bank account before money leaves.</p>
-      </div>
-      <div class="ft-col">
-        <h4>PRODUCT</h4>
-        <a href="/">Check an email</a>
-        <a href="/team">Team workspace</a>
-        <a href="/suppliers">Suppliers</a>
-      </div>
-      <div class="ft-col">
-        <h4>TOOLS</h4>
-        <a href="/hospitals">Hospitals</a>
-        <a href="/vault">Patient vault</a>
-        <a href="/message">SMS and call check</a>
-        <a href="/#files">File scanner</a>
-        <a href="/#evidence">Evidence pack</a>
-      </div>
-      <div class="ft-col">
-        <h4>MORE</h4>
-        <a href="/#scan">How it works</a>
-        <a href="/#samples">Real samples</a>
-        <a href="https://github.com/Ifenuel/hold" rel="noopener">Open code on GitHub</a>
-      </div>
-    </div>
-    <div class="ft-base">
-      <span>© 2026 Hold</span>
     </div>
   </div>
-</footer>
-<script src="/static/landing.js" defer></script>
-</body>
-</html>
+</section>
+
+<section class="sec" id="scan">
+  <div class="wrap split">
+    <div class="reveal">
+      <div class="sec-label"><span class="idx">02</span><span class="rule"></span><span>FILE SCAN</span></div>
+      <h2 class="display">A link that says PDF.<br>It downloads <span class="blue">malware.</span></h2>
+      <p class="lede">A real email from a friend can pass every mail check. Then one link sends a fake installer instead of the offer letter.</p>
+      <div class="checks-inline">
+        <span>link text vs real file type</span><span>file-sharing hosts</span><span>PDF scripts</span><span>hidden executables</span>
+      </div>
+      <blockquote class="quote">Hold reads the link and the file as data. It never opens or runs anything. It finds what the eye misses, then stops the click.</blockquote>
+    </div>
+    <div class="scan-card reveal d1" aria-label="Demo: Hold scans a disguised file link">
+      <div class="scan-bar"><i></i><i></i><i></i><span class="file">friend-offer-lure.eml</span><span class="live">LIVE SCAN</span></div>
+      <div class="scan-body">
+        <div class="scan-mail">
+          <div class="scan-from"><span>From: forwarded message</span><span>Subject: Fwd:</span></div>
+          <div class="scan-subject">Please find the completed offer letter attached below.</div>
+          <div class="scan-line">The link looks like a normal document:</div>
+          <div class="scan-link"><span class="scan-says">Letter of Offer to Purchase.pdf</span><span class="scan-to">→ f005.backblazeb2.com/file/…/Adobe_Installer.html</span></div>
+        </div>
+        <div class="scan-progress"><i data-scan-progress></i></div>
+        <div class="scan-log">
+          <div class="scan-step"><span class="mark"></span><span>Sender checks pass: SPF, DKIM and DMARC all pass</span></div>
+          <div class="scan-step"><span class="mark"></span><span>Link text ends in .PDF — destination ends in .HTML</span></div>
+          <div class="scan-step"><span class="mark"></span><span>Host f005.backblazeb2.com is a file-sharing bucket, not a company</span></div>
+          <div class="scan-step" data-danger="1"><span class="mark"></span><span>Fake offer document can run a fake Adobe installer — stop the click</span></div>
+        </div>
+        <div class="scan-verdict" data-scan-verdict>
+          <div class="v">HOLD — 45<small>1 high red flag · evidence pack saved</small></div>
+          <button class="scan-replay" type="button" data-scan-replay>Replay scan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="checks">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="sec-label"><span class="idx">03</span><span class="rule"></span><span>WHAT HOLD CHECKS</span></div>
+      <h2 class="display">One email.<br><span class="blue">Nine checks.</span></h2>
+      <p class="lede">Most tools look at one thing. Hold reads the whole message and asks the questions that cost people money.</p>
+    </div>
+    <div class="tabs-wrap reveal d1">
+      <div class="tab-list" role="tablist" aria-label="What Hold checks">
+        <button class="tab-btn" role="tab" id="tab-sender" aria-controls="pane-sender" aria-selected="true" data-tab="sender" tabindex="0"><span class="tn">01</span>Sender</button>
+        <button class="tab-btn" role="tab" id="tab-links" aria-controls="pane-links" aria-selected="false" data-tab="links" tabindex="-1"><span class="tn">02</span>Links &amp; files</button>
+        <button class="tab-btn" role="tab" id="tab-money" aria-controls="pane-money" aria-selected="false" data-tab="money" tabindex="-1"><span class="tn">03</span>Money &amp; bank</button>
+        <button class="tab-btn" role="tab" id="tab-takeover" aria-controls="pane-takeover" aria-selected="false" data-tab="takeover" tabindex="-1"><span class="tn">04</span>Stolen mailbox</button>
+        <button class="tab-btn" role="tab" id="tab-proof" aria-controls="pane-proof" aria-selected="false" data-tab="proof" tabindex="-1"><span class="tn">05</span>Evidence</button>
+      </div>
+      <div class="tab-panel">
+        <div class="tab-pane on" role="tabpanel" id="pane-sender" data-pane="sender" aria-labelledby="tab-sender">
+          <div class="kicker">Who sent it</div>
+          <h3>Real sender. Real domain. Real age.</h3>
+          <p>Hold checks whether the sending server is allowed to send mail for that domain. It verifies the message signature with the key in the domain records and checks the domain policy. It also reads domain registration data and compares the name with your suppliers and your own domain.</p>
+          <div class="tab-list-demo">
+            <div><span>SPF</span><span>is this server allowed to send?</span></div>
+            <div><span>DKIM</span><span>is the signature valid and fresh?</span></div>
+            <div><span>DMARC</span><span>does the domain protect its own name?</span></div>
+            <div><span>Domain record</span><span>domain age, registrar, lookalikes</span></div>
+          </div>
+        </div>
+        <div class="tab-pane" role="tabpanel" id="pane-links" data-pane="links" aria-labelledby="tab-links">
+          <div class="kicker">Where the click goes</div>
+          <h3>The words say one thing. The link does another.</h3>
+          <p>Hold follows every link in the message and inside QR code images. It checks the real destination, the file extension, the link text and whether the host is a file-sharing bucket.</p>
+          <div class="tab-list-demo">
+            <div><span>Link text</span><span>Letter of Offer .pdf</span></div>
+            <div><span>Real destination</span><span class="bad">Adobe_Installer.html</span></div>
+            <div><span>Host</span><span class="bad">f005.backblazeb2.com</span></div>
+            <div><span>Result</span><span class="bad">HOLD — fake file link</span></div>
+          </div>
+        </div>
+        <div class="tab-pane" role="tabpanel" id="pane-money" data-pane="money" aria-labelledby="tab-money">
+          <div class="kicker">Bank details and payments</div>
+          <h3>If the account changes, Hold holds the money.</h3>
+          <p>Hold compares the account in the email with the account you saved for that supplier. It reads payment amounts, account numbers and QR code payment details. A changed account stops the payment.</p>
+          <div class="tab-list-demo">
+            <div><span>Saved supplier account</span><span>•••••• 4821</span></div>
+            <div><span>Account in this email</span><span class="bad">•••••• 0397</span></div>
+            <div><span>QR code</span><span>payee, account and amount decoded</span></div>
+            <div><span>Result</span><span class="bad">HOLD — call the supplier</span></div>
+          </div>
+        </div>
+        <div class="tab-pane" role="tabpanel" id="pane-takeover" data-pane="takeover" aria-labelledby="tab-takeover">
+          <div class="kicker">When the real mailbox is stolen</div>
+          <h3>A signed email can still be a thief.</h3>
+          <p>SPF, DKIM and DMARC all pass when someone reads the real mailbox. Hold catches a bank change from a signed sender, a new mailbox on the same domain, a fake reply thread and a broken thread from another domain.</p>
+          <div class="tab-list-demo">
+            <div><span>Signed sender asks for a new bank</span><span class="bad">HOLD</span></div>
+            <div><span>Reply header points to another domain</span><span class="bad">HOLD</span></div>
+            <div><span>Saved contact changed</span><span>call the saved number</span></div>
+            <div><span>Call sheet</span><span>one-page PDF with what to ask</span></div>
+          </div>
+        </div>
+        <div class="tab-pane" role="tabpanel" id="pane-proof" data-pane="proof" aria-labelledby="tab-proof">
+          <div class="kicker">Court-ready evidence</div>
+          <h3>Proof the bank can verify.</h3>
+          <p>Hold keeps the original email byte for byte. It makes a SHA-256 fingerprint of the file and writes every step to a linked custody log. Export the evidence pack and a recall letter as PDF for your bank, lawyer or the police.</p>
+          <div class="tab-list-demo">
+            <div><span>Original email</span><span>SHA-256 fingerprint</span></div>
+            <div><span>Custody log</span><span>each entry locks the one before it</span></div>
+            <div><span>Evidence PDF</span><span>headers, checks, timeline</span></div>
+            <div><span>Recall letter</span><span>ready for your bank</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="files">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="sec-label"><span class="idx">04</span><span class="rule"></span><span>FILE SCANNER</span></div>
+      <h2 class="display">Built to catch what <span class="blue">looks safe.</span></h2>
+      <p class="lede">A file name is only a label. Hold reads the bytes inside every attachment and checks every file link before the file reaches your computer.</p>
+    </div>
+    <div class="scanner-grid reveal d1">
+      <div class="scan-feature">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg></div>
+        <div class="num">01</div>
+        <h3>PDFs with hidden code</h3>
+        <p>Hold reads the PDF structure for JavaScript, launch actions, automatic actions and embedded files. A normal offer letter does not need code. Hold holds it.</p>
+      </div>
+      <div class="scan-feature">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></div>
+        <div class="num">02</div>
+        <h3>Links that lie about files</h3>
+        <p>A link says “Offer Letter.pdf” and opens “Adobe_Installer.html” on a file-sharing host. Hold compares the words, the real file type and the host.</p>
+      </div>
+      <div class="scan-feature">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></div>
+        <div class="num">03</div>
+        <h3>Archives with a payload</h3>
+        <p>Hold lists the files inside a ZIP before you extract anything. A hidden .exe, script, web page or macro file inside an archive is a red flag.</p>
+      </div>
+      <div class="scan-feature">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <div class="num">04</div>
+        <h3>Fake files and macros</h3>
+        <p>A file named .pdf that is really a web page or Windows program is held. Macro-enabled Office files are held. Nothing is opened or run.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="samples">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="sec-label"><span class="idx">05</span><span class="rule"></span><span>REAL SAMPLES</span></div>
+      <h2 class="display">Try it on <span class="blue">real phishing.</span></h2>
+      <p class="lede">Three real messages from the public PhishingPot research dataset, collected by honey pots and made anonymous by its maintainer. I did not write or edit them. Each runs the same checks against live DNS and RDAP records.</p>
+    </div>
+    <div class="samples reveal d1">
+      {% for d in demo %}
+      <a class="sample" href="/demo/{{ d.key }}">
+        <div class="st"><span>REAL SAMPLE 0{{ loop.index }}</span><span>RUN →</span></div>
+        <h3>{{ d.label }}</h3>
+        <p>{{ d.note }}</p>
+        <div class="go">CHECK THIS EMAIL</div>
+      </a>
+      {% endfor %}
+    </div>
+    <p class="samples-note">Hold checks the sender, the links, the files, the bank details and the QR code. Automated checks give evidence for a decision. They are not a legal finding.</p>
+  </div>
+</section>
+
+<section class="sec" id="evidence">
+  <div class="wrap">
+    <div class="evidence reveal">
+      <div>
+        <div class="sec-label"><span class="idx">06</span><span class="rule"></span><span>EVIDENCE PACK</span></div>
+        <h2>Proof the bank can <span class="blue">verify.</span></h2>
+        <p>A bank recall or a police report needs the original message, not a screenshot. Hold keeps the original file, makes its SHA-256 fingerprint before any check runs, and records every step in a linked custody log.</p>
+        <a class="btn btn-white" href="#check">Check an email <span class="arrow" aria-hidden="true">→</span></a>
+      </div>
+      <div class="hash-card" aria-label="Example evidence record">
+        <div class="hc-top"><span>EVIDENCE / CASE H-7F3A</span><span>CHAIN OK</span></div>
+        <div class="hc-row"><span>Original</span><span>original.eml · byte-for-byte</span></div>
+        <div class="hc-row"><span>SHA-256</span><span>9f2c…7ab1 · unchanged</span></div>
+        <div class="hc-row"><span>Link</span><span class="bad">.pdf text → .html download</span></div>
+        <div class="hc-row"><span>Verdict</span><span class="bad">HOLD · 45</span></div>
+        <div class="hc-row"><span>File scan</span><span class="bad">fake installer link held</span></div>
+        <div class="hc-row"><span>Custody log</span><span class="good">6 entries · chain valid</span></div>
+        <div class="hc-row"><span>Exports</span><span>evidence.pdf · recall-letter.pdf</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="built">
+  <div class="wrap">
+    <div class="reveal">
+      <div class="sec-label"><span class="idx">07</span><span class="rule"></span><span>BUILT FOR YOU</span></div>
+      <h2 class="display">A security team<br>for people who have <span class="blue">none.</span></h2>
+      <p class="lede">A small supplier, a clinic, a school, a shop, a bank team. Hold gives the same careful read to everyone, with evidence you can hand over.</p>
+    </div>
+    <div class="built-grid reveal d1">
+      <div class="built feature">
+        <div class="b-tag">TEAM WORKSPACE</div>
+        <h3>One shared desk for your team.</h3>
+        <p>Team sign-in, saved suppliers, watch lists, alerts, members and API keys. Free test: 25 checks a day.</p>
+        <a class="b-link" href="/team">Open the workspace →</a>
+      </div>
+      <div class="built">
+        <div class="b-tag">HOSPITALS &amp; CLINICS</div>
+        <h3>Mail checks and patient records.</h3>
+        <p>Supplier calls, a mail gateway, a server guard and an encrypted records vault.</p>
+        <a class="b-link" href="/hospitals">See hospital tools →</a>
+      </div>
+      <div class="built">
+        <div class="b-tag">FREE TEST</div>
+        <h3>25 checks a day, free.</h3>
+        <p>Test Hold on any email. The count resets the next day. Need more for your business? See the free test page.</p>
+        <a class="b-link" href="/limits">See free test limits →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec sec-last" id="start">
+  <div class="wrap">
+    <div class="final reveal">
+      <h2>One click can empty an account. Check first.</h2>
+      <p>Read the email. Check every link. Scan every file. Hold the money until you are sure.</p>
+      <div class="cta-row">
+        <a class="btn btn-white" href="#check">Check an email free <span class="arrow" aria-hidden="true">→</span></a>
+        <a class="btn btn-ghost" href="/team">Open workspace</a>
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/landing.js" defer></script>{% endblock %}

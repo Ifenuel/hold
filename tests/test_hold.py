@@ -1203,7 +1203,7 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     app = create_app(str(tmp_path), online=False)
     c = TestClient(app)
     home = c.get("/")
-    assert home.status_code == 200 and 'data-menu-toggle="landing-menu"' in home.text and 'id="landing-menu"' in home.text
+    assert home.status_code == 200 and 'data-menu-toggle="site-menu"' in home.text and 'id="site-menu"' in home.text and 'href="/cases"' in home.text and 'href="/devices"' in home.text
     r = c.get("/team")
     assert r.status_code == 200 and "Create your team" in r.text
     tok = _csrf(r.text)

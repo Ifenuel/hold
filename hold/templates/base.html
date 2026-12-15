@@ -4,48 +4,114 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Hold{% endblock %}</title>
-<meta name="description" content="Hold checks an email for fraud before money leaves, then keeps a court-ready evidence pack.">
+<meta name="description" content="{% block description %}Hold checks an email for fraud before money leaves, then keeps a court-ready evidence pack.{% endblock %}">
+<meta name="theme-color" content="#F7F5EF">
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/hold.css">
 <link rel="stylesheet" href="/static/templates.css">
 <link rel="stylesheet" href="/static/vault.css">
 <link rel="stylesheet" href="/static/team.css">
+{% block head %}{% endblock %}
+<link rel="stylesheet" href="/static/design.css">
 </head>
-<body>
-<header class="top">
+<body class="{% block bodyclass %}{% endblock %}">
+{% set p = request.url.path %}
+<a class="skip" href="#main">Skip to content</a>
+<header class="top hd" id="site-top">
   <div class="wrap">
-    <a class="logo" href="/"><span class="glyph">H</span>HOLD<small>EMAIL FORENSICS</small></a>
+    <a class="logo" href="/" aria-label="Hold home"><span class="glyph">H</span><span>Hold</span></a>
     <nav class="nav" aria-label="Main">
-      <a href="/" class="{% block navhome %}{% endblock %}">CHECK</a>
-      <a href="/suppliers" class="{% block navsup %}{% endblock %}">SUPPLIERS</a>
-      <a href="/hospitals" class="{% block navhosp %}{% endblock %}">HOSPITALS</a>
-      <a href="/message" class="{% block navmessage %}{% endblock %}">MESSAGE</a>
-      <a href="/vault" class="{% block navvault %}{% endblock %}">VAULT</a>
-      <a href="/team" class="{% block navteam %}{% endblock %}">TEAM</a>
+      <a href="/" class="{% if p == '/' %}on{% endif %}"{% if p == '/' %} aria-current="page"{% endif %}>Check</a>
+      <a href="/cases" class="{% if p.startswith('/cases') or p.startswith('/demo/') or p.startswith('/case/') %}on{% endif %}"{% if p.startswith('/cases') or p.startswith('/case/') %} aria-current="page"{% endif %}>Cases</a>
+      <a href="/suppliers" class="{% if p.startswith('/suppliers') %}on{% endif %}"{% if p.startswith('/suppliers') %} aria-current="page"{% endif %}>Suppliers</a>
+      <a href="/devices" class="{% if p.startswith('/devices') %}on{% endif %}"{% if p.startswith('/devices') %} aria-current="page"{% endif %}>Devices</a>
+      <a href="/team" class="{% if p in ('/team', '/app') %}on{% endif %}"{% if p in ('/team', '/app') %} aria-current="page"{% endif %}>Team</a>
+      <details class="nav-more {% if p.startswith('/hospitals') or p.startswith('/message') or p.startswith('/vault') or p.startswith('/limits') %}on{% endif %}">
+        <summary>More</summary>
+        <div class="more-menu">
+          <a href="/hospitals">Hospitals and clinics</a>
+          <a href="/message">Check an SMS or call</a>
+          <a href="/vault">Patient vault</a>
+          <div class="more-sep"></div>
+          <a href="/limits">Free test limits</a>
+          <a href="https://github.com/Ifenuel/hold" rel="noopener">Code on GitHub</a>
+        </div>
+      </details>
     </nav>
-    <button class="nav-toggle" type="button" data-menu-toggle="site-menu" aria-controls="site-menu" aria-expanded="false" aria-label="Open menu">
-      <span></span><span></span><span></span>
-    </button>
+    <div class="top-actions">
+      <a class="btn top-cta" href="/team">Open workspace</a>
+    </div>
   </div>
   <div class="site-drawer" id="site-menu" data-menu hidden>
-    <a href="/">Check an email</a>
-    <a href="/team">Team workspace</a>
-    <span class="site-drawer-sep"></span>
-    <a href="/suppliers">Suppliers</a>
-    <a href="/hospitals">Hospitals</a>
+    <a class="m-cta" href="/team">Open workspace</a>
+    <a href="/hospitals">Hospitals and clinics</a>
+    <a href="/message">Check an SMS or call</a>
     <a href="/vault">Patient vault</a>
-    <a href="/message">Check an SMS or call text</a>
-    <span class="site-drawer-sep"></span>
-    <a href="/#how">How it works</a>
-    <a href="/#problem">Why Hold</a>
+    <div class="site-drawer-sep"></div>
+    <a href="/limits">Free test limits</a>
+    <a href="https://github.com/Ifenuel/hold" rel="noopener">Code on GitHub</a>
   </div>
 </header>
+<main id="main">
 {% block body %}{% endblock %}
-<footer>
+</main>
+<footer class="ft">
   <div class="wrap">
-    <span>© 2026 Hold</span>
+    <div class="ft-in">
+      <div class="ft-brand">
+        <a class="logo" href="/" aria-label="Hold home"><span class="glyph">H</span><span>Hold</span></a>
+        <p>Check the sender, the links, the files and the bank account before money leaves.</p>
+      </div>
+      <div class="ft-col">
+        <h4>Product</h4>
+        <a href="/">Check an email</a>
+        <a href="/cases">Cases</a>
+        <a href="/suppliers">Suppliers</a>
+        <a href="/devices">Devices</a>
+      </div>
+      <div class="ft-col">
+        <h4>Tools</h4>
+        <a href="/message">SMS and call check</a>
+        <a href="/hospitals">Hospitals</a>
+        <a href="/vault">Patient vault</a>
+        <a href="/limits">Free test limits</a>
+      </div>
+      <div class="ft-col">
+        <h4>Company</h4>
+        <a href="/team">Team workspace</a>
+        <a href="/devices">Download agents</a>
+        <a href="https://github.com/Ifenuel/hold" rel="noopener">Code on GitHub</a>
+      </div>
+    </div>
+    <div class="ft-base">
+      <span>© 2026 Hold</span>
+      <span>Automated checks give evidence for a decision. They are not a legal finding.</span>
+    </div>
   </div>
 </footer>
+<nav class="tabbar" aria-label="Mobile">
+  <a href="/" class="{% if p == '/' %}on{% endif %}"{% if p == '/' %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7z"/><path d="m9 12 2 2 4-4"/></svg>
+    Check
+  </a>
+  <a href="/cases" class="{% if p.startswith('/cases') %}on{% endif %}"{% if p.startswith('/cases') %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3z"/><path d="M3 7V5h7l2 2"/></svg>
+    Cases
+  </a>
+  <a href="/suppliers" class="{% if p.startswith('/suppliers') %}on{% endif %}"{% if p.startswith('/suppliers') %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-7h6v7"/></svg>
+    Suppliers
+  </a>
+  <a href="/devices" class="{% if p.startswith('/devices') %}on{% endif %}"{% if p.startswith('/devices') %} aria-current="page"{% endif %}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
+    Devices
+  </a>
+  <button type="button" data-menu-toggle="site-menu" aria-controls="site-menu" aria-expanded="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    More
+  </button>
+</nav>
 <script src="/static/team.js" defer></script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

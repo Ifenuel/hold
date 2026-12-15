@@ -7,28 +7,6 @@
   window.addEventListener('scroll', onScroll, { passive: true });
   onScroll();
 
-  // Mobile menu: opens directly under the menu button
-  var menuBtn = document.querySelector('[data-menu-toggle]');
-  var menu = menuBtn ? document.getElementById(menuBtn.getAttribute('data-menu-toggle')) : null;
-  function closeMenu() {
-    if (!menu || !menuBtn) return;
-    menu.hidden = true;
-    menuBtn.setAttribute('aria-expanded', 'false');
-  }
-  if (menuBtn && menu) {
-    menuBtn.addEventListener('click', function (e) {
-      e.preventDefault();
-      var open = menu.hidden;
-      menu.hidden = !open;
-      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    });
-    document.addEventListener('click', function (e) {
-      if (!menu.hidden && menu && menuBtn && !menu.contains(e.target) && !menuBtn.contains(e.target)) closeMenu();
-    });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeMenu(); });
-    menu.querySelectorAll('a').forEach(function (a) { a.addEventListener('click', closeMenu); });
-  }
-
   // Reveal on scroll
   var reveals = [].slice.call(document.querySelectorAll('.reveal'));
   if (reduce || !('IntersectionObserver' in window)) {

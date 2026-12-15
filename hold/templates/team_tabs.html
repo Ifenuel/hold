@@ -6,7 +6,7 @@
   <a href="/app/members" class="{% if tab == 'members' %}on{% endif %}">Members</a>
   <a href="/app/keys" class="{% if tab == 'keys' %}on{% endif %}">API keys</a>
   <a href="/app/settings" class="{% if tab == 'settings' %}on{% endif %}">Settings</a>
-  <form method="post" action="/app/logout" style="margin-left:auto">
+  <form method="post" action="/app/logout" class="ml-auto">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <button class="btn small" type="submit">Sign out</button>
   </form>

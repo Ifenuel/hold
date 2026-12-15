@@ -149,6 +149,18 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def index(request: Request, error: str = ""):
         return templates.TemplateResponse(request, "index.html", _ctx(request, suppliers=hold.suppliers(), error=error))
 
+    @app.get("/cases", response_class=HTMLResponse)
+    def cases_page(request: Request):
+        actor = _team_actor(request)
+        if actor:
+            cases = hold.cases(20, actor["org_id"])
+            return templates.TemplateResponse(request, "cases.html", _team_ctx(request, actor, cases=cases))
+        return templates.TemplateResponse(request, "cases.html", _ctx(request, cases=[], actor=None))
+
+    @app.get("/devices", response_class=HTMLResponse)
+    def devices_page(request: Request):
+        return templates.TemplateResponse(request, "devices.html", _ctx(request))
+
     def _csrf_fail(request: Request, given: str):
         if not given or not hmac.compare_digest(given, request.cookies.get("hold_csrf", "")):
             return HTMLResponse("<h1>This form cannot be used</h1><p>Open the page again and send it from there.</p>",
