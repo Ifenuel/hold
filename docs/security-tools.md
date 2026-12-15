@@ -101,3 +101,10 @@ stream. See [security-tests.md](security-tests.md) for each attack type and its 
 
 No independent person has tested Hold yet. A clinic pilot should run on a copy of
 real mail with the clinic's permission before it blocks live mail.
+
+
+## Android phone guard checks
+
+The Android app in `android/` uses plain Java with no outside libraries. `cd android && ./test.sh` runs **17 Java tests** for the SMS and call text rules. The cases cover normal OTP messages, bank debit alerts, a call asking for an OTP, a call asking for the four digits sent to the phone, card details, remote control apps, safe-account transfers, gift cards, crypto, prize fees, short links and call-back numbers.
+
+`android/build.sh` compiles, dexes, aligns and signs the APK with Android build-tools 34.0.0. I verified the signature with `apksigner verify` and checked the manifest permissions and SMS receiver with `aapt2 dump`. I did not have a physical Android phone in the cloud workspace, so the permission prompts and real SMS delivery were not tested on a phone.
