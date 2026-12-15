@@ -2,6 +2,10 @@
  * Hold for Gmail. Open an email and press Check with Hold.
  * Set the script properties HOLD_URL and HOLD_API_KEY in Apps Script.
  */
+function onHomepage(e) {
+  return buildCard("Hold", null, "Open an email and press Check with Hold.");
+}
+
 function onGmailMessage(e) {
   var message = getMessage(e);
   var subject = message.getSubject() || "(no subject)";

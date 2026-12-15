@@ -8,5 +8,28 @@
     "https://www.googleapis.com/auth/gmail.addons.current.message.readonly",
     "https://www.googleapis.com/auth/script.external_request"
   ],
-  "urlFetchWhitelist": ["https://hold-woad.vercel.app/"]
+  "urlFetchWhitelist": [
+    "https://hold-woad.vercel.app/"
+  ],
+  "addOns": {
+    "common": {
+      "name": "Hold",
+      "logoUrl": "https://hold-woad.vercel.app/static/logo.png",
+      "layoutProperties": {
+        "primaryColor": "#FFB224",
+        "secondaryColor": "#090B0E"
+      }
+    },
+    "gmail": {
+      "homepageTrigger": {
+        "runFunction": "onHomepage"
+      },
+      "contextualTriggers": [
+        {
+          "unconditional": {},
+          "onTriggerFunction": "onGmailMessage"
+        }
+      ]
+    }
+  }
 }
