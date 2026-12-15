@@ -1107,3 +1107,34 @@ def test_cron_endpoint_secret(tmp_path, monkeypatch):
     r = c.get("/api/cron/watch?secret=cron-secret-1")
     assert r.status_code == 200 and r.json()["ok"] is True
     assert c.get("/api/cron/watch", headers={"authorization": "Bearer cron-secret-1"}).status_code == 200
+
+
+def test_team_admin_api_and_payment_link_env(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    monkeypatch.setenv("HOLD_API_KEY", "master-xyz")
+    monkeypatch.setenv("HOLD_TEAM_PAYMENT_LINK", "https://pay.example.com/team-49")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/app")
+    tok = _csrf(r.text)
+    c.post("/app/signup", data={"org_name": "Pay Co", "name": "Owner", "email": "owner@pay.co", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    dash = c.get("/app")
+    tok = _csrf(dash.text)
+    c.post("/app/upgrade", data={"plan": "team", "csrf_token": tok}, follow_redirects=False)
+    settings = c.get("/app/settings")
+    assert "https://pay.example.com/team-49" in settings.text
+    # admin list needs master key
+    assert c.get("/api/v1/orgs").status_code == 401
+    orgs = c.get("/api/v1/orgs", headers={"x-api-key": "master-xyz"}).json()["orgs"]
+    assert len(orgs) == 1 and orgs[0]["name"] == "Pay Co" and orgs[0]["upgrade_requests"][0]["plan"] == "team"
+    oid = orgs[0]["id"]
+    # activate plan with master key
+    r = c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "master-xyz"}, json={"plan": "team"})
+    assert r.status_code == 200 and r.json()["usage"]["checks_limit"] == 1000
+    assert "Team plan" in c.get("/app").text
+    # bad key and unknown plan/org
+    assert c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "bad"}, json={"plan": "team"}).status_code == 401
+    assert c.post("/api/v1/orgs/%s/plan" % oid, headers={"x-api-key": "master-xyz"}, json={"plan": "gold"}).status_code == 400
+    assert c.post("/api/v1/orgs/ORG-NOPE/plan", headers={"x-api-key": "master-xyz"}, json={"plan": "team"}).status_code == 404

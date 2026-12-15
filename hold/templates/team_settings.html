@@ -44,6 +44,16 @@
         {% for r in requests %}<p class="team-note">{{ (r.created_at|string)[:16] }} · {{ r.plan }} · {{ r.status }}</p>{% endfor %}
       </div>
       {% endif %}
+      {% if payment_links.team or payment_links.bank %}
+      <div style="margin-top:14px">
+        <p class="kicker">Complete payment</p>
+        <p class="team-note" style="margin-top:4px">Pay through the secure payment page. The plan is switched on for this workspace after payment is confirmed.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+          {% if payment_links.team %}<a class="btn primary small" href="{{ payment_links.team }}" target="_blank" rel="noopener">Pay for Team — $49</a>{% endif %}
+          {% if payment_links.bank %}<a class="btn small" href="{{ payment_links.bank }}" target="_blank" rel="noopener">Pay for Bank</a>{% endif %}
+        </div>
+      </div>
+      {% endif %}
     </div>
   </div>
   <div class="panel" style="margin-top:18px">

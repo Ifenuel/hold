@@ -123,9 +123,16 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def _chart_from_form(form) -> dict:
         return {k: form.get(k, "") for k in DEMOGRAPHIC + CLINICAL}
 
+    def _payment_links() -> dict:
+        out = {}
+        for plan in ("team", "bank"):
+            link = (os.environ.get("HOLD_%s_PAYMENT_LINK" % plan.upper(), "") or "").strip()
+            out[plan] = link if link.startswith("https://") else ""
+        return out
+
     def _ctx(request: Request, **kw):
         base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
-                "csrf_token": getattr(request.state, "csrf_token", "")}
+                "csrf_token": getattr(request.state, "csrf_token", ""), "payment_links": _payment_links()}
         base.update(kw)
         return base
 
@@ -281,6 +288,47 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             out["checks_left"] = usage["checks_left"]
             out["org_id"] = org["id"]
         return JSONResponse(out, headers=SECURITY_HEADERS)
+
+    def _master_ok(request: Request) -> bool:
+        wanted = os.environ.get("HOLD_API_KEY", "")
+        given = request.headers.get("x-api-key", "")
+        return bool(wanted and given and hmac.compare_digest(given, wanted))
+
+    @app.get("/api/v1/orgs")
+    def api_orgs(request: Request):
+        if not _master_ok(request):
+            return JSONResponse({"detail": "A valid master X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        out = []
+        for org in team.list_orgs():
+            u = team.usage(org["id"])
+            out.append({
+                "id": org["id"], "name": org.get("name", ""), "email": org.get("email", ""),
+                "plan": org.get("plan", "free"), "checks_used": u["checks_used"], "checks_limit": u["checks_limit"],
+                "members": u["members"], "suppliers": u["suppliers"], "watches": u["watches"], "api_keys": u["api_keys"],
+                "created_at": org.get("created_at", ""), "upgrade_requests": team.upgrade_requests(org["id"]),
+            })
+        return JSONResponse({"orgs": out}, headers=SECURITY_HEADERS)
+
+    @app.post("/api/v1/orgs/{org_id}/plan")
+    async def api_org_plan(request: Request, org_id: str):
+        if not _master_ok(request):
+            return JSONResponse({"detail": "A valid master X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        plan = ""
+        try:
+            body = await request.json()
+            if isinstance(body, dict):
+                plan = str(body.get("plan", "") or "")
+        except Exception:
+            form = await request.form()
+            plan = str(form.get("plan", "") or "")
+        if not plan:
+            plan = request.query_params.get("plan", "")
+        try:
+            team.set_plan(org_id.upper(), plan)
+        except TeamError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=SECURITY_HEADERS)
+        u = team.usage(org_id.upper())
+        return JSONResponse({"ok": True, "org_id": org_id.upper(), "plan": plan, "usage": u}, headers=SECURITY_HEADERS)
 
     def _cron_ok(request: Request) -> bool:
         secret = os.environ.get("HOLD_CRON_SECRET", "") or os.environ.get("CRON_SECRET", "")

@@ -201,6 +201,16 @@ Open `/app` to create a workspace or sign in. The owner can add members on `/app
 
 The team API is `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the master `HOLD_API_KEY` still works for the public API. Optional form fields `expected_account`, `expected_bank` and `expected_domain` check the payment details in the email against what the caller expects. The response includes the verdict, score, findings, case ID, report URL, evidence PDF URL and the checks left for the workspace.
 
+How a paid plan is collected and switched on: create a Paystack or Stripe payment page for Team ($49/month) and Bank (custom), then set `HOLD_TEAM_PAYMENT_LINK` and `HOLD_BANK_PAYMENT_LINK` to those HTTPS links on the deployment. A workspace that requests a plan sees the payment button in Settings. After the payment is confirmed, the deployment owner lists requests and activates the plan with the master API key:
+
+```
+curl -H "X-API-Key: $HOLD_API_KEY" https://hold-woad.vercel.app/api/v1/orgs
+curl -X POST -H "X-API-Key: $HOLD_API_KEY" -H "Content-Type: application/json" \
+  -d '{"plan":"team"}' https://hold-woad.vercel.app/api/v1/orgs/ORG-ID/plan
+```
+
+Both admin calls need the master `HOLD_API_KEY`; workspace keys cannot list organisations or change a plan. Until the payment links are set, an upgrade request is stored in the workspace and shown in Settings, and no card is charged.
+
 Set `CRON_SECRET` on the deployment and call `GET /api/cron/watch` with `Authorization: Bearer <secret>` or `?secret=<secret>`. The scheduled runner checks every active mailbox and domain watch across all workspaces and records each result on the watch. With `HOLD_DB_URL` set, workspaces, watches, alerts and keys are stored in Postgres in the `hold_app` schema. Watch mailbox passwords are stored encrypted with the vault key.
 
 On a server, the local CLI watcher still runs with:

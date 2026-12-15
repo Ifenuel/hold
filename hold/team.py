@@ -583,7 +583,12 @@ class Team:
             return self._all("SELECT * FROM org_upgrade_requests WHERE org_id=? ORDER BY id DESC", (org_id,))
         return self._all("SELECT * FROM org_upgrade_requests ORDER BY id DESC LIMIT 100")
 
+    def list_orgs(self) -> list[dict]:
+        return self._all("SELECT * FROM orgs ORDER BY created_at DESC")
+
     def set_plan(self, org_id: str, plan: str) -> None:
         if plan not in PLANS:
             raise TeamError("Unknown plan.")
+        if not self.get_org(org_id):
+            raise TeamError("Workspace not found.", 404)
         self._write("UPDATE orgs SET plan=? WHERE id=?", (plan, org_id))

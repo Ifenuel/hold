@@ -23,7 +23,7 @@
     <div class="usage-card">
       <div class="un">{{ usage.checks_used }} / {{ usage.checks_limit }}</div>
       <div class="ul">Checks this month</div>
-      <div class="meter {% if usage.checks_used >= usage.checks_limit %}full{% endif %}"><span style="width:{{ [100, (usage.checks_used * 100 / usage.checks_limit) if usage.checks_limit else 100]|min }}%"></span></div>
+      <div class="meter {% if usage.checks_used >= usage.checks_limit %}full{% endif %}"><span style="width:{{ ([100, (usage.checks_used * 100 / usage.checks_limit) if usage.checks_limit else 100]|min)|int }}%"></span></div>
     </div>
     <div class="usage-card"><div class="un">{{ usage.suppliers }} / {{ usage.suppliers_limit }}</div><div class="ul">Saved suppliers</div></div>
     <div class="usage-card"><div class="un">{{ usage.watches }} / {{ usage.watches_limit }}</div><div class="ul">Active watches</div></div>
