@@ -491,7 +491,7 @@ body.page-report .st-3{display:inline-flex;align-items:center;min-height:44px;pa
   .top-cta{display:inline-flex}
   .tabbar{display:grid}
   body:not(.ws-body){padding-bottom:calc(var(--tabbar) + env(safe-area-inset-bottom))}
-  .site-drawer{display:flex;flex-direction:column;position:fixed;left:10px;right:10px;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom) + 8px);max-height:70vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:8px;box-shadow:0 20px 50px rgba(16,18,23,.24);z-index:140}
+  .site-drawer{display:flex;flex-direction:column;position:fixed;top:auto;left:10px;right:10px;width:auto;bottom:calc(var(--tabbar) + env(safe-area-inset-bottom) + 8px);max-height:70vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line2);border-radius:16px;padding:8px;box-shadow:0 20px 50px rgba(16,18,23,.24);z-index:140}
   .site-drawer[hidden]{display:none}
   .site-drawer a{display:flex;align-items:center;min-height:48px;padding:0 12px;border-radius:10px;font-size:15px;font-weight:500;color:var(--text)}
   .site-drawer a:hover{background:var(--soft)}
