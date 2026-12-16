@@ -621,5 +621,6 @@ body.page-report .st-3{display:inline-flex;align-items:center;min-height:44px;pa
 @media(prefers-color-scheme:dark){
   .ws-body .alert-card.unread{background:#211B10;border-color:#5A4823;box-shadow:inset 3px 0 0 var(--warn)}
   .ws-body .alert-card.unread:hover{border-color:#7A6230}
-  .ws-body .alert-card .alert-open{background:var(--blue);border-color:var(--blue);color:#fff}
+  .ws-body .alert-card .alert-open{background:#2442F5;border-color:#2442F5;color:#fff}
+  .ws-body .alert-card .alert-open:hover{background:#1B2DFF;border-color:#1B2DFF;color:#fff}
 }
