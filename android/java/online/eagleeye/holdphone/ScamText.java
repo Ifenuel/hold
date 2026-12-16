@@ -119,6 +119,14 @@ public final class ScamText {
     }
     private static boolean hasCode(List<Finding> findings, String code) { for (Finding x : findings) if (x.code.equals(code)) return true; return false; }
     public static String callerNote() { return "Hold cannot check who is calling or listen to a live call. A phone number can be faked. Use the number on your bank card or the company app."; }
+    public static String reasonLine(Result r) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < r.findings.size() && i < 2; i++) {
+            if (i > 0) sb.append("; ");
+            sb.append(r.findings.get(i).title);
+        }
+        return sb.toString();
+    }
     public static String plainSummary(Result r) {
         StringBuilder sb = new StringBuilder(); sb.append(r.verdict).append("\n");
         if (r.callerNote != null && !r.callerNote.isEmpty()) sb.append(r.callerNote).append("\n\n");

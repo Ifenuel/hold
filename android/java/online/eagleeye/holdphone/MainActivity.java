@@ -52,7 +52,8 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 
 public class MainActivity extends Activity {
-    private static final int REQ_SMS = 1, REQ_MIC = 2, REQ_PHONE = 3, REQ_INBOX = 4, REQ_VOICE = 100, REQ_FILE_TEXT = 201, REQ_FILE_AUDIO = 202;
+    private static final int REQ_SMS = 1, REQ_MIC = 2, REQ_PHONE = 3, REQ_INBOX = 4, REQ_NOTIF = 5, REQ_VOICE = 100, REQ_FILE_TEXT = 201, REQ_FILE_AUDIO = 202;
+    private static final int PAGE_SIZE = 15;
 
     private static final int BG = Color.parseColor("#060B1A"), PANEL = Color.parseColor("#0D1A33"),
         PANEL2 = Color.parseColor("#132445"), LINE = Color.parseColor("#1E3A6E"), LINE2 = Color.parseColor("#2C4F94"),
@@ -71,8 +72,8 @@ public class MainActivity extends Activity {
     private final java.util.HashMap<String, View> pages = new java.util.HashMap<>();
     private String current = "home";
 
-    private final ImageView[] navIcons = new ImageView[4];
-    private final TextView[] navLabels = new TextView[4];
+    private final ImageView[] navIcons = new ImageView[5];
+    private final TextView[] navLabels = new TextView[5];
     private static final String[] TAB_KEYS = {"home", "activity", "scan", "reports", "settings"};
     private static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_activity, R.drawable.ic_shield, R.drawable.ic_report, R.drawable.ic_settings};
 
@@ -88,6 +89,16 @@ public class MainActivity extends Activity {
     private LinearLayout activityList;
     private TextView[] actChips = new TextView[4];
     private int activityFilter = 0;
+    private String activityVerdict = "";
+    private int activityPage = 0;
+    // Notifications
+    private LinearLayout notifRoot;
+    private int notifPage = 0;
+    // Email Guard
+    private EditText emailAddr, emailPass, emailServer;
+    private TextView emailStatus;
+    private LinearLayout emailRoot;
+    private boolean emailBusy = false;
     // Scan
     private RadarView radar;
     private TextView scanPhase, scanPhaseSub, scanField, scanSummary, scanSubNote;
@@ -97,6 +108,7 @@ public class MainActivity extends Activity {
     private int scanScope = 0;
     private int scanGen = 0;
     private boolean scanning = false;
+    private int scanPage = 0;
     // Check form
     private int checkKind = 0;
     private TextView kindField;
@@ -134,6 +146,11 @@ public class MainActivity extends Activity {
 
     private final BroadcastReceiver callStartedReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
+            if (intent != null && SmsReceiver.ACTION_NEW_ALERT.equals(intent.getAction())) {
+                checkPendingAlert();
+                if ("notifs".equals(current)) renderNotifications();
+                return;
+            }
             switchPage("calls");
             if (!listening && micOn()) startListening();
         }
@@ -142,6 +159,7 @@ public class MainActivity extends Activity {
     static class Item {
         String verdict = "CHECK", sender = "", body = "", reason = "", kind = "sms";
         long time = System.currentTimeMillis();
+        int notifId = 0;
     }
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -311,7 +329,8 @@ public class MainActivity extends Activity {
         current = key;
         for (String k : pages.keySet()) pages.get(k).setVisibility(k.equals(key) ? View.VISIBLE : View.GONE);
         if (pages.get(key) instanceof ScrollView) ((ScrollView) pages.get(key)).scrollTo(0, 0);
-        for (int i = 0; i < TAB_KEYS.length - 1; i++) {
+        for (int i = 0; i < TAB_KEYS.length; i++) {
+            if (navIcons[i] == null || navLabels[i] == null) continue;
             boolean on = TAB_KEYS[i].equals(key);
             navIcons[i].setColorFilter(on ? CYAN : FAINT);
             navLabels[i].setTextColor(on ? CYAN : FAINT);
@@ -321,6 +340,8 @@ public class MainActivity extends Activity {
         if (key.equals("activity")) renderActivity();
         if (key.equals("reports")) renderReports();
         if (key.equals("protection")) renderProtection();
+        if (key.equals("notifs")) renderNotifications();
+        if (key.equals("email")) renderEmail();
     }
 
     private LinearLayout headerRow(String title, String backTo) {
@@ -346,6 +367,7 @@ public class MainActivity extends Activity {
         getWindow().setStatusBarColor(BG);
         getWindow().setNavigationBarColor(Color.parseColor("#081226"));
         CallWatchService.createChannels(this);
+        SmsReceiver.ensureChannel(this);
         loadData();
 
         LinearLayout screen = new LinearLayout(this);
@@ -368,6 +390,8 @@ public class MainActivity extends Activity {
         buildCheck();
         buildAlertPage();
         buildInfoPage();
+        buildNotifications();
+        buildEmail();
 
         // Bottom navigation
         FrameLayout bar = new FrameLayout(this);
@@ -383,7 +407,7 @@ public class MainActivity extends Activity {
         nav.setGravity(Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(74));
         bar.addView(nav, navLp);
-        int[] order = {0, 1, -1, 2, 3};
+        int[] order = {0, 1, -1, 3, 4};
         String[] labels = {"Home", "Activity", "", "Reports", "Settings"};
         for (int i = 0; i < order.length; i++) {
             final int idx = order[i];
@@ -453,7 +477,7 @@ public class MainActivity extends Activity {
         bell.setBackground(box(PANEL, LINE, 14));
         bell.addView(icon(R.drawable.ic_bell, 20, MUTED));
         bell.setLayoutParams(lp(dp(42), dp(42)));
-        bell.setOnClickListener(v -> switchPage("activity"));
+        bell.setOnClickListener(v -> { notifPage = 0; switchPage("notifs"); });
         top.addView(bell);
         root.addView(top);
 
@@ -469,7 +493,7 @@ public class MainActivity extends Activity {
         banner.setPadding(dp(14), dp(14), dp(12), dp(14));
         banner.setBackground(grad(Color.parseColor("#164238"), Color.parseColor("#0B2428"), Color.parseColor("#1F8F72"), 18));
         banner.setClickable(true);
-        banner.setOnClickListener(v -> switchPage("protection"));
+        banner.setOnClickListener(v -> { if (smsOn() && !notifOn()) requestSms(); else switchPage("protection"); });
         FrameLayout bIcon = new FrameLayout(this);
         bIcon.setBackground(box(Color.parseColor("#154B3E"), 0, 12));
         bIcon.addView(icon(R.drawable.ic_shield_check, 26, GREEN));
@@ -511,6 +535,14 @@ public class MainActivity extends Activity {
             if (i == 0) statReview = num;
             if (i == 1) statHigh = num;
             if (i == 2) statClear = num;
+            final int which = i;
+            tile.setClickable(true);
+            tile.setOnClickListener(v -> {
+                activityFilter = 0;
+                activityVerdict = which == 0 ? "CHECK" : which == 1 ? "HOLD" : "OK";
+                activityPage = 0;
+                switchPage("activity");
+            });
             LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             if (i > 0) tp.leftMargin = dp(10);
             stats.addView(tile, tp);
@@ -564,7 +596,7 @@ public class MainActivity extends Activity {
             if (idx > 3) break;
             LinearLayout c = card(PANEL, LINE, 16, 12);
             c.setClickable(true);
-            c.setOnClickListener(v -> switchPage("calls".equals(pairKey(idx)) ? "calls" : "protection"));
+            c.setOnClickListener(v -> { String k = pairKey(idx); switchPage("calls".equals(k) ? "calls" : "email".equals(k) ? "email" : "protection"); });
             FrameLayout icBox = new FrameLayout(this);
             icBox.setBackground(box(BLUE_SOFT, 0, 12));
             icBox.addView(icon(pairIcon(idx), 22, CYAN));
@@ -596,13 +628,13 @@ public class MainActivity extends Activity {
     private String pairStatus(int i) {
         if (i == 0) return smsOn() ? "Active" : "Not connected";
         if (i == 1) return watchPref() ? "Active" : "Ready";
-        if (i == 2) return "Not connected";
+        if (i == 2) return emailConnected() ? "Connected" : "Not connected";
         return "Coming soon";
     }
     private int pairColor(int i) {
         if (i == 0) return smsOn() ? GREEN : AMBER;
         if (i == 1) return watchPref() ? GREEN : AMBER;
-        if (i == 2) return AMBER;
+        if (i == 2) return emailConnected() ? GREEN : AMBER;
         return PURPLE;
     }
 
@@ -616,8 +648,9 @@ public class MainActivity extends Activity {
     private void refreshHome() {
         if (bannerTitle == null) return;
         boolean sms = smsOn();
-        bannerTitle.setText(sms ? "You're Protected" : "Protection is off");
-        bannerSub.setText(sms ? "SMS Guard is active" : "Tap to turn on SMS Guard");
+        bannerTitle.setText(sms ? (notifOn() ? "You're Protected" : "Alerts are off") : "Protection is off");
+        if (sms && !notifOn()) bannerSub.setText("SMS Guard is active. Tap to turn on alerts");
+        else bannerSub.setText(sms ? "SMS Guard is active" : "Tap to turn on SMS Guard");
         statReview.setText(String.valueOf(lastCheck));
         statHigh.setText(String.valueOf(lastHold));
         statClear.setText(String.valueOf(lastClear));
@@ -656,6 +689,7 @@ public class MainActivity extends Activity {
         else if ("CHECK".equals(it.verdict)) title = "Check this message";
         else title = "Message looks clear";
         if ("call".equals(it.kind) && !"OK".equals(it.verdict)) title = "HOLD".equals(it.verdict) ? "Scam words in call" : "Check the call words";
+        if ("email".equals(it.kind)) title = "HOLD".equals(it.verdict) ? "High risk email detected" : "CHECK".equals(it.verdict) ? "Check this email" : "Email looks clear";
         txt.addView(bold(title, 14, TEXT));
         String sub = (it.reason == null || it.reason.isEmpty()) ? (it.sender.isEmpty() ? "No strong clue found" : it.sender) : it.reason;
         TextView st = label(sub, 11.5f, MUTED);
@@ -693,7 +727,7 @@ public class MainActivity extends Activity {
             c.setGravity(Gravity.CENTER);
             c.setPadding(dp(14), dp(9), dp(14), dp(9));
             c.setBackground(box(PANEL, LINE, 18));
-            c.setOnClickListener(v -> { activityFilter = idx; renderActivity(); });
+            c.setOnClickListener(v -> { activityFilter = idx; activityPage = 0; renderActivity(); });
             actChips[i] = c;
             LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             if (i > 0) cp.leftMargin = dp(8);
@@ -713,25 +747,79 @@ public class MainActivity extends Activity {
             actChips[i].setBackground(grad(on ? BLUE : PANEL, on ? BLUE_D : PANEL, on ? 0 : LINE, 18));
         }
         activityList.removeAllViews();
-        int shown = 0;
+        List<Item> shownItems = new ArrayList<>();
         for (Item it : items) {
             if (activityFilter == 1 && !"sms".equals(it.kind)) continue;
             if (activityFilter == 2 && !"call".equals(it.kind)) continue;
-            if (activityFilter == 3) continue;
-            activityList.addView(activityRow(it, true), match(8));
-            shown++;
+            if (activityFilter == 3 && !"email".equals(it.kind)) continue;
+            if (!activityVerdict.isEmpty() && !activityVerdict.equals(it.verdict)) continue;
+            shownItems.add(it);
         }
-        if (shown == 0) {
+        if (!activityVerdict.isEmpty()) {
+            int color = "HOLD".equals(activityVerdict) ? RED : "CHECK".equals(activityVerdict) ? AMBER : GREEN;
+            int bg = "HOLD".equals(activityVerdict) ? RED_BG : "CHECK".equals(activityVerdict) ? AMBER_BG : GREEN_BG;
+            LinearLayout bar = card(bg, color, 14, 12);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            String name = "HOLD".equals(activityVerdict) ? "High Risk" : "CHECK".equals(activityVerdict) ? "Needs Review" : "Clear";
+            TextView lbl = bold(name + "  \u00b7  " + shownItems.size(), 13.5f, color);
+            bar.addView(lbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            TextView all = bold("Show all", 12.5f, CYAN);
+            all.setPadding(dp(8), dp(6), dp(4), dp(6));
+            all.setOnClickListener(v -> { activityVerdict = ""; activityPage = 0; renderActivity(); });
+            bar.addView(all);
+            activityList.addView(bar, match(0));
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1);
+            gap.topMargin = dp(10);
+            activityList.addView(new View(this), gap);
+        }
+        if (shownItems.isEmpty()) {
             LinearLayout c = card(PANEL, LINE, 16, 16);
             String msg;
-            if (activityFilter == 3) msg = "Email Guard is not connected yet. Use Hold for Gmail to check your email.";
+            if (activityFilter == 3) msg = "No flagged email yet. Tap Email Guard to connect your mailbox.";
             else if (activityFilter == 2) msg = "No call alerts yet. Turn on Call Guard, then tap Start listening when a call is on speaker.";
+            else if ("OK".equals(activityVerdict)) msg = "No clear messages in the list yet. Run a new scan to load them.";
+            else if ("CHECK".equals(activityVerdict) || "HOLD".equals(activityVerdict)) msg = "No message in this group. Run a new scan to refresh the list.";
             else msg = "No flagged SMS yet. Tap the blue shield below to scan your inbox.";
             TextView t = label(msg, 13, MUTED);
             t.setLineSpacing(dp(3), 1f);
             c.addView(t);
             activityList.addView(c);
+            return;
         }
+        int pages = (shownItems.size() + PAGE_SIZE - 1) / PAGE_SIZE;
+        if (activityPage >= pages) activityPage = pages - 1;
+        if (activityPage < 0) activityPage = 0;
+        int start = activityPage * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, shownItems.size());
+        for (int i = start; i < end; i++) activityList.addView(activityRow(shownItems.get(i), true), match(8));
+        activityList.addView(pagerRow(activityPage, pages, p -> { activityPage = p; renderActivity(); }), match(14));
+    }
+
+    private LinearLayout pagerRow(int page, int pages, IntConsumer onPage) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        Button prev = ghost("Previous");
+        prev.setTextSize(13);
+        prev.setPadding(dp(12), dp(8), dp(12), dp(8));
+        prev.setMinHeight(dp(44));
+        prev.setEnabled(page > 0);
+        prev.setAlpha(page > 0 ? 1f : 0.4f);
+        prev.setOnClickListener(v -> onPage.accept(page - 1));
+        Button next = ghost("Next");
+        next.setTextSize(13);
+        next.setPadding(dp(12), dp(8), dp(12), dp(8));
+        next.setMinHeight(dp(44));
+        next.setEnabled(page < pages - 1);
+        next.setAlpha(page < pages - 1 ? 1f : 0.4f);
+        next.setOnClickListener(v -> onPage.accept(page + 1));
+        TextView mid = label("Page " + (page + 1) + " of " + pages, 12.5f, MUTED);
+        mid.setGravity(Gravity.CENTER);
+        row.addView(prev);
+        row.addView(mid, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(next);
+        return row;
     }
 
     // ---------- PROTECTION ----------
@@ -824,7 +912,7 @@ public class MainActivity extends Activity {
             protList.addView(guardRow(R.drawable.ic_phone, "Call Guard", "Watch for calls and flag scam words on speaker.", watch, true, false), match(8));
         }
         if (protFilter == 0 || protFilter == 2) {
-            protList.addView(guardRow(R.drawable.ic_mail, "Email Guard", "Connect Hold for Gmail on a computer.", false, false, false), match(8));
+            protList.addView(guardRow(R.drawable.ic_mail, "Email Guard", emailConnected() ? "Connected. Tap to check your inbox." : "Connect your mailbox on this phone.", emailConnected(), false, false), match(8));
             protList.addView(guardRow(R.drawable.ic_globe, "Web Guard", "Protect your browsing. Coming soon.", false, false, false), match(8));
         }
         if (protList.getChildCount() == 0) {
@@ -873,9 +961,17 @@ public class MainActivity extends Activity {
             row.addView(sw);
         } else {
             boolean soon = title.startsWith("Web");
-            TextView pill = bold(soon ? "Coming Soon" : "Not Connected", 10.5f, soon ? PURPLE : AMBER);
+            boolean email = title.startsWith("Email");
+            if (email) {
+                row.setClickable(true);
+                row.setOnClickListener(v -> switchPage("email"));
+            }
+            String pillText = soon ? "Coming Soon" : email ? (on ? "Connected" : "Not Connected") : "Not Connected";
+            int pillColor = soon ? PURPLE : (email && on ? GREEN : AMBER);
+            int pillBg = soon ? PURPLE_BG : (email && on ? GREEN_BG : AMBER_BG);
+            TextView pill = bold(pillText, 10.5f, pillColor);
             pill.setPadding(dp(9), dp(5), dp(9), dp(5));
-            pill.setBackground(box(soon ? PURPLE_BG : AMBER_BG, 0, 14));
+            pill.setBackground(box(pillBg, 0, 14));
             row.addView(pill);
         }
         return row;
@@ -919,7 +1015,8 @@ public class MainActivity extends Activity {
         big.addView(icon(R.drawable.ic_warning, 54, color));
         alertRoot.addView(big, centered(dp(96), dp(96), 26));
 
-        TextView h = bold(hold ? "Suspicious Message Detected" : check ? "Check This Message" : "Message Looks Clear", 20, TEXT);
+        boolean isEmail = "email".equals(it.kind);
+        TextView h = bold(hold ? (isEmail ? "Suspicious Email Detected" : "Suspicious Message Detected") : check ? (isEmail ? "Check This Email" : "Check This Message") : (isEmail ? "Email Looks Clear" : "Message Looks Clear"), 20, TEXT);
         h.setGravity(Gravity.CENTER);
         alertRoot.addView(h, match(14));
         TextView when = label((it.sender.isEmpty() ? "Unknown sender" : it.sender) + "  \u00b7  " + shortTime(it.time), 12, MUTED);
@@ -959,13 +1056,20 @@ public class MainActivity extends Activity {
         Button safe = primary("Mark as safe");
         safe.setOnClickListener(v -> {
             markSafe(it);
-            Toast.makeText(getApplicationContext(), "Marked as safe. Hold will ignore it.", Toast.LENGTH_SHORT).show();
             switchPage("activity");
         });
         alertRoot.addView(safe, match(22));
         Button close = ghost("Close");
         close.setOnClickListener(v -> switchPage("activity"));
         alertRoot.addView(close, match(10));
+        Button del = ghost("Delete alert");
+        del.setTextColor(RED);
+        del.setOnClickListener(v -> {
+            removeItem(it);
+            Toast.makeText(getApplicationContext(), "Alert deleted.", Toast.LENGTH_SHORT).show();
+            switchPage("activity");
+        });
+        alertRoot.addView(del, match(10));
         TextView foot = label("Hold checks the words only. A phone number can be faked.", 11.5f, FAINT);
         foot.setGravity(Gravity.CENTER);
         alertRoot.addView(foot, match(16));
@@ -994,6 +1098,402 @@ public class MainActivity extends Activity {
         p.topMargin = dp(top);
         p.gravity = Gravity.CENTER_HORIZONTAL;
         return p;
+    }
+
+    // ---------- EMAIL GUARD ----------
+    private boolean emailConnected() {
+        android.content.SharedPreferences sp = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE);
+        return !sp.getString("email_user", "").isEmpty() && !sp.getString("email_pass", "").isEmpty();
+    }
+
+    private static String defaultImapHost(String email) {
+        String d = email == null ? "" : email.toLowerCase(Locale.ROOT);
+        int at = d.lastIndexOf('@');
+        d = at >= 0 ? d.substring(at + 1).trim() : "";
+        if (d.equals("gmail.com") || d.equals("googlemail.com")) return "imap.gmail.com";
+        if (d.equals("outlook.com") || d.equals("hotmail.com") || d.equals("live.com") || d.equals("office365.com") || d.equals("outlook.ng")) return "outlook.office365.com";
+        if (d.equals("yahoo.com") || d.equals("yahoo.co.uk")) return "imap.mail.yahoo.com";
+        if (d.equals("icloud.com") || d.equals("me.com")) return "imap.mail.me.com";
+        if (d.equals("proton.me") || d.equals("protonmail.com")) return "127.0.0.1";
+        return d.isEmpty() ? "" : "imap." + d;
+    }
+
+    private void buildEmail() {
+        ScrollView s = pageScroll();
+        LinearLayout root = pageRoot(s);
+        root.addView(headerRow("Email Guard", "home"));
+        emailRoot = new LinearLayout(this);
+        emailRoot.setOrientation(LinearLayout.VERTICAL);
+        root.addView(emailRoot, match(16));
+        addPage("email", s);
+    }
+
+    private void renderEmail() {
+        if (emailRoot == null) return;
+        emailRoot.removeAllViews();
+        android.content.SharedPreferences sp = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE);
+        String user = sp.getString("email_user", "");
+        String host = sp.getString("email_host", "");
+        boolean conn = emailConnected();
+        LinearLayout hero = card(Color.parseColor("#10265C"), BLUE, 18, 16);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.addView(badge(R.drawable.ic_mail, 44, Color.parseColor("#17337A"), CYAN));
+        LinearLayout htxt = new LinearLayout(this);
+        htxt.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        hlp.leftMargin = dp(12);
+        htxt.addView(bold(conn ? "Mailbox connected" : "Connect your mailbox", 16, TEXT));
+        htxt.addView(label(conn ? user + "  \u00b7  " + host : "Hold checks recent emails on this phone for scam signs.", 11.5f, Color.parseColor("#C6D6FF")), match(3));
+        hero.addView(htxt, hlp);
+        emailRoot.addView(hero, match(0));
+
+        if (!conn) {
+            LinearLayout form = card(PANEL, LINE, 18, 16);
+            form.addView(bold("Email address", 13, MUTED));
+            emailAddr = input("you@gmail.com", false);
+            emailAddr.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            form.addView(emailAddr, match(6));
+            form.addView(bold("App password", 13, MUTED), match(14));
+            emailPass = input("App password from your mail provider", false);
+            emailPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            form.addView(emailPass, match(6));
+            form.addView(bold("IMAP server", 13, MUTED), match(14));
+            emailServer = input("imap.gmail.com", false);
+            emailServer.setText("imap.gmail.com");
+            form.addView(emailServer, match(6));
+            TextView hint = label("Gmail: turn on 2-Step Verification, then create an App Password at myaccount.google.com/apppasswords. Use that 16-letter password here. Hold reads only the last 15 emails over TLS and checks them on this phone.", 11.5f, MUTED);
+            hint.setLineSpacing(dp(2), 1f);
+            form.addView(hint, match(12));
+            emailRoot.addView(form, match(12));
+
+            emailStatus = label(emailBusy ? "Connecting and checking your inbox..." : "", 12.5f, CYAN);
+            emailRoot.addView(emailStatus, match(10));
+            Button go = primary(emailBusy ? "Checking..." : "Connect and check");
+            go.setEnabled(!emailBusy);
+            go.setAlpha(emailBusy ? 0.5f : 1f);
+            go.setOnClickListener(v -> {
+                String u = emailAddr.getText().toString().trim();
+                String p = emailPass.getText().toString().trim();
+                String h = emailServer.getText().toString().trim();
+                if (!u.contains("@") || p.isEmpty()) {
+                    Toast.makeText(getApplicationContext(), "Enter your email address and app password.", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                if (h.isEmpty()) h = defaultImapHost(u);
+                if (h.isEmpty()) { Toast.makeText(getApplicationContext(), "Enter the IMAP server for your mail.", Toast.LENGTH_LONG).show(); return; }
+                runEmailCheck(u, p, h, false);
+            });
+            emailRoot.addView(go, match(16));
+            TextView note = label("Your app password stays in this app's private data on this phone. Hold sends it only to your mail server. Use Disconnect to remove it.", 11.5f, FAINT);
+            note.setLineSpacing(dp(2), 1f);
+            emailRoot.addView(note, match(12));
+            return;
+        }
+
+        long checked = sp.getLong("email_checked_at", 0);
+        int total = sp.getInt("email_total", 0), flagged = sp.getInt("email_flagged", 0);
+        LinearLayout sum = card(PANEL, LINE, 18, 16);
+        sum.addView(caps("LAST CHECK", FAINT));
+        sum.addView(bold(checked == 0 ? "Not checked yet" : fullDate(checked), 14, TEXT), match(6));
+        if (checked > 0) {
+            sum.addView(label(total + " emails checked  \u00b7  " + flagged + " flagged  \u00b7  " + (total - flagged) + " clear", 12.5f, MUTED), match(6));
+        }
+        emailRoot.addView(sum, match(12));
+
+        emailStatus = label(emailBusy ? "Checking your inbox..." : "", 12.5f, CYAN);
+        emailRoot.addView(emailStatus, match(10));
+        Button now = primary(emailBusy ? "Checking..." : "Check inbox now");
+        now.setEnabled(!emailBusy);
+        now.setAlpha(emailBusy ? 0.5f : 1f);
+        now.setOnClickListener(v -> runEmailCheck(user, sp.getString("email_pass", ""), host, true));
+        emailRoot.addView(now, match(12));
+
+        List<Item> mailAlerts = new ArrayList<>();
+        for (Item it : items) if ("email".equals(it.kind)) mailAlerts.add(it);
+        emailRoot.addView(bold("Flagged emails", 16.5f, TEXT), match(22));
+        if (mailAlerts.isEmpty()) {
+            TextView none = label("No flagged email in the last check.", 13, MUTED);
+            emailRoot.addView(none, match(6));
+        } else {
+            int max = Math.min(10, mailAlerts.size());
+            for (int i = 0; i < max; i++) {
+                Item it = mailAlerts.get(i);
+                LinearLayout c = card(PANEL, "HOLD".equals(it.verdict) ? RED : AMBER, 16, 13);
+                c.setClickable(true);
+                c.setOnClickListener(v -> showAlert(it));
+                c.addView(bold(it.verdict, 11.5f, "HOLD".equals(it.verdict) ? RED : AMBER));
+                c.addView(bold(it.sender, 12.5f, MUTED), match(4));
+                TextView b = label(it.body.length() > 140 ? it.body.substring(0, 140) + "..." : it.body, 13, TEXT);
+                b.setLineSpacing(dp(2), 1f);
+                c.addView(b, match(4));
+                emailRoot.addView(c, match(8));
+            }
+            if (mailAlerts.size() > max) emailRoot.addView(label("Showing " + max + " of " + mailAlerts.size() + ". Open Activity to see all.", 11.5f, MUTED), match(8));
+        }
+
+        Button act = ghost("View all email alerts");
+        act.setOnClickListener(v -> { activityFilter = 3; activityVerdict = ""; activityPage = 0; switchPage("activity"); });
+        emailRoot.addView(act, match(16));
+        Button off = ghost("Disconnect mailbox");
+        off.setTextColor(RED);
+        off.setOnClickListener(v -> {
+            AlertDialog.Builder b = new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_Material_Dialog_Alert);
+            b.setTitle("Disconnect mailbox?");
+            b.setMessage("Hold will forget your mail login and remove the saved email alerts from this phone.");
+            b.setNegativeButton("Cancel", null);
+            b.setPositiveButton("Disconnect", (d, w) -> {
+                sp.edit().remove("email_user").remove("email_pass").remove("email_host")
+                    .remove("email_checked_at").remove("email_total").remove("email_flagged").apply();
+                items.removeIf(x -> "email".equals(x.kind));
+                saveData();
+                renderActivity(); refreshHome(); renderReports(); renderEmail();
+                Toast.makeText(getApplicationContext(), "Mailbox disconnected.", Toast.LENGTH_SHORT).show();
+            });
+            AlertDialog d = b.show();
+            d.getWindow().setBackgroundDrawable(box(PANEL, LINE2, 18));
+        });
+        emailRoot.addView(off, match(8));
+    }
+
+    private void runEmailCheck(String user, String pass, String host, boolean alreadyConnected) {
+        if (emailBusy) return;
+        emailBusy = true;
+        if (emailStatus != null) emailStatus.setText("Connecting and checking your inbox...");
+        renderEmail();
+        new Thread(() -> {
+            try {
+                List<ImapClient.Mail> mails = ImapClient.fetchRecent(host, 993, user, pass, 15);
+                List<Item> emailItems = new ArrayList<>();
+                long now = System.currentTimeMillis();
+                int flagged = 0;
+                for (int i = 0; i < mails.size(); i++) {
+                    ImapClient.Mail m = mails.get(i);
+                    String full = "Subject: " + m.subject + "\n\n" + m.body;
+                    ScamText.Result r = ScamText.analyze(full, "email", m.from);
+                    if (!"OK".equals(r.verdict)) {
+                        flagged++;
+                        Item it = new Item();
+                        it.verdict = r.verdict; it.kind = "email"; it.sender = m.from;
+                        it.body = full.length() > 1500 ? full.substring(0, 1500) + "..." : full;
+                        it.reason = ScamText.reasonLine(r); it.time = now - i;
+                        emailItems.add(it);
+                    }
+                }
+                final int total = mails.size(), fl = flagged;
+                runOnUiThread(() -> {
+                    emailBusy = false;
+                    android.content.SharedPreferences sp = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE);
+                    sp.edit().putString("email_user", user).putString("email_pass", pass).putString("email_host", host)
+                        .putLong("email_checked_at", now).putInt("email_total", total).putInt("email_flagged", fl).apply();
+                    items.removeIf(x -> "email".equals(x.kind));
+                    items.addAll(0, emailItems);
+                    saveData();
+                    renderActivity(); refreshHome(); renderReports(); renderEmail();
+                    Toast.makeText(getApplicationContext(), "Checked " + total + " emails. " + fl + " flagged.", Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                final String raw = e.getMessage() == null ? "" : e.getMessage();
+                final String msg = raw.startsWith("Login failed") ? raw : "Could not connect to the mail server. Check your internet, the IMAP server name and the app password.";
+                runOnUiThread(() -> {
+                    emailBusy = false;
+                    if (alreadyConnected) {
+                        Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_LONG).show();
+                        renderEmail();
+                    } else {
+                        renderEmail();
+                        if (emailStatus != null) emailStatus.setText(msg + " ");
+                    }
+                });
+            }
+        }).start();
+    }
+
+    // ---------- NOTIFICATIONS ----------
+    private void buildNotifications() {
+        ScrollView s = pageScroll();
+        LinearLayout root = pageRoot(s);
+        root.addView(headerRow("Notifications", "home"));
+        notifRoot = new LinearLayout(this);
+        notifRoot.setOrientation(LinearLayout.VERTICAL);
+        root.addView(notifRoot, match(16));
+        addPage("notifs", s);
+    }
+
+    private void renderNotifications() {
+        if (notifRoot == null) return;
+        notifRoot.removeAllViews();
+        LinearLayout status = card(PANEL, LINE, 18, 14);
+        status.setOrientation(LinearLayout.HORIZONTAL);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.addView(badge(R.drawable.ic_bell, 42, notifOn() ? GREEN_BG : AMBER_BG, notifOn() ? GREEN : AMBER));
+        LinearLayout st = new LinearLayout(this);
+        st.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        stlp.leftMargin = dp(12);
+        st.addView(bold("Alerts on this phone", 14.5f, TEXT));
+        st.addView(label(notifOn() ? "On. Hold shows a banner, sound and vibration for HOLD and CHECK alerts." : "Off. Android is blocking Hold alerts.", 11.5f, notifOn() ? GREEN : AMBER), match(2));
+        status.addView(st, stlp);
+        if (!notifOn()) {
+            TextView on = bold("Turn on", 12.5f, CYAN);
+            on.setPadding(dp(8), dp(8), dp(4), dp(8));
+            on.setOnClickListener(v -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF));
+            status.addView(on);
+        }
+        notifRoot.addView(status, match(0));
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        Button test = ghost("Send test alert");
+        test.setTextSize(13.5f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        test.setLayoutParams(tlp);
+        test.setOnClickListener(v -> sendTestNotification());
+        Button settingsBtn = ghost("Android settings");
+        settingsBtn.setTextSize(13.5f);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        slp.leftMargin = dp(8);
+        settingsBtn.setLayoutParams(slp);
+        settingsBtn.setOnClickListener(v -> {
+            try { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); }
+            catch (Exception e) { Toast.makeText(getApplicationContext(), "Open Android Settings to change notifications.", Toast.LENGTH_LONG).show(); }
+        });
+        actions.addView(test);
+        actions.addView(settingsBtn);
+        notifRoot.addView(actions, match(12));
+
+        JSONArray log = loadNotifLog();
+        notifRoot.addView(bold("Alert history", 16.5f, TEXT), match(22));
+        notifRoot.addView(label(log.length() == 0 ? "No alerts yet." : log.length() + " alert" + (log.length() == 1 ? "" : "s") + " on this phone.", 12, MUTED), match(4));
+        if (log.length() == 0) {
+            LinearLayout c = card(PANEL, LINE, 16, 16);
+            TextView t = label("When a new SMS shows a scam sign, Hold adds an alert here. You can delete alerts one by one or clear all.", 13, MUTED);
+            t.setLineSpacing(dp(2), 1f);
+            c.addView(t);
+            notifRoot.addView(c, match(10));
+            return;
+        }
+        int per = 10;
+        int pages = (log.length() + per - 1) / per;
+        if (notifPage >= pages) notifPage = pages - 1;
+        if (notifPage < 0) notifPage = 0;
+        final JSONArray flog = log;
+        int newest = log.length() - 1 - notifPage * per;
+        int oldest = Math.max(0, newest - per + 1);
+        for (int i = newest; i >= oldest; i--) {
+            try {
+                JSONObject n = flog.getJSONObject(i);
+                int nid = n.optInt("id", 0);
+                String verdict = n.optString("verdict", "CHECK");
+                int color = "HOLD".equals(verdict) ? RED : "CHECK".equals(verdict) ? AMBER : GREEN;
+                int bg = "HOLD".equals(verdict) ? RED_BG : "CHECK".equals(verdict) ? AMBER_BG : GREEN_BG;
+                LinearLayout row = card(PANEL, LINE, 16, 12);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.addView(badge(R.drawable.ic_warning, 36, bg, color));
+                LinearLayout txt = new LinearLayout(this);
+                txt.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                tlp2.leftMargin = dp(10);
+                txt.addView(bold(n.optString("title", "Hold alert"), 13.5f, TEXT));
+                TextView sub = label(n.optString("text", ""), 11.5f, MUTED);
+                sub.setMaxLines(2);
+                sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                txt.addView(sub, match(2));
+                txt.addView(label(shortTime(n.optLong("time", 0)), 10.5f, FAINT), match(2));
+                row.addView(txt, tlp2);
+                TextView del = bold("Delete", 12, RED);
+                del.setPadding(dp(8), dp(12), dp(4), dp(12));
+                del.setOnClickListener(v -> {
+                    SmsReceiver.cancel(this, nid);
+                    deleteNotifLog(nid);
+                    for (Item it : new ArrayList<>(items)) if (it.notifId == nid) it.notifId = 0;
+                    saveData();
+                    Toast.makeText(getApplicationContext(), "Alert deleted.", Toast.LENGTH_SHORT).show();
+                    renderNotifications();
+                });
+                row.addView(del);
+                row.setClickable(true);
+                row.setOnClickListener(v -> {
+                    Item it = new Item();
+                    it.verdict = verdict;
+                    it.sender = n.optString("sender", "");
+                    it.body = n.optString("body", n.optString("text", ""));
+                    it.reason = n.optString("reason", "");
+                    it.kind = "sms";
+                    it.time = n.optLong("time", 0);
+                    it.notifId = nid;
+                    showAlert(it);
+                });
+                notifRoot.addView(row, match(8));
+            } catch (Exception ignored) {}
+        }
+        notifRoot.addView(pagerRow(notifPage, pages, p -> { notifPage = p; renderNotifications(); }), match(12));
+        Button clear = ghost("Clear all alerts");
+        clear.setTextColor(RED);
+        clear.setOnClickListener(v -> {
+            AlertDialog.Builder b = new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_Material_Dialog_Alert);
+            b.setTitle("Clear all alerts?");
+            b.setMessage("This removes every alert notification from this phone.");
+            b.setNegativeButton("Cancel", null);
+            b.setPositiveButton("Clear all", (d, w) -> {
+                JSONArray cur = loadNotifLog();
+                for (int i = 0; i < cur.length(); i++) SmsReceiver.cancel(this, cur.optJSONObject(i) == null ? 0 : cur.optJSONObject(i).optInt("id", 0));
+                getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).edit().putString("notif_log", "[]").apply();
+                for (Item it : items) it.notifId = 0;
+                saveData();
+                notifPage = 0;
+                renderNotifications();
+                Toast.makeText(getApplicationContext(), "All alerts cleared.", Toast.LENGTH_SHORT).show();
+            });
+            AlertDialog d = b.show();
+            d.getWindow().setBackgroundDrawable(box(PANEL, LINE2, 18));
+        });
+        notifRoot.addView(clear, match(10));
+    }
+
+    private JSONArray loadNotifLog() {
+        try {
+            return new JSONArray(getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).getString("notif_log", "[]"));
+        } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private void deleteNotifLog(int nid) {
+        JSONArray cur = loadNotifLog();
+        JSONArray out = new JSONArray();
+        for (int i = 0; i < cur.length(); i++) {
+            JSONObject o = cur.optJSONObject(i);
+            if (o != null && o.optInt("id", 0) != nid) out.put(o);
+        }
+        getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).edit().putString("notif_log", out.toString()).apply();
+    }
+
+    private void removeNotifLog(int nid) { deleteNotifLog(nid); }
+
+    private void sendTestNotification() {
+        if (!notifOn()) {
+            Toast.makeText(getApplicationContext(), "Allow notifications first.", Toast.LENGTH_LONG).show();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+            return;
+        }
+        long now = System.currentTimeMillis();
+        int nid = (int) (now & 0x7fffffff);
+        String title = "HOLD: test alert";
+        String preview = "Test alert from Hold. Alerts are working.";
+        ScamText.Result r = ScamText.analyze("Hold test alert. This is not a real message.", "sms", "");
+        SmsReceiver.ensureChannel(this);
+        SmsReceiver.notify(this, nid, title, preview, r);
+        try {
+            JSONArray log = loadNotifLog();
+            JSONObject n = new JSONObject();
+            n.put("id", nid); n.put("title", title); n.put("text", preview);
+            n.put("time", now); n.put("verdict", "CHECK"); n.put("body", preview); n.put("sender", "Hold"); n.put("reason", "Test alert");
+            log.put(n);
+            getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).edit().putString("notif_log", log.toString()).apply();
+        } catch (Exception ignored) {}
+        notifPage = 0;
+        renderNotifications();
+        Toast.makeText(getApplicationContext(), "Test alert sent.", Toast.LENGTH_SHORT).show();
     }
 
     // ---------- REPORTS ----------
@@ -1057,6 +1557,11 @@ public class MainActivity extends Activity {
         LinearLayout all = card(PANEL, LINE, 18, 16);
         all.addView(caps("ALL TIME", FAINT));
         all.addView(bold("Scans run: " + scansRun, 14, TEXT), match(8));
+        android.content.SharedPreferences rsp = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE);
+        if (rsp.getLong("email_checked_at", 0) > 0) {
+            all.addView(bold("Emails checked: " + rsp.getInt("email_total", 0) + "  (" + rsp.getInt("email_flagged", 0) + " flagged)", 13.5f, TEXT), match(8));
+            all.addView(label("Last email check: " + fullDate(rsp.getLong("email_checked_at", 0)), 11.5f, MUTED), match(4));
+        }
         reportBody.addView(all, match(12));
     }
 
@@ -1114,7 +1619,7 @@ public class MainActivity extends Activity {
         root.addView(group, match(14));
         group.addView(menuRow(R.drawable.ic_shield, "Protection Settings", "Turn guards on and off", "protection"));
         group.addView(menuRow(R.drawable.ic_lock, "Permissions", "Manage app permissions", "info:permissions"));
-        group.addView(menuRow(R.drawable.ic_bell, "Notifications", "Alerts and preferences", "info:notifications"));
+        group.addView(menuRow(R.drawable.ic_bell, "Notifications", "Alert history and settings", "notifs"));
         group.addView(menuRow(R.drawable.ic_chat, "Privacy & Data", "Your data and privacy", "info:privacy"));
         group.addView(menuRow(R.drawable.ic_report, "Subscription", "Your plan on this phone", "info:subscription"));
         group.addView(menuRow(R.drawable.ic_person, "About HOLD", "Version and limits", "info:about"));
@@ -1142,7 +1647,7 @@ public class MainActivity extends Activity {
             action = () -> { try { startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())); } catch (Exception e) { Toast.makeText(getApplicationContext(), "Open Android Settings to change notifications.", Toast.LENGTH_LONG).show(); } };
         } else if (key.equals("privacy")) {
             title = "Privacy & Data";
-            body = "Hold Phone Guard checks your messages on this phone. Your messages and recordings stay on this phone and are not uploaded.\n\nHold does not send SMS, does not call anyone and does not share your data.\n\nScanned results are kept on this phone so you can see your report. You can clear them below.";
+            body = "Hold Phone Guard checks your messages on this phone. Your messages and recordings stay on this phone and are not uploaded.\n\nEmail Guard connects to your mail server over TLS and stores your mail app password only in this app's private data on this phone. Tap Disconnect on Email Guard to remove it.\n\nHold does not send SMS, does not call anyone and does not share your data.\n\nScanned results are kept on this phone so you can see your report. You can clear them below.";
             actionText = "Clear scan history";
             action = () -> { items.clear(); lastTotal = lastHold = lastCheck = lastClear = 0; lastScanAt = 0; scansRun = 0; lastClues = new JSONArray(); saveData(); renderActivity(); renderReports(); refreshHome(); Toast.makeText(getApplicationContext(), "Scan history cleared.", Toast.LENGTH_SHORT).show(); };
         } else if (key.equals("subscription")) {
@@ -1150,7 +1655,7 @@ public class MainActivity extends Activity {
             body = "Hold Phone Guard is included with Hold. There is no plan to buy on this phone.\n\nFor business accounts, licences and more checks each day, use your Hold workspace.";
         } else {
             title = "About HOLD";
-            body = "Hold Phone Guard 1.2\n\nHold checks the words in SMS, chat messages and call transcripts for scam signs. It uses the same rules as Hold's message checker.\n\nLimits: Hold cannot hear the call line directly and cannot check who is calling. A phone number can be faked. Hold listens through the microphone when a call is on speaker.\n\nHold is a scam-word checker. It is not an antivirus app or a live call recorder.";
+            body = "Hold Phone Guard 1.3\n\nHold checks the words in SMS, chat messages, emails and call transcripts for scam signs. It uses the same rules as Hold's message checker.\n\nEmail Guard connects to your mailbox by IMAP over TLS. Your email password is stored only in this app's private data on this phone and is sent only to your mail server.\n\nLimits: Hold cannot hear the call line directly and cannot check who is calling. A phone number can be faked. Hold listens through the microphone when a call is on speaker.\n\nHold is a scam-word checker. It is not an antivirus app or a live call recorder.";
         }
         infoRoot.removeAllViews();
         infoRoot.addView(headerRow(title, "settings"));
@@ -1271,10 +1776,24 @@ public class MainActivity extends Activity {
 
     private void renderScanList() {
         scanList.removeAllViews();
-        int shown = 0;
+        List<Item> flagged = new ArrayList<>();
         for (Item it : items) {
             if (!"sms".equals(it.kind)) continue;
-            if (shown >= 60) break;
+            if ("HOLD".equals(it.verdict) || "CHECK".equals(it.verdict)) flagged.add(it);
+        }
+        if (flagged.isEmpty()) {
+            LinearLayout c = card(PANEL, LINE, 16, 14);
+            c.addView(label("No HOLD or CHECK message found in this scan.", 13.5f, MUTED));
+            scanList.addView(c);
+            return;
+        }
+        int pages = (flagged.size() + PAGE_SIZE - 1) / PAGE_SIZE;
+        if (scanPage >= pages) scanPage = pages - 1;
+        if (scanPage < 0) scanPage = 0;
+        int start = scanPage * PAGE_SIZE;
+        int end = Math.min(start + PAGE_SIZE, flagged.size());
+        for (int i = start; i < end; i++) {
+            Item it = flagged.get(i);
             LinearLayout c = card(PANEL, "HOLD".equals(it.verdict) ? RED : AMBER, 16, 13);
             c.setClickable(true);
             c.setOnClickListener(v -> showAlert(it));
@@ -1288,13 +1807,8 @@ public class MainActivity extends Activity {
             why.setLineSpacing(dp(2), 1f);
             c.addView(why, match(8));
             scanList.addView(c, match(10));
-            shown++;
         }
-        if (shown == 0) {
-            LinearLayout c = card(PANEL, LINE, 16, 14);
-            c.addView(label("No HOLD or CHECK message found in this scan.", 13.5f, MUTED));
-            scanList.addView(c);
-        }
+        scanList.addView(pagerRow(scanPage, pages, p -> { scanPage = p; renderScanList(); }), match(14));
     }
 
     private void stopScanUi() {
@@ -1492,9 +2006,12 @@ public class MainActivity extends Activity {
     private boolean watchPref() { return getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).getBoolean("call_watch", false); }
 
     private void requestSms() {
-        if (smsOn()) { Toast.makeText(getApplicationContext(), "SMS Guard is already on.", Toast.LENGTH_SHORT).show(); return; }
-        Toast.makeText(getApplicationContext(), "Allow SMS and notifications.", Toast.LENGTH_SHORT).show();
-        requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.POST_NOTIFICATIONS}, REQ_SMS);
+        List<String> need = new ArrayList<>();
+        if (!smsOn()) { need.add(Manifest.permission.RECEIVE_SMS); need.add(Manifest.permission.READ_SMS); }
+        if (!notifOn()) need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (need.isEmpty()) { Toast.makeText(getApplicationContext(), "SMS Guard and notifications are already on.", Toast.LENGTH_SHORT).show(); return; }
+        Toast.makeText(getApplicationContext(), need.size() == 1 && notifOn() ? "Allow SMS access." : "Allow SMS and notifications.", Toast.LENGTH_SHORT).show();
+        requestPermissions(need.toArray(new String[0]), REQ_SMS);
     }
 
     private void refreshStatus() {
@@ -1516,9 +2033,17 @@ public class MainActivity extends Activity {
         checkPendingAlert();
         if (!receiverOn) {
             IntentFilter f = new IntentFilter(CallWatchService.ACTION_CALL_STARTED);
+            f.addAction(SmsReceiver.ACTION_NEW_ALERT);
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(callStartedReceiver, f, Context.RECEIVER_NOT_EXPORTED);
             else registerReceiver(callStartedReceiver, f);
             receiverOn = true;
+        }
+        if (smsOn() && !notifOn()) {
+            boolean asked = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).getBoolean("notif_prompt_done", false);
+            if (!asked) {
+                getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE).edit().putBoolean("notif_prompt_done", true).apply();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+            }
         }
     }
 
@@ -1542,25 +2067,36 @@ public class MainActivity extends Activity {
 
     private void checkPendingAlert() {
         android.content.SharedPreferences sp = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE);
-        long at = sp.getLong("last_alert_at", 0);
-        long seen = sp.getLong("last_alert_seen", 0);
-        if (at > seen) {
-            sp.edit().putLong("last_alert_seen", at).apply();
-            String raw = sp.getString("last_alert", "");
-            String[] parts = raw.split(" \\| ", 3);
-            if (parts.length == 3 && !"OK".equals(parts[0])) {
+        String rawLive = sp.getString("live_items", "[]");
+        boolean changed = false;
+        try {
+            JSONArray arr = new JSONArray(rawLive);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                long time = o.optLong("time", 0);
+                String body = o.optString("body", "");
+                boolean dup = false;
+                for (Item x : items) if (x.time == time && x.body.equals(body)) { dup = true; break; }
+                if (dup) continue;
                 Item it = new Item();
-                it.verdict = parts[0];
-                it.sender = parts[1];
-                it.body = parts[2];
+                it.verdict = o.optString("verdict", "CHECK");
+                it.sender = o.optString("sender", "");
+                it.body = body;
+                it.reason = o.optString("reason", "");
                 it.kind = "sms";
-                it.time = at;
-                it.reason = reasonLine(ScamText.analyze(it.body, "sms", it.sender));
+                it.time = time;
+                it.notifId = (int) (time & 0x7fffffff);
                 items.add(0, it);
-                saveData();
-                renderActivity();
-                refreshHome();
+                changed = true;
             }
+            if (arr.length() > 0) sp.edit().putString("live_items", "[]").apply();
+        } catch (Exception ignored) {}
+        if (changed) {
+            if (items.size() > 5500) items.subList(5500, items.size()).clear();
+            saveData();
+            renderActivity();
+            refreshHome();
+            renderReports();
         }
     }
 
@@ -1569,9 +2105,16 @@ public class MainActivity extends Activity {
         boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
         refreshStatus();
         if (requestCode == REQ_SMS) {
-            Toast.makeText(getApplicationContext(), smsOn() ? "SMS Guard is ON." : "SMS permission was not allowed.", Toast.LENGTH_SHORT).show();
+            String msg = !smsOn() ? "SMS permission was not allowed." : (notifOn() ? "SMS Guard and notifications are ON." : "SMS Guard is ON. Allow notifications to get alerts.");
+            Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_LONG).show();
             if ("info".equals(current)) openInfo("permissions");
+            if ("notifs".equals(current)) renderNotifications();
+            if ("email".equals(current)) renderEmail();
             renderProtection();
+        } else if (requestCode == REQ_NOTIF) {
+            Toast.makeText(getApplicationContext(), notifOn() ? "Notifications are ON." : "Notifications are off. Hold cannot show alerts.", Toast.LENGTH_LONG).show();
+            if ("notifs".equals(current)) renderNotifications();
+            refreshHome();
         } else if (requestCode == REQ_MIC) {
             if (granted) {
                 if (pendingListen) { pendingListen = false; startListening(); }
@@ -1608,14 +2151,7 @@ public class MainActivity extends Activity {
     }
 
     // ---------- CHECK RESULT ----------
-    private String reasonLine(ScamText.Result r) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < r.findings.size() && i < 2; i++) {
-            if (i > 0) sb.append("; ");
-            sb.append(r.findings.get(i).title);
-        }
-        return sb.toString();
-    }
+    private String reasonLine(ScamText.Result r) { return ScamText.reasonLine(r); }
 
     private void runCheck(boolean toast) {
         String text = messageInput.getText().toString();
@@ -1930,11 +2466,21 @@ public class MainActivity extends Activity {
 
     private void markSafe(Item it) {
         safeBodies.add(bodyKey(it.body));
+        removeItem(it);
+        Toast.makeText(getApplicationContext(), "Marked as safe. Hold will ignore it.", Toast.LENGTH_SHORT).show();
+    }
+
+    private void removeItem(Item it) {
         items.remove(it);
+        if (it.notifId != 0) {
+            SmsReceiver.cancel(this, it.notifId);
+            removeNotifLog(it.notifId);
+        }
         saveData();
         renderScanList();
         renderActivity();
         refreshHome();
+        renderReports();
     }
 
     private void startScan(boolean permissionReady) {
@@ -1962,7 +2508,7 @@ public class MainActivity extends Activity {
 
         new Thread(() -> {
             int total = 0, hold = 0, check = 0, clear = 0;
-            List<Item> flagged = new ArrayList<>();
+            List<Item> scannedItems = new ArrayList<>();
             final java.util.LinkedHashMap<String, Integer> clues = new java.util.LinkedHashMap<>();
             String selection = null; String[] args = null; String sort = "date DESC"; String limit = null;
             if (scope == 0) limit = "30";
@@ -1984,17 +2530,17 @@ public class MainActivity extends Activity {
                         ScamText.Result r = ScamText.analyze(body, "sms", address);
                         if ("HOLD".equals(r.verdict) || "CHECK".equals(r.verdict)) {
                             if ("HOLD".equals(r.verdict)) hold++; else check++;
-                            if (flagged.size() < 60) {
-                                Item it = new Item();
-                                it.verdict = r.verdict; it.kind = "sms"; it.sender = address;
-                                it.body = body; it.reason = reasonLine(r); it.time = date;
-                                flagged.add(it);
-                            }
                             for (ScamText.Finding f : r.findings) {
                                 Integer n = clues.get(f.title);
                                 clues.put(f.title, n == null ? 1 : n + 1);
                             }
                         } else clear++;
+                        if (scannedItems.size() < 5000) {
+                            Item it = new Item();
+                            it.verdict = r.verdict; it.kind = "sms"; it.sender = address;
+                            it.body = body; it.reason = "OK".equals(r.verdict) ? "No scam sign found" : reasonLine(r); it.time = date;
+                            scannedItems.add(it);
+                        }
                     }
                 }
             } catch (Exception e) {
@@ -2021,13 +2567,13 @@ public class MainActivity extends Activity {
                     try { JSONObject o = new JSONObject(); o.put("title", e.getKey()); o.put("count", e.getValue()); ca.put(o); } catch (Exception ignored) {}
                 }
                 lastClues = ca;
-                items.removeIf(x -> "sms".equals(x.kind) && x.time > 0 && !"Call words".equals(x.sender));
                 List<Item> keep = new ArrayList<>();
-                for (Item x : items) if ("call".equals(x.kind)) keep.add(x);
-                List<Item> merged = new ArrayList<>(flagged);
+                for (Item x : items) if (!"sms".equals(x.kind)) keep.add(x);
+                List<Item> merged = new ArrayList<>(scannedItems);
                 merged.addAll(keep);
                 items.clear();
                 items.addAll(merged);
+                scanPage = 0;
                 saveData();
 
                 for (int i = 0; i < 4; i++) tickCheck(i, GREEN);
@@ -2072,6 +2618,7 @@ public class MainActivity extends Activity {
                 it.reason = o.optString("reason", "");
                 it.kind = o.optString("kind", "sms");
                 it.time = o.optLong("time", 0);
+                it.notifId = o.optInt("notifId", 0);
                 items.add(it);
             }
         } catch (Exception ignored) {}
@@ -2085,6 +2632,7 @@ public class MainActivity extends Activity {
                 JSONObject o = new JSONObject();
                 o.put("verdict", it.verdict); o.put("sender", it.sender); o.put("body", it.body);
                 o.put("reason", it.reason); o.put("kind", it.kind); o.put("time", it.time);
+                o.put("notifId", it.notifId);
                 arr.put(o);
             } catch (Exception ignored) {}
         }
