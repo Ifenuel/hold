@@ -343,7 +343,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         r = results[0] if results else {"ok": False, "error": "First check did not run."}
         if not r.get("ok"):
             team.delete_watch(actor, made["id"])
-            return RedirectResponse("/ios?err=" + quote_plus("Gmail sign-in failed. Check the app password and try again. " + str(r.get("error", ""))[:120]) + "#gmail", status_code=303)
+            return RedirectResponse("/ios?err=" + quote_plus("Gmail sign-in failed. Use a Google app password, not your normal Gmail password.") + "#gmail", status_code=303)
         _audit(actor, "watch.created", "Gmail on iPhone", {"kind": "mailbox", "watch_id": made.get("id"), "source": "ios"}, request)
         _audit(actor, "watch.run", "Gmail on iPhone", {"kind": "mailbox", "alerts": r.get("alerts", 0), "source": "ios"}, request)
         text = "Gmail connected. %d new mail checked, %d alert(s)." % (r.get("checked", 0), r.get("alerts", 0))
