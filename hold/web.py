@@ -1069,6 +1069,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         }
         for e in events:
             e["action_label"] = labels.get(e.get("action", ""), e.get("action", "").replace(".", " ").capitalize())
+            for mk, mv in list((e.get("meta_data") or {}).items()):
+                if isinstance(mv, bool):
+                    e["meta_data"][mk] = "yes" if mv else "no"
         return templates.TemplateResponse(request, "team_security.html",
                                           _team_ctx(request, actor, events=events, page=page, pages=pages,
                                                     total_events=total, yara_info=yara_info, sigma_info=sigma_info,
