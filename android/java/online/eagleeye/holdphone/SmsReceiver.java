@@ -31,7 +31,8 @@ public class SmsReceiver extends BroadcastReceiver {
         if (text.trim().isEmpty()) return;
         ScamText.Result r = ScamText.analyze(text, "sms", sender);
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString("last_alert", r.verdict + " | " + sender + " | " + text).apply();
+            .putString("last_alert", r.verdict + " | " + sender + " | " + text)
+            .putLong("last_alert_at", System.currentTimeMillis()).apply();
         if ("OK".equals(r.verdict)) return;
         notify(context, r.verdict, sender, text, r);
     }

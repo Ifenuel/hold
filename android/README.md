@@ -2,7 +2,7 @@
 
 I built this Android app so Hold can check SMS and call words on an Android phone. It reads incoming SMS with the user's permission and sends a HOLD or CHECK notification when the words match a scam pattern.
 
-Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.1.apk`.
+Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.2.apk`.
 
 ## What it does
 
@@ -35,11 +35,15 @@ Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.1.apk`.
 
 ## Install on Android
 
-1. Download `HoldPhoneGuard-1.1.apk` on the Android phone.
+1. Download `HoldPhoneGuard-1.2.apk` on the Android phone.
 2. Open the file and allow install from this source when Android asks.
 3. Open **Hold Phone Guard** and allow SMS and notifications.
 4. Open **Scan**, choose how many messages, and tap **Scan now** to test old messages.
 5. Open **Calls** and turn on **Call watch** to get a heads-up when a call starts.
+
+## UI
+
+The 1.2 app has five tabs: Home, Activity, Scan, Reports and Settings. Home shows your protection state, counts (Needs Review, High Risk, Clear), the SMS Guard, Call Guard, Email Guard and Web Guard cards, and recent activity. Protection has toggles and filters (All, Active, Setup). Scan shows a radar, the four scan steps and the flagged list; tap a card to see why Hold flagged it and to mark a normal message as safe. Reports shows the last scan, the clues found and scans run. Settings holds permissions, notifications, privacy and about.
 
 ## Build from source
 
@@ -50,7 +54,7 @@ export JAVA_HOME=/path/to/jdk17
 export ANDROID_SDK_ROOT=/path/to/android-sdk
 cd android
 ./test.sh    # runs the 17 Java rule tests
-./build.sh   # builds and signs dist/HoldPhoneGuard-1.1.apk
+./build.sh   # builds and signs dist/HoldPhoneGuard-1.2.apk
 ```
 
 The APK is signed with a local key in `android/keys/`, which is ignored by Git. Keep that key to sign later updates with the same identity.
