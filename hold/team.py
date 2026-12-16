@@ -131,22 +131,21 @@ class Team:
 
     def _connect(self):
         if self.pg_url:
-            import psycopg2
-            from psycopg2.extras import RealDictCursor
+            from . import store
 
-            con = psycopg2.connect(self.pg_url, connect_timeout=10, cursor_factory=RealDictCursor)
-            cur = con.cursor()
-            cur.execute("CREATE SCHEMA IF NOT EXISTS hold_app")
-            con.commit()
-            cur.close()
-            return con, True
+            return store._pg(), True
         con = sqlite3.connect(str(self.db_path), timeout=10)
         con.row_factory = sqlite3.Row
         return con, False
 
     def _exec(self, sql: str, params=()):
         con, pg = self._connect()
-        cur = con.cursor()
+        if pg:
+            from psycopg2.extras import RealDictCursor
+
+            cur = con.cursor(cursor_factory=RealDictCursor)
+        else:
+            cur = con.cursor()
         cur.execute(_app_sql(sql.replace("?", "%s")) if pg else sql, params)
         return con, cur
 

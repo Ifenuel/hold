@@ -2462,3 +2462,58 @@ def test_welcome_email_escapes_names(monkeypatch):
     mailer.send_welcome_email({"name": "<script>x</script>", "id": "ORG-1"}, {"name": "A <b>B</b>", "email": "a@b.co"})
     assert "<script>" not in seen["html"]
     assert "&lt;script&gt;" in seen["html"]
+
+
+def test_sms_scam_is_caught_and_legit_otp_is_ok():
+    from hold.textguard import analyze_message
+    scam = analyze_message("Your GTBank account is blocked. Verify your password now at http://gtbank-verify-login.example/restore")
+    assert scam["verdict"] == "HOLD"
+    codes = {f["code"] for f in scam["findings"]}
+    assert "asks_for_secret" in codes and "brand_link_mismatch" in codes and "bank_impersonation" in codes
+    locked = analyze_message("Dear customer, your account has been locked. Verify your identity at https://www.gtbank.com/verify")
+    assert locked["verdict"] == "CHECK"
+    otp = analyze_message("Your GTBank code is 123456. Do not share this code with anyone.")
+    assert otp["verdict"] == "OK" and otp["findings"] == []
+    alert = analyze_message("GTBank: Debit of NGN 5,000.00 on your account. Visit https://www.gtbank.com")
+    assert alert["verdict"] == "OK" and alert["findings"] == []
+
+
+def test_site_basics_head_robots_sitemap_favicon_and_cache(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    c = TestClient(create_app(str(tmp_path), online=False))
+    for path in ["/", "/healthz", "/cases", "/devices", "/limits", "/hospitals", "/message", "/team", "/vault/login", "/robots.txt", "/sitemap.xml", "/favicon.ico"]:
+        get = c.get(path)
+        head = c.head(path)
+        assert get.status_code == 200, path
+        assert head.status_code == 200, path
+        assert get.headers.get("cache-control") == "no-store", path
+    robots = c.get("/robots.txt").text
+    assert "Sitemap: https://hold-woad.vercel.app/sitemap.xml" in robots and "Disallow: /team" in robots
+    site = c.get("/sitemap.xml").text
+    assert "<urlset" in site and "/hospitals</loc>" in site and "/message</loc>" in site
+    page = c.get("/").text
+    assert 'rel="icon"' in page and '/static/logo.png' in page
+    assert c.get("/favicon.ico").headers["content-type"].startswith("image/")
+
+
+def test_login_lockout_after_repeated_wrong_passwords(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    from hold.team import Team
+    from hold.vault import Vault
+    from hold import config
+
+    monkeypatch.delenv("HOLD_API_KEY", raising=False)
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    tok = _csrf(c.get("/team").text)
+    for i in range(5):
+        r = c.post("/team/login", data={"email": "owner@apex.ng", "password": "wrongpass", "csrf_token": tok}, follow_redirects=False)
+        assert r.status_code == 401
+    r = c.post("/team/login", data={"email": "owner@apex.ng", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 429 and "Too many tries" in r.text
+    # A different email is not locked by this attempt
+    r2 = c.post("/team/login", data={"email": "other@apex.ng", "password": "wrongpass", "csrf_token": tok}, follow_redirects=False)
+    assert r2.status_code == 401

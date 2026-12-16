@@ -8,6 +8,51 @@ from __future__ import annotations
 import re
 
 from .aidetect import detect_ai_style
+from .domains import host_from_url
+
+
+_BANK_LINKS = (
+    ("Central Bank of Nigeria", ("cbn.gov.ng",), r"\bcentral bank of nigeria\b|\bcbn\b"),
+    ("Guaranty Trust", ("gtbank.com", "gtb.africa"), r"\bgtbank\b|\bguaranty trust\b"),
+    ("United Bank for Africa", ("ubagroup.com", "ubaafricagroup.com"), r"\bunited bank for africa\b|\buba\b"),
+    ("Access Bank", ("accessbankplc.com", "accessbank.com"), r"\baccess bank\b"),
+    ("Zenith Bank", ("zenithbank.com",), r"\bzenith bank\b"),
+    ("First Bank", ("firstbanknigeria.com",), r"\bfirst bank\b"),
+    ("Fidelity Bank", ("fidelitybank.ng",), r"\bfidelity bank\b"),
+    ("FCMB", ("fcmb.com",), r"\bfcmb\b|\bfirst city monument bank\b"),
+    ("Sterling Bank", ("sterling.ng",), r"\bsterling bank\b"),
+    ("Wema Bank", ("wemabank.com",), r"\bwema bank\b|\balat by wema\b"),
+    ("Union Bank", ("unionbankng.com",), r"\bunion bank\b"),
+    ("Stanbic IBTC", ("stanbicibtc.com",), r"\bstanbic\b"),
+    ("Ecobank", ("ecobank.com",), r"\becobank\b"),
+    ("Polaris Bank", ("polarisbanklimited.com",), r"\bpolaris bank\b"),
+    ("Providus Bank", ("providusbank.com",), r"\bprovidus bank\b"),
+    ("Keystone Bank", ("keystonebankng.com",), r"\bkeystone bank\b"),
+    ("Unity Bank", ("unitybankng.com",), r"\bunity bank\b"),
+    ("Jaiz Bank", ("jaizbankplc.com",), r"\bjaiz bank\b"),
+    ("Kuda", ("kuda.com",), r"\bkuda\b"),
+    ("OPay", ("opayweb.com", "opay.com"), r"\bopay\b"),
+    ("PalmPay", ("palmpay.com",), r"\bpalmpay\b"),
+    ("Moniepoint", ("moniepoint.com",), r"\bmoniepoint\b"),
+    ("Carbon", ("carbon.ng",), r"\bcarbon\b"),
+    ("FairMoney", ("fairmoney.ng", "fairmoney.com"), r"\bfairmoney\b"),
+    ("Paystack", ("paystack.com",), r"\bpaystack\b"),
+    ("Flutterwave", ("flutterwave.com",), r"\bflutterwave\b"),
+)
+
+_ALL_BANK_DOMAINS = tuple(d for _, domains, _ in _BANK_LINKS for d in domains)
+
+
+def _domain_ok(domain: str, allowed) -> bool:
+    d = (domain or "").lower().strip(".")
+    return any(d == a or d.endswith("." + a) for a in allowed)
+
+
+def _bank_from_text(low: str):
+    for name, domains, pat in _BANK_LINKS:
+        if re.search(pat, low):
+            return name, domains
+    return "", ()
 
 
 def _f(code: str, severity: str, title: str, detail: str, advice: str) -> dict:
@@ -21,7 +66,7 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
     if not raw:
         return {"verdict": "CHECK", "score": 0, "findings": [_f("empty_message", "medium", "No message text was given", "Paste the SMS or the call transcript.", "Paste the words you received or heard.")], "ai_style": detect_ai_style("")}
     # Requests for a code, PIN or password. Warning text such as "Do not share this code" is not a request.
-    ask = r"(share|send|tell|give|read|enter|forward|confirm|provide|type)"
+    ask = r"(share|send|tell|give|read|enter|forward|confirm|provide|type|verify|validate|re-?enter)"
     secret = r"(otp|o\.t\.p|one[- ]time (code|password)|verification code|security code|4[- ]digit|6[- ]digit|pin|password|passcode|card number|cvv|last (four|4) digits of (your|the) card|(four|six|4|6) digits|digits sent to your phone|numbers sent to your phone|code (we|i) sent)"
     direct = re.search(ask + r".{0,35}\b(code|otp|pin|password|passcode|verification code|security code|cvv|card number|digits|numbers|" + secret + r")", low)
     reverse = re.search(r"\b(otp|code|pin|password|passcode|verification code|security code|cvv)\b.{0,35}\b(send|share|tell|give|read|forward)\b.{0,15}\b(me|us|here)\b", low)
@@ -39,7 +84,7 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
         findings.append(_f("remote_access", "high", "Someone asks you to install or allow a remote control app",
                            "Scammers use remote control apps to take money from your phone or computer.",
                            "Do not install anything or allow access. End the call and call your bank on its official number."))
-    if re.search(r"(send|transfer|pay|move).{0,40}(money|funds|deposit|balance|fee|tax|clearance)", low) and re.search(r"(now|immediately|today|urgent|account (will be|is) (blocked|closed|suspended)|avoid|before)", low):
+    if re.search(r"(send|transfer|pay|move).{0,40}(money|funds|deposit|balance|fee|tax|clearance)", low) and re.search(r"(now|immediately|today|urgent|account (will be|is|has been) (blocked|closed|suspended|locked|restricted)|avoid|before)", low):
         findings.append(_f("urgent_payment", "high", "Someone pushes you to move money now",
                            "Urgency and a demand to transfer money are common scam signs.",
                            "Stop. Do not transfer money from a call or SMS. Confirm with your bank on its official number."))
@@ -51,7 +96,7 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
         findings.append(_f("crypto_promise", "high", "Someone promises profit and asks for crypto",
                            "Guaranteed returns and crypto transfer requests are common investment scam signs.",
                            "Do not send money or crypto. Check the company on a regulator register first."))
-    if re.search(r"(safe account|safe custody account|bank officer|bank agent|account officer|fraud team|account will be (blocked|closed|suspended)|sim will be (blocked|deactivated)|line will be blocked)", low):
+    if re.search(r"(safe account|safe custody account|bank officer|bank agent|account officer|fraud team|account (will be|is|has been|was) (blocked|closed|suspended|locked|restricted|deactivated|disabled)|(card|sim|line|profile) (will be|is|has been|was) (blocked|closed|suspended|locked|deactivated|disabled)|(unusual|suspicious|fraudulent|unauthori[sz]ed) (activity|login|transaction|charge|debit|transfer))", low):
         findings.append(_f("bank_impersonation", "medium", "The message pretends to be your bank or phone company",
                            "Scammers copy bank and network warnings and then ask for a code or a transfer.",
                            "Do not use the number or link in this message. Open your bank or network app yourself."))
@@ -78,6 +123,29 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
         findings.append(_f("short_link", "medium", "The message has a shortened link",
                            "A shortened link hides the real site. Hold cannot see where it goes until it is opened.",
                            "Do not open the link. Open the company app or type its address yourself."))
+    if links:
+        hosts = [host_from_url(u) for u in links]
+        bank, official = _bank_from_text(low)
+        if bank:
+            bad_hosts = []
+            for host in hosts:
+                if host and not _domain_ok(host, official):
+                    if host not in bad_hosts:
+                        bad_hosts.append(host)
+            if bad_hosts:
+                findings.append(_f("brand_link_mismatch", "high", "The message names %s but the link opens another site" % bank,
+                                   "The link goes to %s. That is not an official %s address." % (bad_hosts[0], bank),
+                                   "Do not open the link. Open the %s app or type its official address yourself." % bank))
+        elif re.search(r"\b(bank|account|card|wallet|transfer)\b", low) and re.search(r"(blocked|locked|suspended|verify|validate|login|log in|sign in|password|pin|otp|restore|reactivate|update|refund)", low):
+            bad_hosts = []
+            for host in hosts:
+                if host and not _domain_ok(host, _ALL_BANK_DOMAINS) and not host.endswith(("paystack.com", "flutterwave.com")):
+                    if host not in bad_hosts:
+                        bad_hosts.append(host)
+            if bad_hosts:
+                findings.append(_f("unknown_bank_link", "high", "The message links to a site that is not a known bank address",
+                                   "The link goes to %s. Hold does not recognise it as an official bank or payment site." % bad_hosts[0],
+                                   "Do not open the link. Open your bank app or type the address from your card yourself."))
     if re.search(r"(call (this|the) number|call us on|call me on|call back on|dial)", low) and re.search(r"(bank|account|blocked|urgent|fraud|support|refund|transfer)", low):
         findings.append(_f("call_back", "medium", "The message asks you to call a number in it",
                            "The number in a scam message can lead to a fake support desk.",

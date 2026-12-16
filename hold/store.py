@@ -5,6 +5,8 @@ import json
 import os
 import re
 import sqlite3
+import threading
+import time
 from pathlib import Path
 
 SCHEMA = """
@@ -83,56 +85,146 @@ class _PgCursor:
 class _PgConn:
     def __init__(self, con):
         self._con = con
+        self._closed = False
 
     def cursor(self, *args, **kwargs):
         return _PgCursor(self._con.cursor(*args, **kwargs))
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        try:
+            if self._con.closed:
+                raise RuntimeError("connection is closed")
+            self._con.rollback()
+            with _PG_LOCK:
+                _PG_IDLE.append(self._con)
+        except Exception:
+            try:
+                self._con.close()
+            except Exception:
+                pass
+            with _PG_LOCK:
+                _PG_OPEN[0] = max(0, _PG_OPEN[0] - 1)
 
     def __getattr__(self, name):
         return getattr(self._con, name)
 
 
-def _pg():
+# One small connection pool per server process. Vercel reuses a warm process
+# for many requests, so new Postgres connections for every query are slow and
+# use up the database connection limit.
+_PG_LOCK = threading.Lock()
+_PG_IDLE: list = []
+_PG_OPEN = [0]
+_PG_SCHEMA_READY = False
+_PG_MAX = max(1, int(os.environ.get("HOLD_DB_POOL_MAX", "8") or "8"))
+_PG_WAIT = float(os.environ.get("HOLD_DB_WAIT", "12") or "12")
+
+
+def _pg_open_new():
     import psycopg2
 
-    con = psycopg2.connect(_pg_url(), connect_timeout=10)
-    cur = con.cursor()
-    cur.execute("CREATE SCHEMA IF NOT EXISTS hold_app")
-    cur.execute("SET search_path TO hold_app")
-    cur.execute(
-        """CREATE TABLE IF NOT EXISTS suppliers (
-            id SERIAL PRIMARY KEY, org_id TEXT DEFAULT '', name TEXT NOT NULL, domain TEXT DEFAULT '',
-            email TEXT DEFAULT '', bank TEXT DEFAULT '', account TEXT DEFAULT '', phone TEXT DEFAULT '',
-            created_at TIMESTAMPTZ DEFAULT now())"""
-    )
-    cur.execute("ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT ''")
-    cur.execute("ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS org_id TEXT DEFAULT ''")
-    cur.execute(
-        """CREATE TABLE IF NOT EXISTS supplier_calls (
-            id SERIAL PRIMARY KEY, supplier_id INTEGER NOT NULL, case_id TEXT DEFAULT '',
-            outcome TEXT NOT NULL, notes TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now())"""
-    )
-    cur.execute(
-        """CREATE TABLE IF NOT EXISTS cases (
-            id TEXT PRIMARY KEY, org_id TEXT DEFAULT '', created_at TEXT NOT NULL, filename TEXT DEFAULT '',
-            sha256 TEXT DEFAULT '', verdict TEXT DEFAULT '', score INTEGER DEFAULT 0, report JSONB NOT NULL,
-            original BYTEA, chain JSONB)"""
-    )
-    cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS original BYTEA")
-    cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS chain JSONB")
-    cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS org_id TEXT DEFAULT ''")
-    cur.execute(
-        """CREATE TABLE IF NOT EXISTS trusted_senders (
-            id SERIAL PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'public', email TEXT NOT NULL DEFAULT '',
-            domain TEXT NOT NULL DEFAULT '', created_by TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now(),
-            UNIQUE(scope, email, domain))"""
-    )
-    cur.execute(
-        """CREATE TABLE IF NOT EXISTS daily_checks (
-            subject TEXT NOT NULL, day TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
-            PRIMARY KEY (subject, day))"""
-    )
-    con.commit()
-    cur.close()
+    kwargs = {"connect_timeout": 10, "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3}
+    return psycopg2.connect(_pg_url(), **kwargs)
+
+
+def _pg_checkout():
+    deadline = time.time() + _PG_WAIT
+    create = False
+    while True:
+        with _PG_LOCK:
+            while _PG_IDLE:
+                con = _PG_IDLE.pop()
+                if not con.closed:
+                    return con
+                _PG_OPEN[0] = max(0, _PG_OPEN[0] - 1)
+            if _PG_OPEN[0] < _PG_MAX:
+                _PG_OPEN[0] += 1
+                create = True
+                break
+        if time.time() >= deadline:
+            raise RuntimeError("The database is busy. Try again in a moment.")
+        time.sleep(0.05)
+    if create:
+        try:
+            return _pg_open_new()
+        except Exception:
+            with _PG_LOCK:
+                _PG_OPEN[0] = max(0, _PG_OPEN[0] - 1)
+            raise
+    raise RuntimeError("The database is busy. Try again in a moment.")
+
+
+def _pg_init_schema(con):
+    global _PG_SCHEMA_READY
+    if _PG_SCHEMA_READY:
+        return
+    with _PG_LOCK:
+        if _PG_SCHEMA_READY:
+            return
+        cur = con.cursor()
+        try:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS hold_app")
+            cur.execute("SET search_path TO hold_app")
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS suppliers (
+                    id SERIAL PRIMARY KEY, org_id TEXT DEFAULT '', name TEXT NOT NULL, domain TEXT DEFAULT '',
+                    email TEXT DEFAULT '', bank TEXT DEFAULT '', account TEXT DEFAULT '', phone TEXT DEFAULT '',
+                    created_at TIMESTAMPTZ DEFAULT now())"""
+            )
+            cur.execute("ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS phone TEXT DEFAULT ''")
+            cur.execute("ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS org_id TEXT DEFAULT ''")
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS supplier_calls (
+                    id SERIAL PRIMARY KEY, supplier_id INTEGER NOT NULL, case_id TEXT DEFAULT '',
+                    outcome TEXT NOT NULL, notes TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now())"""
+            )
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS cases (
+                    id TEXT PRIMARY KEY, org_id TEXT DEFAULT '', created_at TEXT NOT NULL, filename TEXT DEFAULT '',
+                    sha256 TEXT DEFAULT '', verdict TEXT DEFAULT '', score INTEGER DEFAULT 0, report JSONB NOT NULL,
+                    original BYTEA, chain JSONB)"""
+            )
+            cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS original BYTEA")
+            cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS chain JSONB")
+            cur.execute("ALTER TABLE cases ADD COLUMN IF NOT EXISTS org_id TEXT DEFAULT ''")
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS trusted_senders (
+                    id SERIAL PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'public', email TEXT NOT NULL DEFAULT '',
+                    domain TEXT NOT NULL DEFAULT '', created_by TEXT DEFAULT '', created_at TIMESTAMPTZ DEFAULT now(),
+                    UNIQUE(scope, email, domain))"""
+            )
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS daily_checks (
+                    subject TEXT NOT NULL, day TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (subject, day))"""
+            )
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            cur.close()
+        _PG_SCHEMA_READY = True
+
+
+def _pg():
+    con = _pg_checkout()
+    try:
+        _pg_init_schema(con)
+        cur = con.cursor()
+        cur.execute("SET search_path TO hold_app")
+        cur.close()
+    except Exception:
+        try:
+            con.close()
+        except Exception:
+            pass
+        with _PG_LOCK:
+            _PG_OPEN[0] = max(0, _PG_OPEN[0] - 1)
+        raise
     return _PgConn(con)
 
 

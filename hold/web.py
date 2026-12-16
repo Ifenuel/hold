@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import os
 import secrets
+import threading
 import time
 from urllib.parse import quote_plus
 
@@ -68,6 +69,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         response = await call_next(request)
         for name, value in SECURITY_HEADERS.items():
             response.headers.setdefault(name, value)
+        if not request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
         if fresh:
             response.set_cookie("hold_csrf", token, httponly=True, samesite="lax",
                                 secure=request.url.scheme == "https", max_age=60 * 60 * 12)
@@ -75,6 +78,43 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     hold = Hold(data_dir, online=online)
     vault = Vault(hold.data_dir)
     team = Team(hold.data_dir, vault.key)
+
+    auth_lock = threading.Lock()
+    auth_fails: dict[str, list[float]] = {}
+
+    def _client_ip(request: Request) -> str:
+        ip = (request.headers.get("x-forwarded-for", "") or "").split(",")[0].strip()
+        if not ip:
+            ip = (request.headers.get("x-real-ip", "") or "").strip()
+        if not ip and request.client:
+            ip = request.client.host or ""
+        return ip or "unknown"
+
+    def _auth_key(request: Request, email: str) -> str:
+        return _client_ip(request) + "|" + (email or "").strip().lower()
+
+    def _auth_blocked(key: str) -> bool:
+        now = time.time()
+        with auth_lock:
+            hits = [t for t in auth_fails.get(key, []) if now - t < 600]
+            if hits:
+                auth_fails[key] = hits
+            else:
+                auth_fails.pop(key, None)
+            if len(auth_fails) > 10000:
+                auth_fails.clear()
+            return len(hits) >= 5
+
+    def _auth_note_fail(key: str) -> None:
+        now = time.time()
+        with auth_lock:
+            hits = [t for t in auth_fails.get(key, []) if now - t < 600]
+            hits.append(now)
+            auth_fails[key] = hits
+
+    def _auth_clear(key: str) -> None:
+        with auth_lock:
+            auth_fails.pop(key, None)
 
     def _session(uid: int) -> str:
         msg = "%d.%d" % (uid, int(time.time()) + 8 * 3600)
@@ -141,15 +181,39 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         base.update(kw)
         return base
 
+    @app.get("/robots.txt", include_in_schema=False)
+    @app.head("/robots.txt", include_in_schema=False)
+    def robots_txt():
+        return Response("User-agent: *\nAllow: /\nDisallow: /team\nDisallow: /vault\nDisallow: /case/\nSitemap: https://hold-woad.vercel.app/sitemap.xml\n", media_type="text/plain")
+
+    @app.get("/sitemap.xml", include_in_schema=False)
+    @app.head("/sitemap.xml", include_in_schema=False)
+    def sitemap_xml(request: Request):
+        base = str(request.base_url).rstrip("/")
+        paths = ["/", "/cases", "/devices", "/limits", "/hospitals", "/message", "/suppliers"]
+        body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        for p in paths:
+            body += "  <url><loc>%s%s</loc></url>\n" % (base, p)
+        body += "</urlset>\n"
+        return Response(body, media_type="application/xml")
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    @app.head("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(HERE / "static" / "logo.png", media_type="image/png")
+
     @app.get("/healthz")
+    @app.head("/healthz")
     def healthz():
         return {"ok": True, "service": "hold"}
 
     @app.get("/", response_class=HTMLResponse)
+    @app.head("/", response_class=HTMLResponse)
     def index(request: Request, error: str = ""):
-        return templates.TemplateResponse(request, "index.html", _ctx(request, suppliers=hold.suppliers(), error=error))
+        return templates.TemplateResponse(request, "index.html", _ctx(request, error=error))
 
     @app.get("/cases", response_class=HTMLResponse)
+    @app.head("/cases", response_class=HTMLResponse)
     def cases_page(request: Request):
         actor = _team_actor(request)
         if actor:
@@ -158,6 +222,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return templates.TemplateResponse(request, "cases.html", _ctx(request, cases=[], actor=None))
 
     @app.get("/devices", response_class=HTMLResponse)
+    @app.head("/devices", response_class=HTMLResponse)
     def devices_page(request: Request):
         return templates.TemplateResponse(request, "devices.html", _ctx(request))
 
@@ -439,6 +504,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return JSONResponse({"ok": True, "ran": len(results), "results": results}, headers=SECURITY_HEADERS)
 
     @app.get("/hospitals", response_class=HTMLResponse)
+    @app.head("/hospitals", response_class=HTMLResponse)
     def hospitals_page(request: Request):
         return templates.TemplateResponse(request, "hospitals.html", _ctx(request))
 
@@ -543,7 +609,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return resp
 
     @app.get("/team", response_class=HTMLResponse)
+    @app.head("/team", response_class=HTMLResponse)
     @app.get("/app", response_class=HTMLResponse)
+    @app.head("/app", response_class=HTMLResponse)
     def team_home(request: Request, msg: str = "", err: str = "", plan: str = ""):
         actor = _team_actor(request)
         if actor:
@@ -585,10 +653,16 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        user = team.auth(email, password)
+        key = _auth_key(request, email)
+        if _auth_blocked(key):
+            return templates.TemplateResponse(request, "team_login.html",
+                                              _ctx(request, msg="", err="Too many tries. Wait 10 minutes and try again.", plan_note=""), status_code=429)
+        user = team.auth(email[:200], (password or "")[:300])
         if not user:
+            _auth_note_fail(key)
             return templates.TemplateResponse(request, "team_login.html",
                                               _ctx(request, msg="", err="Wrong email or password.", plan_note=""), status_code=401)
+        _auth_clear(key)
         resp = RedirectResponse("/team", status_code=303)
         return _set_team_cookie(resp, user, request)
 
@@ -640,6 +714,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return RedirectResponse("/case/" + report["case_id"], status_code=303)
 
     @app.get("/message", response_class=HTMLResponse)
+    @app.head("/message", response_class=HTMLResponse)
     def message_page(request: Request):
         return templates.TemplateResponse(request, "message.html", _ctx(request, result=None, text="", kind="sms", phone=""))
 
@@ -652,6 +727,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return templates.TemplateResponse(request, "message.html", _ctx(request, result=result, text=text[:8000], kind=kind, phone=phone[:40]))
 
     @app.get("/limits", response_class=HTMLResponse)
+    @app.head("/limits", response_class=HTMLResponse)
     def limits_page(request: Request, err: str = "", msg: str = ""):
         actor = _team_actor(request)
         return templates.TemplateResponse(request, "limits.html",
@@ -884,6 +960,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return RedirectResponse("/vault/records" if _actor(request) else "/vault/login", status_code=303)
 
     @app.get("/vault/login", response_class=HTMLResponse)
+    @app.head("/vault/login", response_class=HTMLResponse)
     def vault_login_page(request: Request):
         n = len(vault.users())
         setup = n == 0 and os.environ.get("HOLD_VAULT_SETUP", "") == "1"
@@ -911,9 +988,14 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        user = vault.auth(email, password)
+        key = _auth_key(request, email)
+        if _auth_blocked(key):
+            return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Too many tries. Wait 10 minutes and try again.", users=len(vault.users()), setup=False), status_code=429)
+        user = vault.auth(email[:200], (password or "")[:300])
         if not user:
-            return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Wrong email or password.", users=len(vault.users())), status_code=401)
+            _auth_note_fail(key)
+            return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Wrong email or password.", users=len(vault.users()), setup=False), status_code=401)
+        _auth_clear(key)
         resp = RedirectResponse("/vault/records", status_code=303)
         resp.set_cookie("hold_vault_session", _session(user["id"]), httponly=True, samesite="lax",
                         secure=request.url.scheme == "https", max_age=8 * 3600)
