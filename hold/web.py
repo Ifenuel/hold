@@ -1195,7 +1195,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             data = await up.read() if up is not None and hasattr(up, "read") else b""
             info = vault.restore_shared(actor, data, ip=_client_ip(request))
             msg = "Backup restored. %d patients and %d staff accounts are back." % (info["patients"], info["users"])
-            return RedirectResponse("/vault/audit?msg=" + quote_plus(msg), status_code=303)
+            resp = RedirectResponse("/vault/audit?msg=" + quote_plus(msg), status_code=303)
+            uid = vault.user_id_for(actor["email"])
+            if uid:
+                resp.set_cookie("hold_vault_session", _session(uid), httponly=True, samesite="lax",
+                                secure=request.url.scheme == "https", max_age=8 * 3600)
+            return resp
         except VaultError as exc:
             return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)
 

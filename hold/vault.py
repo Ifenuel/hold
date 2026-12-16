@@ -305,6 +305,12 @@ class Vault:
         con.close()
         return [dict(r) for r in rows]
 
+    def user_id_for(self, email: str) -> int | None:
+        con = self.connect()
+        row = con.execute("SELECT id FROM users WHERE email=?", ((email or "").strip().lower(),)).fetchone()
+        con.close()
+        return int(row["id"]) if row else None
+
     def user_by_id(self, user_id: int) -> dict | None:
         con = self.connect()
         row = con.execute("SELECT id, email, name, role FROM users WHERE id=?", (user_id,)).fetchone()
