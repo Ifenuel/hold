@@ -106,7 +106,7 @@ section{padding:56px 0 0}
 .st-12,.st-15,.st-16,.st-18,.st-22{margin-left:6px}.st-13,.st-21{margin-top:14px;margin-bottom:14px}
 .st-19{font-size:12px;color:var(--muted)}
 label{display:block;font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);margin-bottom:6px}
-input[type=text],input[type=email],input[type=tel],input[type=password],input[type=date],input[type=number],textarea,select{width:100%;min-height:46px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:11px 12px;font-size:15px;font-family:var(--sans);box-shadow:none}
+input[type=text],input[type=email],input[type=url],input[type=tel],input[type=password],input[type=date],input[type=number],textarea,select{width:100%;min-height:46px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:11px 12px;font-size:15px;font-family:var(--sans);box-shadow:none}
 textarea{min-height:120px;font-family:var(--mono);font-size:13px;line-height:1.55}
 input:focus,textarea:focus,select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,45,255,.14);background:var(--bg2)}
 input[type=file]{color:var(--muted);font-size:14px;max-width:100%;min-height:44px}
@@ -362,7 +362,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
 .ws-body .btn{font-family:var(--sans);font-size:14px;border-radius:10px;min-height:44px}
 .ws-body .btn.small{min-height:44px;padding:8px 13px;font-size:13px}
 .ws-body label{display:block;font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text);margin-bottom:6px}
-.ws-body input[type=text],.ws-body input[type=email],.ws-body input[type=password],.ws-body input[type=tel],.ws-body textarea,.ws-body select{width:100%;min-height:46px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:11px 12px;font-size:15px;font-family:var(--sans)}
+.ws-body input[type=text],.ws-body input[type=email],.ws-body input[type=url],.ws-body input[type=password],.ws-body input[type=tel],.ws-body textarea,.ws-body select{width:100%;min-height:46px;background:var(--bg2);color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:11px 12px;font-size:15px;font-family:var(--sans)}
 .ws-body textarea{font-family:var(--mono);font-size:13px}
 .ws-body input:focus,.ws-body textarea:focus,.ws-body select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(27,45,255,.14)}
 .ws-stack{display:flex;flex-direction:column;gap:13px}
