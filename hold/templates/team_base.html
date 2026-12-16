@@ -73,7 +73,9 @@
     </div>
   </main>
 </div>
-{% if msg %}<div class="toast" role="status">{{ msg }}</div>{% elif err %}<div class="toast toast-err" role="alert">{{ err }}</div>{% endif %}
+{% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
+{% if err %}<div data-flash data-kind="err" data-text="{{ err }}" hidden></div>{% endif %}
+<script src="/static/notify.js" defer></script>
 <script src="/static/team.js" defer></script>
 </body>
 </html>

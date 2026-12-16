@@ -9,7 +9,8 @@
       <p class="sub">Each role sees only what it needs. Every view, edit and export goes into a hash-chained audit log.</p>
     </div>
   </div>
-  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
+  {% if error %}<div data-flash data-kind="err" data-text="{{ error }}" hidden></div>{% endif %}
   {% if setup %}
   <form method="post" action="/vault/setup" class="panel stack st-form-narrow">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

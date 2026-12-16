@@ -9,8 +9,8 @@
       <p class="vp-sub">Every sign-in, view, edit and export is recorded here. Each entry shows the person, their email, their IP address and the time.</p>
     </div>
   </div>
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="alert">{{ err }}</div>{% endif %}
+  {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
+  {% if err %}<div data-flash data-kind="err" data-text="{{ err }}" hidden></div>{% endif %}
 
   <div class="vp-cards">
     <section class="vp-card">

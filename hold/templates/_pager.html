@@ -1,0 +1,19 @@
+{% macro pager(page, pages, total, base) %}
+{% if pages > 1 %}
+<nav class="pager" aria-label="Pagination">
+  <div class="pager-info">Page {{ page }} of {{ pages }} <span>· {{ total }} total</span></div>
+  <div class="pager-links">
+    {% if page > 1 %}<a class="pager-btn" href="{{ base }}?page={{ page - 1 }}" rel="prev">Previous</a>{% else %}<span class="pager-btn is-off" aria-disabled="true">Previous</span>{% endif %}
+    {% set ns = namespace(last=0) %}
+    {% for n in range(1, pages + 1) %}
+      {% if n == 1 or n == pages or (n >= page - 1 and n <= page + 1) %}
+        {% if ns.last and n - ns.last > 1 %}<span class="pager-gap">…</span>{% endif %}
+        {% if n == page %}<span class="pager-num is-on" aria-current="page">{{ n }}</span>{% else %}<a class="pager-num" href="{{ base }}?page={{ n }}" aria-label="Page {{ n }}">{{ n }}</a>{% endif %}
+        {% set ns.last = n %}
+      {% endif %}
+    {% endfor %}
+    {% if page < pages %}<a class="pager-btn" href="{{ base }}?page={{ page + 1 }}" rel="next">Next</a>{% else %}<span class="pager-btn is-off" aria-disabled="true">Next</span>{% endif %}
+  </div>
+</nav>
+{% endif %}
+{% endmacro %}

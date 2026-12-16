@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Cases — Hold{% endblock %}
 {% block description %}Recent Hold cases and real phishing samples.{% endblock %}
 {% block body %}
@@ -17,7 +18,7 @@
 
   {% if actor %}
   <section class="st-5">
-    <div class="sec-head"><span class="num">01</span><h2>{{ org.name }} cases</h2><span class="tail">{{ cases|length }} shown</span></div>
+    <div class="sec-head"><span class="num">01</span><h2>{{ org.name }} cases</h2><span class="tail">{{ total_cases }} total</span></div>
     {% if cases %}
     <div class="case-table">
       {% for c in cases %}
@@ -35,6 +36,7 @@
       </div>
       {% endfor %}
     </div>
+    {{ pager(page, pages, total_cases, "/cases") }}
     {% else %}
     <div class="panel muted">No cases yet. Check an email from <a href="/#check" class="accent">the check page</a> or from your workspace overview. A HOLD or CHECK result creates an alert in your workspace.</div>
     {% endif %}

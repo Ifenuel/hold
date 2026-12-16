@@ -240,11 +240,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/cases", response_class=HTMLResponse)
     @app.head("/cases", response_class=HTMLResponse)
-    def cases_page(request: Request):
+    def cases_page(request: Request, page: int = 1):
         actor = _team_actor(request)
         if actor:
-            cases = hold.cases(20, actor["org_id"])
-            return templates.TemplateResponse(request, "cases.html", _team_ctx(request, actor, cases=cases))
+            size = 10
+            total = hold.cases_count(actor["org_id"])
+            pages = max(1, (total + size - 1) // size)
+            page = max(1, min(int(page or 1), pages))
+            cases = hold.cases(size, actor["org_id"], (page - 1) * size)
+            return templates.TemplateResponse(request, "cases.html", _team_ctx(request, actor, cases=cases, page=page, pages=pages, total_cases=total))
         return templates.TemplateResponse(request, "cases.html", _ctx(request, cases=[], actor=None))
 
     @app.get("/devices", response_class=HTMLResponse)
@@ -350,7 +354,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not from_addr or "@" not in from_addr:
             return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Hold could not read the sender address.")), status_code=303)
         hold.trust_sender(org_id or "public", from_addr, "", (actor or {}).get("email", "") or "public")
-        return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Saved. Hold will not flag this sender again.")), status_code=303)
+        return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Sender saved. Hold will not flag this sender again.")), status_code=303)
 
     @app.get("/case/{case_id}/evidence.pdf")
     def case_pdf(request: Request, case_id: str):
@@ -561,7 +565,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         actor = _team_actor(request)
         if not actor:
-            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to save suppliers."), status_code=303)
+            return RedirectResponse("/team?err=" + quote_plus("Sign in to your workspace to save suppliers."), status_code=303)
         org_id = actor["org_id"]
         try:
             team.require_write(actor)
@@ -578,7 +582,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if len(hold.suppliers(org_id)) >= team.usage(org_id)["suppliers_limit"]:
             return RedirectResponse("/limits", status_code=303)
         hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
-        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier saved."), status_code=303)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier saved successfully."), status_code=303)
 
     @app.post("/suppliers/{supplier_id}/delete")
     def supplier_delete(request: Request, supplier_id: int, csrf_token: str = Form("")):
@@ -587,19 +591,19 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         actor = _team_actor(request)
         if not actor:
-            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to remove suppliers."), status_code=303)
+            return RedirectResponse("/team?err=" + quote_plus("Sign in to your workspace to remove suppliers."), status_code=303)
         try:
             team.require_write(actor)
         except TeamError as exc:
             return RedirectResponse("/team/suppliers?msg=" + quote_plus(str(exc)), status_code=303)
         hold.delete_supplier(supplier_id, org_id=actor["org_id"])
-        return RedirectResponse("/team/suppliers?msg=Supplier+removed", status_code=303)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier removed successfully."), status_code=303)
 
     @app.get("/suppliers/{supplier_id}/call-sheet.pdf")
     def supplier_call_sheet(request: Request, supplier_id: int, case_id: str = ""):
         actor = _team_actor(request)
         if not actor:
-            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to open call sheets."), status_code=303)
+            return RedirectResponse("/team?err=" + quote_plus("Sign in to your workspace to open call sheets."), status_code=303)
         s = hold.supplier(supplier_id, actor["org_id"])
         if not s:
             raise HTTPException(404, "Supplier not found")
@@ -616,7 +620,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         actor = _team_actor(request)
         if not actor:
-            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to log calls."), status_code=303)
+            return RedirectResponse("/team?err=" + quote_plus("Sign in to your workspace to log calls."), status_code=303)
         try:
             team.require_write(actor)
         except TeamError as exc:
@@ -626,7 +630,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if outcome not in OUTCOMES:
             return RedirectResponse("/team/suppliers?msg=" + quote_plus("Choose a call outcome."), status_code=303)
         hold.log_call(supplier_id, outcome, notes, case_id)
-        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Call logged.") + "#supplier-%s" % supplier_id, status_code=303)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Call logged successfully.") + "#supplier-%s" % supplier_id, status_code=303)
 
     # ------------------------------------------------------------ team workspace
     TEAM_COOKIE = "hold_team_session"
@@ -691,7 +695,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return templates.TemplateResponse(request, "team_login.html",
                                               _ctx(request, msg="", err="Wrong email or password.", plan_note=""), status_code=401)
         _auth_clear(key)
-        resp = RedirectResponse("/team", status_code=303)
+        resp = RedirectResponse("/team?msg=" + quote_plus("Signed in successfully."), status_code=303)
         return _set_team_cookie(resp, user, request)
 
     @app.post("/team/logout")
@@ -700,7 +704,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        resp = RedirectResponse("/team?msg=Signed+out.", status_code=303)
+        resp = RedirectResponse("/team?msg=" + quote_plus("Signed out successfully."), status_code=303)
         resp.delete_cookie(TEAM_COOKIE, path="/")
         return resp
 
@@ -788,7 +792,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.add_domain_watch(actor, label, domain)
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/watches?msg=Domain+watch+added.", status_code=303)
+        return RedirectResponse("/team/watches?msg=" + quote_plus("Domain watch added successfully."), status_code=303)
 
     @app.post("/team/watches/mailbox")
     @app.post("/app/watches/mailbox")
@@ -806,7 +810,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team/watches?err=" + quote_plus("Use port 993 for secure IMAP, or 143."), status_code=303)
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/watches?msg=Mailbox+watch+added.+Run+it+now+or+wait+for+the+scheduled+runner.", status_code=303)
+        return RedirectResponse("/team/watches?msg=" + quote_plus("Mailbox watch added. Run it now or wait for the next scan."), status_code=303)
 
     @app.post("/team/watches/{watch_id}/run")
     @app.post("/app/watches/{watch_id}/run")
@@ -848,21 +852,26 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.delete_watch(actor, watch_id)
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/watches?msg=Watch+removed.", status_code=303)
+        return RedirectResponse("/team/watches?msg=" + quote_plus("Watch removed successfully."), status_code=303)
 
     @app.get("/team/alerts", response_class=HTMLResponse)
     @app.get("/app/alerts", response_class=HTMLResponse)
-    def team_alerts_page(request: Request, msg: str = "", err: str = ""):
+    def team_alerts_page(request: Request, msg: str = "", err: str = "", page: int = 1):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
-        alerts = team.alerts(actor["org_id"], 100)
+        size = 10
+        total = team.alerts_count(actor["org_id"])
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        alerts = team.alerts(actor["org_id"], size, (page - 1) * size)
         return templates.TemplateResponse(request, "team_alerts.html",
-                                          _team_ctx(request, actor, alerts=alerts, msg=msg, err=err))
+                                          _team_ctx(request, actor, alerts=alerts, msg=msg, err=err,
+                                                    page=page, pages=pages, total_alerts=total))
 
     @app.post("/team/alerts/read")
     @app.post("/app/alerts/read")
-    def team_alerts_read(request: Request, alert_id: str = Form(""), csrf_token: str = Form("")):
+    def team_alerts_read(request: Request, alert_id: str = Form(""), page: int = Form(1), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -873,7 +882,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.mark_alerts_read(actor, int(alert_id) if alert_id.strip() else None)
         except (TeamError, ValueError) as exc:
             return RedirectResponse("/team/alerts?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/alerts?msg=Alerts+marked+read.", status_code=303)
+        dest = "/team/alerts?msg=" + quote_plus("Alerts marked as read.")
+        if int(page or 1) > 1:
+            dest += "&page=%d" % int(page)
+        return RedirectResponse(dest, status_code=303)
 
     @app.get("/team/members", response_class=HTMLResponse)
     @app.get("/app/members", response_class=HTMLResponse)
@@ -898,7 +910,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.add_member(actor, email, name, role, password)
         except TeamError as exc:
             return RedirectResponse("/team/members?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/members?msg=Member+added.", status_code=303)
+        return RedirectResponse("/team/members?msg=" + quote_plus("Team member added successfully."), status_code=303)
 
     @app.post("/team/members/{user_id}/remove")
     @app.post("/app/members/{user_id}/remove")
@@ -913,7 +925,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.remove_member(actor, user_id)
         except TeamError as exc:
             return RedirectResponse("/team/members?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/members?msg=Member+removed.", status_code=303)
+        return RedirectResponse("/team/members?msg=" + quote_plus("Team member removed successfully."), status_code=303)
 
     @app.get("/team/keys", response_class=HTMLResponse)
     @app.get("/app/keys", response_class=HTMLResponse)
@@ -956,7 +968,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.revoke_api_key(actor, key_id)
         except TeamError as exc:
             return RedirectResponse("/team/keys?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/keys?msg=API+key+revoked.", status_code=303)
+        return RedirectResponse("/team/keys?msg=" + quote_plus("API key revoked successfully."), status_code=303)
 
     @app.get("/team/settings", response_class=HTMLResponse)
     @app.get("/app/settings", response_class=HTMLResponse)
@@ -981,7 +993,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.update_settings(actor, webhook_url, alert_email)
         except TeamError as exc:
             return RedirectResponse("/team/settings?err=" + quote_plus(str(exc)), status_code=303)
-        return RedirectResponse("/team/settings?msg=Settings+saved.", status_code=303)
+        return RedirectResponse("/team/settings?msg=" + quote_plus("Settings saved successfully."), status_code=303)
 
     @app.get("/privacy", response_class=HTMLResponse)
     @app.head("/privacy", response_class=HTMLResponse)
@@ -994,10 +1006,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/vault/login", response_class=HTMLResponse)
     @app.head("/vault/login", response_class=HTMLResponse)
-    def vault_login_page(request: Request):
+    def vault_login_page(request: Request, msg: str = ""):
         n = len(vault.users())
         setup = n == 0 and os.environ.get("HOLD_VAULT_SETUP", "") == "1"
-        return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="", users=n, setup=setup))
+        return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="", msg=msg, users=n, setup=setup))
 
     @app.post("/vault/setup")
     def vault_setup(request: Request, email: str = Form(""), name: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
@@ -1011,7 +1023,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except VaultError as exc:
             return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error=str(exc), users=0, setup=True), status_code=422)
         found = vault.auth(email, password, ip=_client_ip(request))
-        resp = RedirectResponse("/vault/records", status_code=303)
+        resp = RedirectResponse("/vault/records?msg=" + quote_plus("Account created. Signed in successfully."), status_code=303)
         resp.set_cookie("hold_vault_session", _session(found["id"]), httponly=True, samesite="lax",
                         secure=request.url.scheme == "https", max_age=8 * 3600)
         return resp
@@ -1029,7 +1041,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             _auth_note_fail(key)
             return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Wrong email or password.", users=len(vault.users()), setup=False), status_code=401)
         _auth_clear(key)
-        resp = RedirectResponse("/vault/records", status_code=303)
+        resp = RedirectResponse("/vault/records?msg=" + quote_plus("Signed in successfully."), status_code=303)
         resp.set_cookie("hold_vault_session", _session(user["id"]), httponly=True, samesite="lax",
                         secure=request.url.scheme == "https", max_age=8 * 3600)
         return resp
@@ -1039,7 +1051,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        resp = RedirectResponse("/vault/login", status_code=303)
+        resp = RedirectResponse("/vault/login?msg=" + quote_plus("Signed out successfully."), status_code=303)
         resp.delete_cookie("hold_vault_session")
         return resp
 
@@ -1050,11 +1062,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return actor, None
 
     @app.get("/vault/records", response_class=HTMLResponse)
-    def vault_records(request: Request, error: str = ""):
+    def vault_records(request: Request, error: str = "", msg: str = ""):
         actor, redirect = _need_user(request)
         if redirect:
             return redirect
-        return templates.TemplateResponse(request, "vault_records.html", _ctx(request, actor=actor, patients=vault.list_patients(actor), error=error))
+        return templates.TemplateResponse(request, "vault_records.html", _ctx(request, actor=actor, patients=vault.list_patients(actor), error=error, msg=msg))
 
     @app.get("/vault/records/new", response_class=HTMLResponse)
     def vault_new_page(request: Request, error: str = ""):
@@ -1238,7 +1250,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             if actor["role"] != "admin":
                 raise VaultError("Only an admin can add users.", 403)
             vault.create_user(email, name, role, password, actor=actor["email"], actor_name=actor.get("name", ""), ip=_client_ip(request))
-            return RedirectResponse("/vault/audit?msg=User+added", status_code=303)
+            return RedirectResponse("/vault/audit?msg=" + quote_plus("User added successfully."), status_code=303)
         except VaultError as exc:
             return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)
 

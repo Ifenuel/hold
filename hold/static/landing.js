@@ -152,10 +152,11 @@
       var err = document.getElementById('check-error');
       if (!hasFile && !hasText) {
         e.preventDefault();
-        if (err) {
+        if (window.holdToast) {
+          window.holdToast('Add an email file or paste the email first.', 'err');
+        } else if (err) {
           err.textContent = 'Add an email file or paste the email first.';
           err.hidden = false;
-          err.scrollIntoView({ block: 'center', behavior: 'smooth' });
         }
         return;
       }

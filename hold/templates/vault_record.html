@@ -11,7 +11,7 @@
       <p class="vp-sub">Fill the patient details and vitals. The record is encrypted before it is saved.</p>
     </div>
   </div>
-  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if error %}<div data-flash data-kind="err" data-text="{{ error }}" hidden></div>{% endif %}
   <form method="post" action="/vault/records/new" class="vp-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
@@ -124,8 +124,8 @@
   </form>
 {% else %}
   {% set chart = r.chart %}
-  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
+  {% if error %}<div data-flash data-kind="err" data-text="{{ error }}" hidden></div>{% endif %}
+  {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
   <div class="chart-head">
     <div class="chart-title">
       <a class="back" href="/vault/records" aria-label="Back to patients">&larr; Patients</a>

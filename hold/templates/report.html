@@ -44,7 +44,7 @@
           </div>
         </details>
       </div>
-      {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
+      {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
       {% if trusted_sender %}<p class="report-glossary">This sender is on your legitimate list. Hold will not flag this sender again.</p>{% endif %}
     </div>
   </section>

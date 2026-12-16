@@ -383,6 +383,10 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
 .codebox{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px 13px;font-size:11.5px;color:var(--text);overflow-x:auto;white-space:pre;margin-top:10px;line-height:1.6}
 .toast{position:fixed;left:50%;bottom:88px;transform:translate(-50%,14px);opacity:0;pointer-events:none;z-index:150;max-width:min(430px,calc(100vw - 28px));padding:11px 15px;border-radius:12px;background:#0D3B26;border:1px solid #2F7B57;color:#E7F8EE;font-size:13.5px;line-height:1.45;box-shadow:0 14px 36px rgba(16,18,23,.24);transition:opacity .2s,transform .2s;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.toast{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left}
+.toast::before{content:"✓";display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;background:rgba(111,224,166,.18);color:#6FE0A6;font-size:11px;font-weight:700;line-height:1;flex:0 0 auto}
+.toast.toast-err::before{content:"!";background:rgba(255,148,138,.16);color:#FF948A}
+.toast.toast-warn::before{content:"!";background:rgba(255,196,92,.16);color:#FFC45C}
 .toast.toast-err{background:#4A1714;border-color:#A94238;color:#FFE3E0}
 @media(min-width:641px){.toast{bottom:24px}}
 .panel-amber{border-color:var(--blue)!important}
@@ -624,3 +628,37 @@ body.page-report .st-3{display:inline-flex;align-items:center;min-height:44px;pa
   .ws-body .alert-card .alert-open{background:#2442F5;border-color:#2442F5;color:#fff}
   .ws-body .alert-card .alert-open:hover{background:#1B2DFF;border-color:#1B2DFF;color:#fff}
 }
+
+/* shared toast + pager */
+.toast{z-index:220;border-width:1px;border-style:solid;box-shadow:0 18px 48px rgba(0,0,0,.32);cursor:pointer;opacity:0;transform:translate(-50%,14px);transition:opacity .2s ease,transform .2s ease;padding:12px 18px;border-radius:12px;font-family:var(--sans);font-weight:500}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast{display:flex;align-items:center;justify-content:center;gap:9px;text-align:left}
+.toast::before{content:"✓";display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border-radius:50%;background:rgba(111,224,166,.18);color:#6FE0A6;font-size:11px;font-weight:700;line-height:1;flex:0 0 auto}
+.toast.toast-err::before{content:"!";background:rgba(255,148,138,.16);color:#FF948A}
+.toast.toast-warn::before{content:"!";background:rgba(255,196,92,.16);color:#FFC45C}
+.toast.toast-warn{background:#3A2B0C;border-color:#8A6A22;color:#FFE9B8}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:18px;padding-top:2px}
+.pager-info{font-family:var(--sans);font-size:12.5px;color:var(--muted);letter-spacing:.01em}
+.pager-info span{color:var(--dim)}
+.pager-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.pager-btn,.pager-num{display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;padding:9px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);font-family:var(--sans);font-size:13px;font-weight:600;line-height:1;text-decoration:none;transition:border-color .15s,background .15s,color .15s}
+.pager-btn:hover,.pager-num:hover{border-color:var(--blue);color:var(--blue)}
+.pager-num.is-on{background:var(--blue);border-color:var(--blue);color:#fff;cursor:default}
+.pager-num.is-on:hover{color:#fff}
+.pager-btn.is-off{opacity:.42;pointer-events:none}
+.pager-gap{color:var(--dim);padding:0 2px;font-size:13px}
+@media(max-width:640px){
+  .pager{flex-direction:column;align-items:stretch;gap:10px}
+  .pager-info{text-align:center}
+  .pager-links{justify-content:center}
+  .pager-btn{padding:9px 16px}
+}
+@media(prefers-color-scheme:dark){
+  .pager-num.is-on,.pager-num.is-on:hover{background:#2442F5;border-color:#2442F5;color:#fff}
+  .pager-btn:hover,.pager-num:hover{border-color:#7EA2FF;color:#F2F6FF}
+}
+
+/* mobile overflow safety */
+.hero>div{min-width:0}
+.hero h1,.ws-page-head h1{overflow-wrap:break-word}
+.wrap{max-width:100%}

@@ -596,8 +596,12 @@ class Team:
         except Exception as exc:
             return "webhook failed: %s" % str(exc)[:180]
 
-    def alerts(self, org_id: str, limit: int = 50) -> list[dict]:
-        return self._all("SELECT * FROM org_alerts WHERE org_id=? ORDER BY id DESC LIMIT ?", (org_id, int(limit)))
+    def alerts(self, org_id: str, limit: int = 50, offset: int = 0) -> list[dict]:
+        return self._all("SELECT * FROM org_alerts WHERE org_id=? ORDER BY id DESC LIMIT ? OFFSET ?", (org_id, int(limit), max(0, int(offset or 0))))
+
+    def alerts_count(self, org_id: str) -> int:
+        row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE org_id=?", (org_id,))
+        return int(row["n"]) if row else 0
 
     def unread_alerts(self, org_id: str) -> int:
         row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE org_id=? AND read=0", (org_id,))

@@ -50,7 +50,7 @@
       </div>
       <div class="form-card reveal d1">
         <div class="form-top"><span>EMAIL CHECK</span><b>CHECKS RUN LIVE</b></div>
-        <div class="alert" id="check-error" role="alert"{% if not error %} hidden{% endif %}>{{ error or "" }}</div>
+        <div id="check-error" hidden></div>{% if error %}<div data-flash data-kind="err" data-text="{{ error }}" hidden></div>{% endif %}
         <form method="post" action="/check" enctype="multipart/form-data">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <div class="field">

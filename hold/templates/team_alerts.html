@@ -1,4 +1,5 @@
 {% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Alerts — {{ org.name }}{% endblock %}
 {% block team_body %}
 <div class="ws-page-head alerts-head">
@@ -11,7 +12,7 @@
 {% if alerts %}
 <div class="alert-toolbar">
   <span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span>
-  <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small alert-readall" type="submit">Mark all read</button></form>
+  <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="page" value="{{ page }}"><button class="btn small alert-readall" type="submit">Mark all read</button></form>
 </div>
 <div class="team-list alert-list">
   {% for a in alerts %}
@@ -33,11 +34,12 @@
     </div>
     <div class="tr-actions">
       {% if a.case_id %}<a class="btn small alert-open" href="/case/{{ a.case_id }}">Open case</a>{% endif %}
-      {% if not a.read %}<form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="alert_id" value="{{ a.id }}"><button class="btn small alert-mark" type="submit">Mark read</button></form>{% endif %}
+      {% if not a.read %}<form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="alert_id" value="{{ a.id }}"><input type="hidden" name="page" value="{{ page }}"><button class="btn small alert-mark" type="submit">Mark read</button></form>{% endif %}
     </div>
   </article>
   {% endfor %}
 </div>
+{{ pager(page, pages, total_alerts, "/team/alerts") }}
 {% else %}
 <div class="ws-panel"><p class="wp-sub m-0">No alerts yet. Watches and team checks that return HOLD or CHECK create an alert here.</p></div>
 {% endif %}

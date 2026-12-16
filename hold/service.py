@@ -13,7 +13,7 @@ from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
 from .recall import build_recall_letter
 from .store import (add_supplier, add_trusted_sender, consume_daily_check, delete_supplier, get_case, get_case_org, get_case_record,
-                     is_trusted_sender, list_calls, list_cases, list_suppliers, list_trusted_senders, log_call, save_case)
+                     is_trusted_sender, list_calls, list_cases, count_cases, list_suppliers, list_trusted_senders, log_call, save_case)
 from . import licence
 
 
@@ -53,8 +53,11 @@ class Hold:
         return list_calls(self.db_path, supplier_id, limit)
 
     # Cases
-    def cases(self, limit: int = 20, org_id: str = "") -> list[dict]:
-        return list_cases(self.db_path, limit, org_id)
+    def cases(self, limit: int = 20, org_id: str = "", offset: int = 0) -> list[dict]:
+        return list_cases(self.db_path, limit, org_id, offset)
+
+    def cases_count(self, org_id: str = "") -> int:
+        return count_cases(self.db_path, org_id or None)
 
     def case_org(self, case_id: str) -> str:
         return get_case_org(self.db_path, case_id)

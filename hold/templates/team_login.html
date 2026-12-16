@@ -10,9 +10,9 @@
       <p class="sub st-26">One workspace for your organisation: shared suppliers, a case list, API keys, and always-on mailbox and domain watches that alert you before money leaves. It runs in your browser. Nothing to install.</p>
     </div>
   </div>
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="alert" role="alert">{{ err }}</div>{% endif %}
-  {% if plan_note %}<div class="alert warnmsg">{{ plan_note }}</div>{% endif %}
+  {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
+  {% if err %}<div data-flash data-kind="err" data-text="{{ err }}" hidden></div>{% endif %}
+  {% if plan_note %}<div data-flash data-kind="warn" data-text="{{ plan_note }}" hidden></div>{% endif %}
   <div class="auth-grid">
     <div class="auth-panel">
       <div class="kicker">Returning team</div>

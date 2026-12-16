@@ -17,7 +17,8 @@
     <span>Signed in as {{ actor.name }}</span>
     <span>{{ actor.role }}</span>
   </div>
-  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
+  {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
+  {% if error %}<div data-flash data-kind="err" data-text="{{ error }}" hidden></div>{% endif %}
   {% if patients %}
   <div class="vp-list">
     {% for p in patients %}

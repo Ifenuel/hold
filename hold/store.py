@@ -458,27 +458,47 @@ def get_case(db_path: Path, case_id: str) -> dict | None:
     return report
 
 
-def list_cases(db_path: Path, limit: int = 20, org_id: str | None = None) -> list[dict]:
+def list_cases(db_path: Path, limit: int = 20, org_id: str | None = None, offset: int = 0) -> list[dict]:
+    limit = int(limit)
+    offset = max(0, int(offset or 0))
     if _pg_url():
         import psycopg2.extras
 
         con = _pg()
         cur = con.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         if org_id is None:
-            cur.execute("SELECT id, created_at, filename, verdict, score FROM cases ORDER BY created_at DESC LIMIT %s", (limit,))
+            cur.execute("SELECT id, created_at, filename, verdict, score FROM cases ORDER BY created_at DESC LIMIT %s OFFSET %s", (limit, offset))
         else:
-            cur.execute("SELECT id, created_at, filename, verdict, score FROM cases WHERE org_id=%s ORDER BY created_at DESC LIMIT %s", (org_id, limit))
+            cur.execute("SELECT id, created_at, filename, verdict, score FROM cases WHERE org_id=%s ORDER BY created_at DESC LIMIT %s OFFSET %s", (org_id, limit, offset))
         rows = [dict(r) for r in cur.fetchall()]
         cur.close()
         con.close()
         return rows
     con = connect(db_path)
     if org_id is None:
-        rows = con.execute("SELECT id, created_at, filename, verdict, score FROM cases ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+        rows = con.execute("SELECT id, created_at, filename, verdict, score FROM cases ORDER BY created_at DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
     else:
-        rows = con.execute("SELECT id, created_at, filename, verdict, score FROM cases WHERE org_id=? ORDER BY created_at DESC LIMIT ?", (org_id, limit)).fetchall()
+        rows = con.execute("SELECT id, created_at, filename, verdict, score FROM cases WHERE org_id=? ORDER BY created_at DESC LIMIT ? OFFSET ?", (org_id, limit, offset)).fetchall()
     con.close()
     return [dict(r) for r in rows]
+
+
+def count_cases(db_path: Path, org_id: str | None = None) -> int:
+    if _pg_url():
+        con = _pg(); cur = con.cursor()
+        if org_id is None:
+            cur.execute("SELECT COUNT(*) FROM cases")
+        else:
+            cur.execute("SELECT COUNT(*) FROM cases WHERE org_id=%s", (org_id,))
+        n = int(cur.fetchone()[0]); cur.close(); con.close()
+        return n
+    con = connect(db_path)
+    if org_id is None:
+        row = con.execute("SELECT COUNT(*) AS n FROM cases").fetchone()
+    else:
+        row = con.execute("SELECT COUNT(*) AS n FROM cases WHERE org_id=?", (org_id,)).fetchone()
+    con.close()
+    return int(row["n"]) if row else 0
 
 
 def add_trusted_sender(db_path: Path, scope: str, email: str = "", domain: str = "", created_by: str = "") -> dict:
