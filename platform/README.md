@@ -21,14 +21,16 @@ I kept FastAPI for the backend because the existing Hold code and tests are alre
 
 | Area | Status | Notes |
 |---|---|---|
-| Multi-tenant API, roles, enrollment, reports, alerts, audit | **tested** | 8 platform tests, including cross-tenant reads/writes refused on every endpoint. |
-| Dashboard served | **tested in a real browser** | Checked in Chromium at 1440 desktop, 768 tablet and 390 phone widths in light and dark mode. All 6 tabs fit, no page overflow, buttons are 44px or taller, and login, refresh, resolve alert, save policy and create token show a status message. Fixed wrapped mobile tabs and the full-width device label field. Tested against a local server with seeded devices and alerts. Not tested on a physical phone. |
+| Multi-tenant API, roles, enrollment, reports, alerts, audit | **tested** | 11 platform tests, including cross-tenant reads/writes refused on every endpoint. |
+| Dashboard served | **tested in a real browser** | Hold navy/blue visual system with 7 tabs (Overview, Devices, Alerts, Policy, Setup, Integrations, Audit). All tabs fit at desktop and phone widths, buttons are 44px or taller, and actions show a popup message. Not tested on a physical phone. |
+| Integrations: Wazuh, Velociraptor, Suricata, Zeek, OpenSearch, webhook | **tested with real event samples; OpenSearch pull mock-tested** | Each source gets its own token. JSON and NDJSON ingest, severity mapping, alert creation, disable, audit and tenant isolation are tested. OpenSearch HTTPS query is tested with a mocked response; no live OpenSearch cluster was used. |
+| Platform owner backup export | **tested** | `GET /api/v1/backup` returns organisation, users without password hashes, devices, reports, alerts, integrations and audit as JSON. Owner only. Full database backup still needs `pg_dump`. |
 | Graph connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Microsoft 365 tenant. |
 | Gmail connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Google Workspace tenant. |
 | Mail scan using `hold.engine` | **mock-tested** | Local mock connector path tested. Live provider paths are untested. |
 | Docker Compose / Dockerfile | **untested** | Written and reviewed; Docker is not available in my workspace. |
 | Helm chart | **untested** | Written; Helm is not available in my workspace. |
-| OIDC/SAML SSO, webhooks/SIEM export, signed licence keys on the platform | **not implemented** | Documented gap. Sign-in is email + password; scrypt hashing and HMAC session tokens. |
+| OIDC/SAML SSO, signed licence keys on the platform | **not implemented** | Documented gap. Sign-in is email + password; scrypt hashing and HMAC session tokens. SIEM and log source ingest is available through the Integrations tab and `/api/v1/integrations`. |
 | File upload from agents | **not implemented** | Policy has `file_upload` (default false). Agents hash locally and run local ClamAV/YARA; when the flag is on, the Go agent reports `file_upload: not_implemented` and keeps files local. |
 
 ## Run with Docker Compose
@@ -136,9 +138,20 @@ helm install hold-platform platform/helm/hold-platform \
 
 Use `existingSecret` with keys `HOLD_PLATFORM_SECRET` and `HOLD_PLATFORM_DB_URL` in production. The chart is **untested** with Helm. It needs a reachable PostgreSQL database and an image built and pushed from `platform/Dockerfile`.
 
+## Run online (proper server, not only localhost)
+
+The main Hold app is already online at `https://hold-woad.vercel.app`. Hold Platform is the separate self-hosted fleet backend. It needs a server process and PostgreSQL. You can run it online in three ways:
+
+1. **Render Blueprint:** push this repo to GitHub, open Render, choose New Blueprint, and select the repo. Render reads the root `render.yaml`, builds `platform/Dockerfile`, creates a managed PostgreSQL database, and generates `HOLD_PLATFORM_SECRET`. Set `HOLD_PLATFORM_BASE_URL` to the Render URL, then set `HOLD_PLATFORM_BOOTSTRAP_ORG`, `HOLD_PLATFORM_BOOTSTRAP_OWNER_EMAIL`, `HOLD_PLATFORM_BOOTSTRAP_OWNER_NAME` and `HOLD_PLATFORM_BOOTSTRAP_OWNER_PASSWORD` so the first owner is created once on the empty database. Remove the bootstrap password after the first start.
+2. **Any Docker host or VPS:** run `docker compose -f platform/docker-compose.yml --env-file platform/.env up -d --build` behind HTTPS and a reverse proxy. Set `HOLD_PLATFORM_BASE_URL=https://your-domain`, `HOLD_PLATFORM_COOKIE_SECURE=1`, `HOLD_PLATFORM_TRUST_PROXY=1`.
+3. **Render/Railway/Fly with the included Dockerfile:** point the build at `platform/Dockerfile` and set `HOLD_PLATFORM_DB_URL` to a managed PostgreSQL URL.
+
+I have not deployed a live public platform instance because that needs a server or database account and a generated owner password. The blueprint and container are ready for that step. The desktop and mobile agents connect to the HTTPS URL you deploy and enroll with a one-time dashboard token.
+
 ## Backup and limits
 
-- Back up PostgreSQL with `pg_dump`; there is no built-in backup job yet.
+- Owners can download a JSON organisation backup from the dashboard Audit tab or `GET /api/v1/backup`. It excludes password hashes and mail secrets.
+- Back up PostgreSQL with `pg_dump` on a schedule, or use your cloud provider's automatic PostgreSQL backups, for full database and disaster recovery. There is no built-in scheduled `pg_dump` job in the container yet.
 - Mail credentials are encrypted with a key derived from `HOLD_PLATFORM_SECRET`. Changing or losing that secret makes saved mail credentials unreadable.
 - Run behind HTTPS. Agents enforce HTTPS for non-localhost servers.
 - See `platform/docs/update-signing.md`.

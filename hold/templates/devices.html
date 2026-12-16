@@ -7,7 +7,7 @@
     <div>
       <div class="kicker">Devices</div>
       <h1 class="st-25">Hold on the phone and on the computer.</h1>
-      <p class="sub st-26">Check incoming SMS, check a device, and report findings to a self-hosted Hold workspace. All Android APKs on this page are signed. Check the SHA-256 value after download.</p>
+      <p class="sub st-26">Check an email or message on iPhone, check incoming SMS on Android, and report device findings to a Hold platform server. Every Android APK on this page is a signed build. Check the SHA-256 value after download.</p>
     </div>
   </div>
 
@@ -19,9 +19,23 @@
           <h3>Hold Phone Guard 1.3</h3>
           <p class="wp-note">Reads incoming SMS with your permission and sends a HOLD or CHECK alert. Scans old SMS (last 30, last 100, last 7 days or all), watches for calls, listens on speaker to flag scam words, and checks an uploaded text transcript or audio recording. Email Guard connects your mailbox by IMAP over TLS and checks recent emails on the phone. Alerts can be deleted one by one and the lists have pages. It does not record the call line, send SMS or upload messages.</p>
           <p class="wp-note mt-8">SHA-256: <span class="mono">07f1189fa93d393a06a65b2f91b4855e7f76a80dd24d8f04214c51b9d99e5929</span></p>
-          <p class="wp-note mt-8">Signed build. Google Play Protect may warn about apps installed from a website. Tap More details, then Install anyway, and turn protection back on after install. An iPhone cannot install an Android APK; use the <a href="/message" class="accent">SMS and call check page</a> on iPhone.</p>
+          <p class="wp-note mt-8">Signed build. Google Play Protect may warn about apps installed from a website. Tap More details, then Install anyway, and turn protection back on after install. An iPhone cannot install an Android APK. Open the <a href="/ios" class="accent">Hold iPhone app</a> to check email and messages from your Home Screen.</p>
         </div>
         <a class="dl-link" href="/static/HoldPhoneGuard-1.3.apk" download>Download here</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="st-5">
+    <div class="sec-head"><span class="num">01b</span><h2>iPhone app</h2><span class="tail">Works today on iOS</span></div>
+    <div class="panel">
+      <div class="dl-row">
+        <div class="dl-info">
+          <h3>Hold for iPhone (Home Screen web app)</h3>
+          <p class="wp-note">Open Hold on your iPhone, tap Share, then Add to Home Screen. The app icon opens a dark phone layout. You can upload an .eml file or paste a full email, paste an SMS or call transcript, and open your team workspace. It works on iOS 16 or newer with no Mac or Apple certificate.</p>
+          <p class="wp-note mt-8">Apple blocks apps from reading the SMS inbox, recording calls, scanning installed apps, or deep-scanning the phone. A native limited agent is in the repo and needs a Mac with Xcode plus an Apple Developer certificate to install on a real phone.</p>
+        </div>
+        <a class="dl-link" href="/ios">Open iPhone app</a>
       </div>
     </div>
   </section>
@@ -47,8 +61,8 @@
         </div>
         <div class="dl-row">
           <div class="dl-info">
-            <h4>Windows and macOS</h4>
-            <p class="wp-note">Build files and an installer template are in the repository. No ready build is published yet. The iOS client source is also in the repository and is not built.</p>
+            <h4>Windows, macOS and native iOS</h4>
+            <p class="wp-note">The Go desktop agent is tested on Linux. Windows MSI and macOS PKG build workflows exist but are not signed yet. The native iOS agent needs a Mac with Xcode and an Apple Developer certificate. For iPhone today, use the Home Screen app above. Only signed builds should go on staff devices.</p>
           </div>
           <a class="dl-link" href="https://github.com/Ifenuel/hold/tree/master/agents" rel="noopener">View source</a>
         </div>

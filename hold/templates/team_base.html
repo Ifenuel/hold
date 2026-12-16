@@ -30,6 +30,7 @@
       <a href="/team/suppliers" class="{% if p.startswith('/team/suppliers') or p.startswith('/suppliers') %}on{% endif %}"{% if p.startswith('/team/suppliers') %} aria-current="page"{% endif %}>Suppliers</a>
       <a href="/team/watches" class="{% if p.startswith('/team/watches') %}on{% endif %}"{% if p.startswith('/team/watches') %} aria-current="page"{% endif %}>Watches</a>
       <a href="/team/members" class="{% if p.startswith('/team/members') %}on{% endif %}"{% if p.startswith('/team/members') %} aria-current="page"{% endif %}>Team</a>
+      {% if can_manage %}<a href="/team/audit" class="{% if p.startswith('/team/audit') %}on{% endif %}"{% if p.startswith('/team/audit') %} aria-current="page"{% endif %}>Audit &amp; backup</a>{% endif %}
       <a href="/team/settings" class="{% if p.startswith('/team/settings') or p.startswith('/team/keys') %}on{% endif %}"{% if p.startswith('/team/settings') %} aria-current="page"{% endif %}>Settings</a>
     </nav>
     <div class="ws-user">
@@ -56,6 +57,7 @@
         <a href="/team/suppliers" class="{% if p.startswith('/team/suppliers') or p.startswith('/suppliers') %}on{% endif %}">Suppliers</a>
         <a href="/team/watches" class="{% if p.startswith('/team/watches') %}on{% endif %}">Watches</a>
         <a href="/team/members" class="{% if p.startswith('/team/members') %}on{% endif %}">Team</a>
+        {% if can_manage %}<a href="/team/audit" class="{% if p.startswith('/team/audit') %}on{% endif %}">Audit &amp; backup</a>{% endif %}
         <a href="/team/settings" class="{% if p.startswith('/team/settings') or p.startswith('/team/keys') %}on{% endif %}">Settings</a>
       </nav>
       <div class="wd-user">

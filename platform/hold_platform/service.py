@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
-from .db import (Alert, AuditLog, Device, DeviceReport, EnrollmentToken, Org, Policy, User,
+from .db import (Alert, AuditLog, Device, DeviceReport, EnrollmentToken, Integration, Org, Policy, User,
                  now_iso, new_id)
 
 
@@ -34,6 +34,18 @@ class PlatformService:
               target: str = "", detail: dict | None = None, ip: str = "") -> None:
         session.add(AuditLog(org_id=org_id, actor_type=actor_type, actor_id=actor_id,
                              action=action, target=target, detail=detail or {}, ip=ip))
+
+    def ensure_bootstrap_owner(self) -> dict | None:
+        """Create the first owner from environment values on a fresh online database."""
+        from .db import Org
+        if not (self.settings.bootstrap_org and self.settings.bootstrap_owner_email and self.settings.bootstrap_owner_password):
+            return None
+        with self.Session() as s:
+            existing = s.scalar(select(Org).limit(1))
+            if existing:
+                return None
+        return self.create_org(self.settings.bootstrap_org, self.settings.bootstrap_owner_email,
+                               self.settings.bootstrap_owner_password, self.settings.bootstrap_owner_name)
 
     # --- organisations and users ---
     def create_org(self, name: str, admin_email: str, admin_password: str, admin_name: str = "") -> dict:
@@ -328,6 +340,145 @@ class PlatformService:
             return [{"id": a.id, "org_id": a.org_id, "actor_type": a.actor_type, "actor_id": a.actor_id,
                      "action": a.action, "target": a.target, "detail": a.detail, "ip": a.ip,
                      "created_at": a.created_at} for a in rows]
+
+    # --- integrations (Wazuh, Velociraptor, Suricata, Zeek, OpenSearch, webhook) ---
+    def _int_dict(self, row: Integration) -> dict:
+        return {"id": row.id, "org_id": row.org_id, "kind": row.kind, "name": row.name, "active": row.active,
+                "event_count": row.event_count, "last_event_at": row.last_event_at, "last_summary": row.last_summary,
+                "created_at": row.created_at}
+
+    def create_integration(self, org_id: str, actor_id: str, name: str, kind: str, config: dict | None = None) -> dict:
+        from .integrations import SUPPORTED_KINDS, validate_opensearch_config
+        from .mail.manager import encrypt_config
+        from .security import hash_token, new_token
+        kind = (kind or "").strip().lower()
+        if kind not in SUPPORTED_KINDS:
+            raise ServiceError("kind must be one of: " + ", ".join(SUPPORTED_KINDS) + ".", 422)
+        config = config or {}
+        if not isinstance(config, dict):
+            raise ServiceError("config must be an object.", 422)
+        try:
+            if kind == "opensearch":
+                config = validate_opensearch_config(config)
+            else:
+                config = {k: str(v)[:500] for k, v in config.items()}
+        except ValueError as exc:
+            raise ServiceError(str(exc), 422)
+        token = new_token("hx_int")
+        with self.Session() as s:
+            row = Integration(org_id=org_id, kind=kind, name=(name or kind)[:120], token_hash=hash_token(token),
+                              config_enc=encrypt_config(config, self.settings.secret))
+            s.add(row)
+            s.flush()
+            self.audit(s, org_id, "user", actor_id, "integration.created", row.id, {"kind": kind, "name": row.name})
+            s.commit()
+            out = self._int_dict(row)
+            out["token"] = token
+            return out
+
+    def list_integrations(self, org_id: str) -> list[dict]:
+        with self.Session() as s:
+            rows = s.scalars(select(Integration).where(Integration.org_id == org_id, Integration.active == True)  # noqa: E712
+                             .order_by(Integration.created_at.desc())).all()
+            return [self._int_dict(r) for r in rows]
+
+    def delete_integration(self, org_id: str, actor_id: str, integration_id: str) -> dict | None:
+        with self.Session() as s:
+            row = s.scalar(select(Integration).where(Integration.org_id == org_id, Integration.id == integration_id))
+            if not row:
+                return None
+            row.active = False
+            self.audit(s, org_id, "user", actor_id, "integration.disabled", row.id, {"kind": row.kind})
+            s.commit()
+            return self._int_dict(row)
+
+    def integration_from_token(self, token: str) -> dict | None:
+        from .security import hash_token
+        if not token:
+            return None
+        with self.Session() as s:
+            row = s.scalar(select(Integration).where(Integration.token_hash == hash_token(token), Integration.active == True))  # noqa: E712
+            if not row:
+                return None
+            out = self._int_dict(row)
+            out["config_enc"] = row.config_enc
+            return out
+
+    def ingest_integration(self, integration: dict, payload, actor_id: str = "", ip: str = "") -> dict:
+        from .integrations import parse_payload
+        events = parse_payload(integration.get("kind", ""), payload)
+        org_id = integration["org_id"]
+        now = now_iso()
+        created = []
+        with self.Session() as s:
+            row = s.scalar(select(Integration).where(Integration.id == integration["id"], Integration.org_id == org_id))
+            if not row or not row.active:
+                raise ServiceError("Integration is disabled or not found.", 404)
+            for ev in events:
+                sev = ev.get("severity", "medium")
+                title = (ev.get("title") or "Integration alert")[:300]
+                body = "%s Target: %s Source: %s." % (ev.get("body") or "", ev.get("target") or "unknown", ev.get("source") or row.kind)
+                a = Alert(org_id=org_id, device_id="", report_id="integration:" + row.id, severity=sev,
+                          title=title, body=body[:4000])
+                s.add(a)
+                s.flush()
+                created.append({"id": a.id, "severity": sev, "title": title})
+            if events:
+                row.event_count = int(row.event_count or 0) + len(events)
+                row.last_event_at = now
+                row.last_summary = (events[0].get("title") or "")[:300]
+            self.audit(s, org_id, "integration" if not actor_id else "user", actor_id or row.id,
+                       "integration.events_ingested", row.id,
+                       {"kind": row.kind, "received": len(events), "alerts_created": len(created)}, ip=ip)
+            s.commit()
+        return {"integration_id": integration["id"], "kind": integration["kind"], "received": len(events),
+                "alerts_created": len(created), "alerts": created}
+
+    def scan_integration(self, org_id: str, actor_id: str, integration_id: str, limit: int = 20) -> dict:
+        from .integrations import fetch_opensearch
+        from .mail.manager import decrypt_config
+        with self.Session() as s:
+            row = s.scalar(select(Integration).where(Integration.org_id == org_id, Integration.id == integration_id, Integration.active == True))  # noqa: E712
+            if not row:
+                raise ServiceError("Integration not found.", 404)
+            if row.kind != "opensearch":
+                raise ServiceError("Only OpenSearch integrations can be pulled from the server.", 422)
+            config = decrypt_config(row.config_enc, self.settings.secret)
+            integration = self._int_dict(row)
+        try:
+            data = fetch_opensearch(config, limit)
+        except Exception as exc:
+            raise ServiceError("OpenSearch scan failed: %s" % str(exc)[:200], 502)
+        return self.ingest_integration(integration, data, actor_id=actor_id)
+
+    def export_org(self, org_id: str, actor_id: str, ip: str = "") -> dict:
+        """Owner backup export of platform organisation data, without password hashes or secrets."""
+        with self.Session() as s:
+            org = s.scalar(select(Org).where(Org.id == org_id))
+            if not org:
+                raise ServiceError("Organisation not found.", 404)
+            users = s.scalars(select(User).where(User.org_id == org_id)).all()
+            devices = s.scalars(select(Device).where(Device.org_id == org_id)).all()
+            reports = s.scalars(select(DeviceReport).where(DeviceReport.org_id == org_id)).all()
+            alerts = s.scalars(select(Alert).where(Alert.org_id == org_id)).all()
+            self.audit(s, org_id, "user", actor_id, "org.backup.exported", org_id)
+            s.flush()
+            audits = s.scalars(select(AuditLog).where(AuditLog.org_id == org_id)).all()
+            integrations = s.scalars(select(Integration).where(Integration.org_id == org_id)).all()
+            pol = s.scalar(select(Policy).where(Policy.org_id == org_id))
+            s.commit()
+            return {
+                "version": 1, "exported_at": now_iso(),
+                "org": {"id": org.id, "name": org.name, "created_at": org.created_at},
+                "policy": {"settings": pol.settings if pol else {}, "version": pol.version if pol else 0},
+                "users": [{"id": u.id, "email": u.email, "name": u.name, "role": u.role, "active": u.active, "created_at": u.created_at} for u in users],
+                "devices": [self._device_dict(d) for d in devices],
+                "reports": [self._report_dict(r) for r in reports],
+                "alerts": [self._alert_dict(a) for a in alerts],
+                "integrations": [{k: v for k, v in self._int_dict(i).items()} for i in integrations],
+                "audit": [{"id": a.id, "actor_type": a.actor_type, "actor_id": a.actor_id, "action": a.action,
+                           "target": a.target, "detail": a.detail, "ip": a.ip, "created_at": a.created_at} for a in audits],
+            }
 
     def summary(self, org_id: str) -> dict:
         with self.Session() as s:

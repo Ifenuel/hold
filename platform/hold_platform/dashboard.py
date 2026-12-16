@@ -41,7 +41,12 @@ main{max-width:1120px;margin:0 auto;padding:20px 16px 64px}
 .tabs{display:flex;gap:4px;overflow-x:auto;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:14px;-webkit-overflow-scrolling:touch}
 .tabs button{flex:0 0 auto;min-height:44px;background:transparent;color:var(--muted);border:1px solid transparent;padding:8px 13px;white-space:nowrap}
 .tabs button:hover{background:var(--panel2);color:var(--text);border-color:transparent}
-.tabs button.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.tabs button.active{background:var(--blue);color:#fff;border-color:var(--blue);box-shadow:0 6px 16px rgba(36,66,245,.28)}
+.subhead{font-size:12.5px;color:var(--muted);margin:2px 0 12px}
+.chip-row{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.site-chip{font-size:11px;padding:3px 8px;border-radius:7px;border:1px solid var(--line2);color:var(--muted)}
+.danger-btn{background:var(--panel);color:var(--danger);border-color:var(--line2)}
+.danger-btn:hover{background:var(--soft-danger);border-color:var(--danger)}
 .inline-msg{font-size:13px;color:var(--muted);min-height:18px;margin:4px 0 8px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
@@ -83,8 +88,8 @@ tr:last-child td{border-bottom:0}
   .mark{width:30px;height:30px;font-size:15px}
   .who{width:100%;order:3;margin:0}
   main{padding:14px 12px 52px}
-  .tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible}
-  .tabs button{padding:8px 4px;text-align:center}
+  .tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:visible}
+  .tabs button{padding:8px 2px;text-align:center;font-size:12.5px}
   section{padding:14px}
   table,thead,tbody,tr,td{display:block;width:100%}
   thead{display:none}
@@ -96,8 +101,8 @@ tr:last-child td{border-bottom:0}
   .row .shrink button{width:100%}
 }
 @media(prefers-color-scheme:dark){
-  :root{--bg:#0B0E14;--panel:#121722;--panel2:#1A2130;--line:#273042;--line2:#3B465C;--text:#F3F5F9;--muted:#B1BAC9;--dim:#98A2B4;--blue:#2442F5;--blue2:#1731CC;--soft-blue:#1D2747;--danger:#FF9A90;--warn:#FFC45C;--ok:#6FE0A6;--soft-danger:#351A18;--soft-warn:#332712;--soft-ok:#122C20}
-  .topbar{background:rgba(11,14,20,.94)}
+  :root{--bg:#0D1626;--panel:#132139;--panel2:#182A46;--line:#263A57;--line2:#3A547A;--text:#F2F6FF;--muted:#B6C4DB;--dim:#93A7C9;--blue:#2442F5;--blue2:#1731CC;--soft-blue:#1D2B52;--danger:#FF948A;--warn:#FFC45C;--ok:#6FE0A6;--soft-danger:#351A18;--soft-warn:#332712;--soft-ok:#122C20}
+  .topbar{background:rgba(13,22,38,.94)}
   .toast{background:#0F3A27;border-color:#2F7B57;color:#E7F8EE}
   .toast.bad{background:#4A1714;border-color:#A94238;color:#FFE3E0}
   .pill.crit,.pill.high{border-color:#6A3530}.pill.medium{border-color:#6B5425}.pill.ok{border-color:#2E6B4C}
@@ -134,6 +139,7 @@ tr:last-child td{border-bottom:0}
       <button role="tab" data-tab="alerts" aria-selected="false" type="button">Alerts</button>
       <button role="tab" data-tab="policy" aria-selected="false" type="button">Policy</button>
       <button role="tab" data-tab="setup" aria-selected="false" type="button">Setup</button>
+      <button role="tab" data-tab="integrations" aria-selected="false" type="button">Integrations</button>
       <button role="tab" data-tab="audit" aria-selected="false" type="button">Audit</button>
     </div>
     <div id="msg" class="inline-msg" role="status"></div>
@@ -168,7 +174,40 @@ tr:last-child td{border-bottom:0}
         <p class="muted">Live Microsoft 365 and Google Workspace connections need tenant admin consent. Mock connections are for local tests only and are refused unless the server enables mock mail.</p>
       </section>
     </div>
-    <div id="tab-audit" class="hidden" role="tabpanel"><section><h2>Audit log</h2><p class="muted">Latest 200 entries.</p><div id="auditTable" class="muted">Loading…</div></section></div>
+    <div id="tab-integrations" class="hidden" role="tabpanel">
+      <section>
+        <h2>Log and telemetry sources</h2>
+        <p class="muted">Connect Wazuh, Velociraptor, Suricata, Zeek, OpenSearch or a custom webhook. Events become Hold alerts in the Alerts tab and actions are recorded in the audit log. Each source gets its own token.</p>
+        <div class="row">
+          <div><label for="intName">Name</label><input id="intName" type="text" maxlength="120" placeholder="Wazuh manager"></div>
+          <div><label for="intKind">Source type</label><select id="intKind">
+            <option value="wazuh">Wazuh</option><option value="velociraptor">Velociraptor</option>
+            <option value="suricata">Suricata (EVE JSON)</option><option value="zeek">Zeek (notice JSON)</option>
+            <option value="opensearch">OpenSearch / Elasticsearch pull</option><option value="webhook">Generic webhook</option>
+          </select></div>
+        </div>
+        <div id="osFields" class="row hidden" style="margin-top:10px">
+          <div><label for="osUrl">OpenSearch URL</label><input id="osUrl" type="url" placeholder="https://opensearch.company.com:9200"></div>
+          <div><label for="osIndex">Index pattern</label><input id="osIndex" type="text" value="logs-*" maxlength="120"></div>
+          <div><label for="osQuery">Search query</label><input id="osQuery" type="text" value="*" maxlength="500"></div>
+        </div>
+        <div id="osAuth" class="row hidden" style="margin-top:10px">
+          <div><label for="osUser">Username (optional)</label><input id="osUser" type="text" autocomplete="off" maxlength="200"></div>
+          <div><label for="osPass">Password (optional)</label><input id="osPass" type="password" autocomplete="new-password" maxlength="500"></div>
+        </div>
+        <p><button id="createIntBtn" type="button">Create source</button></p>
+        <div id="intOut"></div>
+        <p class="muted">Send events to <code>POST /api/v1/integrations/{id}/ingest</code> with header <code>Authorization: Bearer hx_int_...</code>. OpenSearch sources can also be pulled with Scan now.</p>
+      </section>
+      <section><h2>Connected sources</h2><div id="intList" class="muted">Loading…</div></section>
+    </div>
+    <div id="tab-audit" class="hidden" role="tabpanel"><section>
+      <div class="audit-head" style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+        <div><h2>Audit log</h2><p class="muted" style="margin:0 0 10px">Latest 200 entries from this organization only.</p></div>
+        <button id="backupBtn" class="ghost small" type="button">Download backup JSON</button>
+      </div>
+      <div id="auditTable" class="muted">Loading…</div>
+    </section></div>
   </main>
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -178,8 +217,9 @@ let token = sessionStorage.getItem("hold_token") || "";
 let me = null;
 let currentPolicy = null;
 let enrollToken = "";
+let integrationToken = "";
 let toastTimer = null;
-const TABS = ["overview","devices","alerts","policy","setup","audit"];
+const TABS = ["overview","devices","alerts","policy","setup","integrations","audit"];
 const POLICY_LABELS = {
   scan_files:"Scan files (SHA-256; local engines)", file_upload:"Allow file upload", clamav:"ClamAV local scan", yara:"YARA local scan",
   check_installed_apps:"Installed app inventory", sms_module:"SMS module (Android optional)", quarantine_mail:"Quarantine risky mail",
@@ -299,9 +339,55 @@ async function loadAudit(){
   $("#auditTable").innerHTML = '<table><thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th></tr></thead><tbody>' +
     rows.map(a=>`<tr><td data-label="Time">${esc(a.created_at)}</td><td data-label="Actor">${esc(a.actor_type)}:${esc(a.actor_id)}</td><td data-label="Action">${esc(a.action)}</td><td data-label="Target">${esc(a.target)}</td></tr>`).join("") + '</tbody></table>';
 }
+async function loadIntegrations(){
+  const r = await api("/api/v1/integrations"); const rows = r.integrations || [];
+  if(!rows.length){ $("#intList").innerHTML = '<p class="muted">No sources connected yet.</p>'; return; }
+  $("#intList").innerHTML = rows.map(i=>`<div class="item">
+    <div class="head"><span class="pill">${esc(i.kind)}</span><strong>${esc(i.name||i.id)}</strong><span class="muted">${esc(i.event_count||0)} events · last ${esc(i.last_event_at||"never")}</span></div>
+    <div class="body">${esc(i.last_summary||"No events received yet.")}</div>
+    <div class="chip-row"><span class="site-chip">POST /api/v1/integrations/${esc(i.id)}/ingest</span></div>
+    <div class="actions">${i.kind==="opensearch"?`<button class="small" type="button" data-scan-int="${esc(i.id)}">Scan now</button> `:""}<button class="small danger-btn" type="button" data-del-int="${esc(i.id)}">Disable</button></div></div>`).join("");
+}
+async function createIntegration(){
+  const kind = $("#intKind").value;
+  const body = {name:$("#intName").value.trim(), kind, config:{}};
+  if(kind==="opensearch"){
+    body.config = {url:$("#osUrl").value.trim(), index:$("#osIndex").value.trim(), query:$("#osQuery").value.trim(), username:$("#osUser").value.trim(), password:$("#osPass").value};
+  }
+  const btn=$("#createIntBtn"); btn.disabled=true; btn.textContent="Creating…"; $("#intOut").innerHTML="";
+  try{
+    const r=await api("/api/v1/integrations",{method:"POST",body:JSON.stringify(body)});
+    const it=r.integration; integrationToken=it.token;
+    $("#intOut").innerHTML=`<label>Integration token for ${esc(it.name||it.kind)} (shown once)</label><div class="tokenbox">${esc(it.token)}</div><p><button class="ghost small" type="button" data-copy-token="integration">Copy token</button> <span class="muted">Send it as Authorization: Bearer on event POSTs.</span></p>`;
+    $("#intName").value=""; $("#osPass").value="";
+    toast("Integration created."); await loadIntegrations();
+  }catch(e){ toast(e.message,true); }
+  finally{ btn.disabled=false; btn.textContent="Create source"; }
+}
+async function scanIntegration(id, btn){
+  btn.disabled=true; btn.textContent="Scanning…";
+  try{ const r=await api(`/api/v1/integrations/${encodeURIComponent(id)}/scan`,{method:"POST"}); toast("Scan done: "+r.alerts_created+" alert(s) from "+r.received+" event(s)."); await loadIntegrations(); await loadAlerts(); await loadSummary(); await loadAudit(); }
+  catch(e){ toast(e.message,true); btn.disabled=false; btn.textContent="Scan now"; }
+}
+async function disableIntegration(id, btn){
+  btn.disabled=true; btn.textContent="Disabling…";
+  try{ await api(`/api/v1/integrations/${encodeURIComponent(id)}`,{method:"DELETE"}); toast("Integration disabled."); await loadIntegrations(); await loadAudit(); }
+  catch(e){ toast(e.message,true); btn.disabled=false; btn.textContent="Disable"; }
+}
+async function downloadBackup(){
+  const btn=$("#backupBtn"); btn.disabled=true; btn.textContent="Preparing…";
+  try{
+    const res=await fetch("/api/v1/backup",{headers:{Authorization:"Bearer "+token}});
+    if(!res.ok){ let data={}; try{data=await res.json();}catch(e){} throw new Error(data.detail||("HTTP "+res.status)); }
+    const blob=await res.blob(); const url=URL.createObjectURL(blob); const a=document.createElement("a");
+    a.href=url; a.download="hold-platform-backup.json"; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    toast("Backup downloaded."); await loadAudit();
+  }catch(e){ toast(e.message,true); }
+  finally{ btn.disabled=false; btn.textContent="Download backup JSON"; }
+}
 async function loadAll(){
   msg("Loading…");
-  try { await Promise.all([loadSummary(), loadDevices(), loadAlerts(), loadPolicy(), loadMail(), loadAudit()]); msg(""); }
+  try { await Promise.all([loadSummary(), loadDevices(), loadAlerts(), loadPolicy(), loadMail(), loadIntegrations(), loadAudit()]); msg(""); }
   catch(e){ msg(e.message); toast(e.message, true); }
 }
 $("#loginForm").addEventListener("submit", e=>{ e.preventDefault(); login(); });
@@ -309,11 +395,16 @@ $("#logoutBtn").onclick = logout;
 $("#refreshBtn").onclick = async ()=>{ await loadAll(); toast("Dashboard refreshed."); };
 $("#savePolicyBtn").onclick = savePolicy;
 $("#createEnrollBtn").onclick = createEnroll;
+$("#createIntBtn").onclick = createIntegration;
+$("#backupBtn").onclick = downloadBackup;
+$("#intKind").addEventListener("change", ()=>{ const os = $("#intKind").value === "opensearch"; $("#osFields").classList.toggle("hidden", !os); $("#osAuth").classList.toggle("hidden", !os); });
 $("#tabs").addEventListener("click", e=>{ const b = e.target.closest("button[data-tab]"); if(b) setTab(b.dataset.tab); });
 document.addEventListener("click", e=>{
   const r = e.target.closest("[data-resolve]"); if(r){ resolveAlert(r.dataset.resolve, r); return; }
   const s = e.target.closest("[data-scan-mail]"); if(s){ scanMail(s.dataset.scanMail, s); return; }
-  const c = e.target.closest("[data-copy-token]"); if(c){ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(enrollToken).then(()=>toast("Token copied."), ()=>toast("Copy failed. Select and copy it.", true)); } else { toast("Select and copy the token.", true); } }
+  const si = e.target.closest("[data-scan-int]"); if(si){ scanIntegration(si.dataset.scanInt, si); return; }
+  const di = e.target.closest("[data-del-int]"); if(di){ disableIntegration(di.dataset.delInt, di); return; }
+  const c = e.target.closest("[data-copy-token]"); if(c){ if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(c.dataset.copyToken==="integration"?integrationToken:enrollToken).then(()=>toast("Token copied."), ()=>toast("Copy failed. Select and copy it.", true)); } else { toast("Select and copy the token.", true); } }
 });
 if(token) showApp();
 </script>

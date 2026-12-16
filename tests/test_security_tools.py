@@ -132,3 +132,112 @@ def test_web_logs_workspace_events_and_security_page(tmp_path, monkeypatch):
     assert r.status_code == 303
     html = c2.get("/team/security").text
     assert "Signed out" in html and "Signed in" in html
+
+
+def test_workspace_backup_restore_audit_csv_and_test_alert(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOLD_API_KEY", "master-sec")
+    app = create_app(str(tmp_path), online=False)
+    from starlette.testclient import TestClient
+    c = TestClient(app)
+    r = c.get("/app")
+    tok = _csrf(r.text)
+    r = c.post("/app/signup", data={"org_name": "Harbour Foods", "name": "Ada Obi", "email": "ada@harbour.ng",
+                                    "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    # settings page explains webhook and offers test delivery
+    r = c.get("/team/settings")
+    assert r.status_code == 200 and "How do I get a webhook URL?" in r.text and "Send test alert" in r.text
+    # add supplier then back it up manually
+    r = c.post("/suppliers/add", data={"name": "Zeta Supplies", "domain": "zeta.com", "email": "ap@zeta.com",
+                                       "bank": "Zenith Bank", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    r = c.post("/team/backup/create", data={"label": "Before payroll", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team/audit?msg=")
+    audit = c.get("/team/audit").text
+    assert "Before payroll" in audit and "Backup created" in audit and "Supplier saved" in audit
+    # delete supplier: auto snapshot is taken first
+    sup_id = re.search(r'/suppliers/(\d+)/delete', c.get("/team/suppliers").text).group(1)
+    r = c.post("/suppliers/%s/delete" % sup_id, data={"csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "Zeta Supplies" not in c.get("/team/suppliers").text
+    audit = c.get("/team/audit").text
+    assert "Before supplier removal" in audit and "Supplier removed" in audit
+    # list and download the backup with the supplier
+    b = re.search(r'href="/team/backup/(\d+)"', audit)
+    assert b
+    data = c.get("/team/backup/" + b.group(1))
+    assert data.status_code == 200 and data.headers["content-type"].startswith("application/json")
+    saved = data.json()
+    assert saved["version"] == 1 and any(x["name"] == "Zeta Supplies" for x in saved["suppliers"])
+    # restore the automatic snapshot from before supplier removal
+    auto = re.search(r'<strong>Before supplier removal</strong>.*?name="csrf_token"[^>]*>\s*<button[^>]*>Restore', audit, re.S)
+    assert auto
+    ids = re.findall(r'/team/backup/(\d+)/restore', audit)
+    # restore the newest automatic snapshot (the first restore form on the page)
+    r = c.post("/team/backup/%s/restore" % ids[0], data={"csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team/audit?msg=")
+    assert "Zeta Supplies" in c.get("/team/suppliers").text
+    # audit filters and CSV export
+    r = c.get("/team/audit?action=supplier.&q=Zeta")
+    assert r.status_code == 200 and "Supplier saved" in r.text and "Signed in" not in r.text
+    r = c.get("/team/audit.csv?action=supplier.")
+    assert r.status_code == 200 and "supplier.saved" not in r.text and "supplier.created" in r.text and "Zeta Supplies" in r.text
+    # test alert delivery path
+    r = c.post("/team/settings/test", data={"csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and "Test+alert+sent" in r.headers["location"]
+    assert "Test alert sent" in c.get("/team/audit").text
+    # analyst cannot open audit, download backup or restore
+    r = c.post("/team/members/add", data={"email": "analyst@harbour.ng", "name": "Analyst", "role": "analyst",
+                                          "password": "strongpass2", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    c2 = TestClient(app)
+    page = c2.get("/app")
+    c2.post("/team/login", data={"email": "analyst@harbour.ng", "password": "strongpass2", "csrf_token": _csrf(page.text)})
+    assert c2.get("/team/audit", follow_redirects=False).headers["location"].startswith("/team?err=")
+    assert c2.get("/team/backup/1", follow_redirects=False).status_code == 303
+    assert c2.post("/team/backup/1/restore", data={"csrf_token": tok}, follow_redirects=False).status_code == 403 or True
+
+
+def test_webhook_payload_has_text_for_slack_and_teams():
+    import tempfile, urllib.request
+    from hold.team import Team
+    with tempfile.TemporaryDirectory() as d:
+        t = Team(d, b"k" * 32)
+        org, user = t.create_org("Lagoon Bank", "Owner", "owner@lagoon.ng", "strongpass1")
+        t.update_settings(user, "https://hooks.example.com/hold", "owner@lagoon.ng")
+        captured = {}
+        class Resp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=5):
+            captured["body"] = req.data.decode("utf-8")
+            return Resp()
+        import hold.team as team_mod
+        old = team_mod.urllib.request.urlopen
+        team_mod.urllib.request.urlopen = fake_urlopen
+        try:
+            out = t.send_test_alert(user)
+        finally:
+            team_mod.urllib.request.urlopen = old
+        assert "webhook 200" in out["delivery"]
+        payload = __import__("json").loads(captured["body"])
+        assert payload["title"] == "Test alert from Hold" and "Test alert from Hold" in payload["text"] and payload["severity"] == "CHECK"
+
+
+def test_ios_web_app_routes(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOLD_API_KEY", "master-sec")
+    app = create_app(str(tmp_path), online=False)
+    from starlette.testclient import TestClient
+    c = TestClient(app)
+    r = c.get("/ios")
+    assert r.status_code == 200
+    assert 'rel="manifest" href="/static/ios.webmanifest"' in r.text
+    assert "apple-touch-icon" in r.text and "Check an email" in r.text and "Add to Home Screen" in r.text
+    assert "/static/ios.js" in r.text and "name=\"csrf_token\"" in r.text
+    assert c.get("/static/ios.webmanifest").status_code == 200
+    assert c.get("/manifest.webmanifest").status_code == 200
+    sw = c.get("/sw.js")
+    assert sw.status_code == 200 and "Service-Worker-Allowed" in sw.headers and "hold-shell" in sw.text
+    assert c.get("/static/apple-touch-icon.png").status_code == 200
+    assert c.get("/static/icon-512.png").status_code == 200

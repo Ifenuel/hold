@@ -5,34 +5,73 @@
   <div>
     <div class="wph-eyebrow">Workspace controls</div>
     <h1>Settings</h1>
-    <p class="wph-sub">Choose where alerts go and see the plan for this workspace.</p>
+    <p class="wph-sub">Choose where alerts go, test delivery, and protect your workspace data.</p>
   </div>
   <div class="ws-meta"><span class="chip">{{ org.id }}</span></div>
 </div>
 
 <div class="team-two">
   <div class="ws-panel">
-    <h2>Alerts delivery</h2>
-    <p class="wp-sub">Every HOLD or CHECK alert is posted to your webhook if one is set.</p>
+    <h2>Alert delivery</h2>
+    <p class="wp-sub">Every HOLD or CHECK alert is saved in this workspace. Email is the default delivery. A webhook sends a copy to Slack, Teams, or your own system.</p>
     <form method="post" action="/team/settings" class="ws-stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <div><label for="webhook">Webhook URL (optional)</label><input id="webhook" type="text" name="webhook_url" value="{{ org.webhook_url or '' }}" placeholder="https://hooks.example.com/hold"></div>
-      <div><label for="alert_email">Alert email on record</label><input id="alert_email" type="email" name="alert_email" value="{{ org.alert_email or '' }}" placeholder="security@company.com"></div>
-      <div><button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Save settings</button></div>
+      <div>
+        <label for="alert_email">Alert email</label>
+        <input id="alert_email" type="email" name="alert_email" value="{{ org.alert_email or '' }}" placeholder="security@company.com" autocomplete="email">
+        <p class="field-help">Hold emails you here when a check returns HOLD or CHECK. Your account email is used by default.</p>
+      </div>
+      <div>
+        <label for="webhook">Webhook URL <span class="opt-tag">optional add-on</span></label>
+        <input id="webhook" type="url" name="webhook_url" value="{{ org.webhook_url or '' }}" placeholder="https://hooks.slack.com/services/..." autocomplete="off">
+        <p class="field-help">Used only when you want alerts in a team chat, ticket tool, or your own server. Leave it empty if email alerts are enough for you.</p>
+      </div>
+      <details class="help-box">
+        <summary>How do I get a webhook URL?</summary>
+        <div class="help-body">
+          <p><strong>Slack:</strong> open your Slack workspace, go to Apps, add the Incoming Webhooks app, choose the alert channel, then copy the URL that starts with <code>https://hooks.slack.com/services/</code>.</p>
+          <p><strong>Microsoft Teams:</strong> open the channel menu, choose Workflows, use the template that posts to a channel when a webhook request is received, then copy the URL it gives you.</p>
+          <p><strong>Zapier, Make or n8n:</strong> create a webhook trigger, copy its URL, and connect it to email, a ticket, or a phone alert.</p>
+          <p><strong>Your own server:</strong> give an HTTPS address that accepts a JSON POST. Hold sends the alert title, body, severity, case link, and a plain <code>text</code> field.</p>
+          <p class="m-note">Keep the URL private. Anyone with it can post messages to that destination. You can replace the URL here at any time.</p>
+        </div>
+      </details>
+      <div class="settings-actions">
+        <button class="btn primary" type="submit" {% if not can_manage %}disabled{% endif %}>Save settings</button>
+        <button class="btn" type="submit" formaction="/team/settings/test" formmethod="post" {% if not can_manage %}disabled{% endif %}>Send test alert</button>
+      </div>
     </form>
+    <p class="wp-note mt-12">The test button uses the saved settings. Save first if you changed a field.</p>
   </div>
-  <div class="ws-panel">
-    <h2>Daily usage</h2>
-    <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used today. The count resets the next day. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
-    <div class="mt-14">
-      <p class="ws-nav-label ws-subhead">Need more checks?</p>
-      <p class="team-note mt-4">Use the Email me button. Your workspace id is already in the message.</p>
-      <div class="flex-row">
-        <a class="btn primary small" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit%20for%20{{ org.id }}&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AWorkspace%20id%3A%20{{ org.id }}%0AOrganisation%3A%20{{ org.name }}%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20a%20day%3A%0AMembers%20needed%3A%0AAPI%20keys%20needed%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email me</a>
+
+  <div class="settings-side">
+    <div class="ws-panel">
+      <h2>Audit log and backup</h2>
+      <p class="wp-sub">Owners and admins can check every workspace action and restore a saved copy if something is removed by mistake.</p>
+      {% if can_manage %}
+      <div class="action-list">
+        <a class="action-link" href="/team/audit"><span>Open audit log and backups</span><span>{{ backups|length }} recent</span></a>
+      </div>
+      <p class="wp-note mt-12">Hold takes a safety snapshot before a supplier, watch, member, or alert setting change. Audit events cannot be edited or deleted from the dashboard.</p>
+      {% else %}
+      <p class="wp-note m-0">Only owners and admins can open this page.</p>
+      {% endif %}
+    </div>
+
+    <div class="ws-panel mt-16">
+      <h2>Daily usage</h2>
+      <p class="team-note">{{ usage.checks_used }} of {{ usage.checks_limit }} checks used today. The count resets the next day. {{ usage.members }} of {{ usage.members_limit }} members, {{ usage.suppliers }} of {{ usage.suppliers_limit }} suppliers, {{ usage.watches }} of {{ usage.watches_limit }} watches, {{ usage.api_keys }} of {{ usage.api_keys_limit }} API keys.</p>
+      <div class="mt-14">
+        <p class="ws-nav-label ws-subhead">Need more checks?</p>
+        <p class="team-note mt-4">Use the Email me button. Your workspace id is already in the message.</p>
+        <div class="flex-row">
+          <a class="btn primary small" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit%20for%20{{ org.id }}&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AWorkspace%20id%3A%20{{ org.id }}%0AOrganisation%3A%20{{ org.name }}%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20a%20day%3A%0AMembers%20needed%3A%0AAPI%20keys%20needed%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email me</a>
+        </div>
       </div>
     </div>
   </div>
 </div>
+
 <div class="ws-panel mt-16">
   <p class="wp-note">Signed in as {{ user.name }} ({{ user.email }}) · role {{ user.role }}. Team id {{ org.id }}.</p>
 </div>

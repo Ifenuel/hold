@@ -1,0 +1,37 @@
+databases:
+  - name: hold-platform-db
+    databaseName: hold
+    user: hold
+    plan: starter
+
+services:
+  - type: web
+    name: hold-platform
+    runtime: docker
+    dockerfilePath: ./platform/Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: HOLD_PLATFORM_SECRET
+        generateValue: true
+      - key: HOLD_PLATFORM_DB_URL
+        fromDatabase:
+          name: hold-platform-db
+          property: connectionString
+      - key: HOLD_PLATFORM_BASE_URL
+        sync: false
+      - key: HOLD_PLATFORM_COOKIE_SECURE
+        value: "1"
+      - key: HOLD_PLATFORM_TRUST_PROXY
+        value: "1"
+      - key: HOLD_PLATFORM_MAIL_ONLINE
+        value: "1"
+      - key: HOLD_PLATFORM_BOOTSTRAP_ORG
+        sync: false
+      - key: HOLD_PLATFORM_BOOTSTRAP_OWNER_EMAIL
+        sync: false
+      - key: HOLD_PLATFORM_BOOTSTRAP_OWNER_NAME
+        sync: false
+      - key: HOLD_PLATFORM_BOOTSTRAP_OWNER_PASSWORD
+        sync: false

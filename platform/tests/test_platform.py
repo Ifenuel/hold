@@ -278,5 +278,88 @@ def test_dashboard_served(platform):
         assert "Hold Platform" in r.text and 'id="loginBtn"' in r.text
         assert "/api/v1/auth/login" in r.text and "/api/v1/enrollment-tokens" in r.text
         assert 'id="enrollLabel" type="text"' in r.text
-        assert "grid-template-columns:repeat(3,minmax(0,1fr))" in r.text
+        assert "grid-template-columns:repeat(4,minmax(0,1fr))" in r.text
     assert c.get("/api/v1/summary").status_code == 401
+
+
+def test_parsers_for_security_sources():
+    from hold_platform import integrations as ig
+    w = ig.parse_wazuh({"rule": {"level": 12, "description": "Multiple login failures", "id": "5712"},
+                        "agent": {"name": "finance-pc"}, "data": {"srcip": "10.0.0.8"},
+                        "full_log": "Dec 16 sshd: failed password for root"})
+    assert len(w) == 1 and w[0]["severity"] == "critical" and "Multiple login failures" in w[0]["title"]
+    s = ig.parse_suricata([{"event_type": "alert", "alert": {"signature": "ET MALWARE C2", "severity": 1, "signature_id": 2024},
+                            "src_ip": "192.168.1.5", "dest_ip": "203.0.113.9"},
+                           {"event_type": "netflow", "src_ip": "192.168.1.5"}])
+    assert len(s) == 1 and s[0]["severity"] == "high" and "192.168.1.5" in s[0]["body"]
+    z = ig.parse_zeek({"notice": "Scan::Port_Scan", "src": "10.0.0.7", "dst": "10.0.0.1", "severity": "high"})
+    assert len(z) == 1 and z[0]["severity"] == "high" and "Port_Scan" in z[0]["title"]
+    v = ig.parse_velociraptor({"artifact": "Windows.Memory.Lsass", "client_id": "C.abc", "summary": "mimikatz dump detected"})
+    assert len(v) == 1 and v[0]["severity"] == "critical"
+    assert ig.parse_velociraptor({"artifact": "Windows.System.Info", "client_id": "C.abc", "summary": "uptime 4 days"}) == []
+    o = ig.parse_opensearch({"hits": {"hits": [{"_source": {"title": "Suspicious process", "severity": "high", "host": "srv-1"}}]}})
+    assert len(o) == 1 and o[0]["title"] == "Suspicious process" and o[0]["severity"] == "high"
+
+
+def test_integration_ingest_alerts_and_isolation(platform, monkeypatch):
+    c, ha, hb = platform["client"], platform["ha"], platform["hb"]
+    r = c.post("/api/v1/integrations", headers=ha, json={"name": "Wazuh manager", "kind": "wazuh"})
+    assert r.status_code == 201, r.text
+    it = r.json()["integration"]
+    assert it["token"].startswith("hx_int_")
+    url = "/api/v1/integrations/" + it["id"] + "/ingest"
+    # wrong token or wrong integration id refused
+    assert c.post(url, headers={"Authorization": "Bearer hx_int_wrong"}, json={}).status_code == 401
+    assert c.post(url.replace(it["id"], "int_other"), headers={"Authorization": "Bearer " + it["token"]}, json={}).status_code == 403
+    alert = {"rule": {"level": 13, "description": "Brute force root login", "id": "5712"},
+             "agent": {"name": "finance-pc"}, "data": {"srcip": "198.51.100.7"}}
+    r = c.post(url, headers={"Authorization": "Bearer " + it["token"]}, json=alert)
+    assert r.status_code == 200 and r.json()["alerts_created"] == 1 and r.json()["received"] == 1
+    alerts = c.get("/api/v1/alerts", headers=ha).json()["alerts"]
+    assert len(alerts) == 1 and alerts[0]["severity"] == "critical" and "Brute force root login" in alerts[0]["title"]
+    assert c.get("/api/v1/alerts", headers=hb).json()["alerts"] == []
+    audit = c.get("/api/v1/audit", headers=ha).json()["audit"]
+    assert any(a["action"] == "integration.events_ingested" for a in audit)
+    # NDJSON posting for Suricata/Zeek batches
+    r = c.post("/api/v1/integrations", headers=ha, json={"name": "Suricata sensor", "kind": "suricata"})
+    suri = r.json()["integration"]
+    nd = '{"event_type":"alert","alert":{"signature":"ET POLICY","severity":2}}\n{"event_type":"netflow"}\n'
+    r = c.post("/api/v1/integrations/%s/ingest" % suri["id"], headers={"Authorization": "Bearer " + suri["token"], "Content-Type": "application/x-ndjson"}, content=nd)
+    assert r.status_code == 200 and r.json()["received"] == 1
+    # OpenSearch config validation and pull scan using a mocked response
+    bad = c.post("/api/v1/integrations", headers=ha, json={"name": "Remote OS", "kind": "opensearch", "config": {"url": "http://203.0.113.10:9200"}})
+    assert bad.status_code == 422
+    r = c.post("/api/v1/integrations", headers=ha, json={"name": "Local OS", "kind": "opensearch",
+                                                       "config": {"url": "https://opensearch.example.com", "index": "logs-*", "username": "u", "password": "p"}})
+    assert r.status_code == 201, r.text
+    osi = r.json()["integration"]
+    from hold_platform import integrations as ig
+    monkeypatch.setattr(ig, "fetch_opensearch", lambda config, limit=20: {"hits": {"hits": [
+        {"_source": {"title": "OpenSearch suspicious login", "severity": "high", "host": "dc-1"}}]}})
+    r = c.post("/api/v1/integrations/%s/scan" % osi["id"], headers=ha)
+    assert r.status_code == 200 and r.json()["alerts_created"] == 1
+    # Disabling removes the token.
+    assert c.delete("/api/v1/integrations/" + it["id"], headers=ha).status_code == 200
+    assert c.post(url, headers={"Authorization": "Bearer " + it["token"]}, json=alert).status_code == 401
+    # Viewer cannot create or disable integrations.
+    svc = platform["svc"]
+    svc.create_user(platform["a"]["org_id"], platform["a"]["user_id"], "viewer@alpha.test", "Viewer", "viewer", "ViewerPass#1234")
+    h = c.post("/api/v1/auth/login", json={"email": "viewer@alpha.test", "password": "ViewerPass#1234"}).json()["token"]
+    hv = {"Authorization": "Bearer " + h}
+    assert c.post("/api/v1/integrations", headers=hv, json={"name": "x", "kind": "wazuh"}).status_code == 403
+    assert c.get("/api/v1/integrations", headers=hv).status_code == 200
+
+
+def test_platform_backup_export_owner_only(platform):
+    c, ha, hb = platform["client"], platform["ha"], platform["hb"]
+    r = c.get("/api/v1/backup", headers=ha)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["org"]["name"] == "Alpha Ltd" and data["policy"]["version"] >= 1
+    assert data["users"] and "password_hash" not in data["users"][0] and "password_salt" not in data["users"][0]
+    assert any(a["action"] == "org.backup.exported" for a in data["audit"])
+    assert c.get("/api/v1/backup", headers=hb).json()["org"]["name"] == "Beta Ltd"
+    svc = platform["svc"]
+    svc.create_user(platform["a"]["org_id"], platform["a"]["user_id"], "admin@alpha.test", "Admin", "admin", "AdminPass#1234")
+    h = c.post("/api/v1/auth/login", json={"email": "admin@alpha.test", "password": "AdminPass#1234"}).json()["token"]
+    assert c.get("/api/v1/backup", headers={"Authorization": "Bearer " + h}).status_code == 403

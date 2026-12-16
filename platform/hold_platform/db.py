@@ -150,6 +150,21 @@ class MailScan(Base):
     created_at: Mapped[str] = mapped_column(String(32), default=now_iso)
 
 
+class Integration(Base):
+    __tablename__ = "integrations"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: new_id("int"))
+    org_id: Mapped[str] = mapped_column(String(64), index=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), default="")
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    config_enc: Mapped[str] = mapped_column(Text, default="")
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    event_count: Mapped[int] = mapped_column(Integer, default=0)
+    last_event_at: Mapped[str] = mapped_column(String(32), default="")
+    last_summary: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[str] = mapped_column(String(32), default=now_iso)
+
+
 def make_engine(database_url: str):
     connect_args = {}
     if database_url.startswith("sqlite"):

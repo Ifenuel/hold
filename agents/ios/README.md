@@ -1,6 +1,10 @@
 # Hold Agent for iOS (limited client)
 
-This is a **limited** iOS client. Apple does not let third-party apps scan installed apps, the file system, or deep device state. This client does only:
+**Use Hold on iPhone today without a Mac:** open `https://hold-woad.vercel.app/ios` in Safari, tap Share, then Add to Home Screen. That web app checks email files, pasted email, SMS and call transcripts. It has its own icon and dark phone layout. It does not need Xcode or an Apple certificate.
+
+The native Swift client below is a separate limited device-posture agent. It is not compiled or signed yet. Apple limits every iOS app: no SMS inbox read, no call audio, no installed-app scan, no deep file scan.
+
+This native client is limited. Apple does not let third-party apps scan installed apps, the file system, or deep device state. This client does only:
 
 - OS version baseline check (iOS 16.0 or newer is the Hold baseline).
 - Passcode / Face ID / Touch ID check through LocalAuthentication.

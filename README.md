@@ -100,7 +100,8 @@ Open `/team` to create a workspace or sign in. A team gets one workspace with:
 
 - Members and roles: owner, admin, analyst and viewer.
 - Shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and domain watches.
-- A settings page for the webhook, alert email and workspace ID.
+- **Settings, audit log and backup:** `/team/settings` explains the optional webhook add-on (where to get a Slack, Teams or Discord webhook URL, or your own receiver) and has a Send test alert button. Owners and admins get an Audit & backup page at `/team/audit` with filters, CSV export, encrypted workspace snapshots and restore. Hold saves a safety snapshot before a supplier removal, member removal, watch removal or settings change. The audit trail is hash-chained and also feeds the Sigma insider rules.
+- A workspace ID badge on the settings page for support and licence upgrades.
 - A team API at `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the deployment owner's master key also works for the public API. Optional fields `expected_account`, `expected_bank` and `expected_domain` compare payment details with what the caller expects. The response includes the verdict, score, findings, case ID, report JSON URL, evidence PDF URL and checks left.
 
 The public API also supports:
@@ -118,12 +119,15 @@ Every form carries a one-time token in a cookie and a hidden field. A post witho
 
 Hold Platform is a self-hosted backend and fleet console for businesses that want to run their own device and mail protection.
 
-- **Platform backend and dashboard:** multi-tenant organisations, roles, one-time device enrolment, policy versioning, report upload, risk scoring, alerts, audit log and Microsoft 365 / Google Workspace mail connectors that reuse the Hold email engine. It ships with Docker Compose and a Helm chart. The dashboard has six tabs (Overview, Devices, Alerts, Policy, Setup, Audit), light and dark themes, and layouts for desktop and phone widths.
+- **Platform backend and dashboard:** multi-tenant organisations, roles, one-time device enrolment, policy versioning, report upload, risk scoring, alerts, audit log and Microsoft 365 / Google Workspace mail connectors that reuse the Hold email engine. It ships with Docker Compose, a Helm chart and a `render.yaml` blueprint for online deployment. The dashboard has seven tabs (Overview, Devices, Alerts, Policy, Setup, Integrations, Audit) in the Hold navy and blue design, with layouts for desktop and phone widths.
+- **Integrations built in:** Wazuh, Velociraptor, Suricata EVE, Zeek notice, OpenSearch search results and a generic webhook. Each source gets its own token and posts events to `/api/v1/integrations/{id}/ingest`; Hold maps severity, creates alerts and writes the audit log. OpenSearch can also be pulled on demand over HTTPS. Owners can export an organisation backup from `/api/v1/backup`. The collectors still run on the customer's own network or endpoints; Hold Platform receives and analyses their events.
+- **Online deployment:** the main Hold app runs online at `https://hold-woad.vercel.app`. The separate Hold Platform backend is ready to run online on Render with the root `render.yaml` or on any Docker host with PostgreSQL. It is not tied to localhost; a public instance needs a server or database account and an owner password to launch.
 - **Android agent (Kotlin):** installed app and permission checks, risky combinations, patch level, developer mode and file SHA-256 hashing. An optional `sms` build adds SMS rules for managed or sideloaded builds; the standard build has no SMS permissions.
 - **Desktop agent (Go):** tested on Linux. Checks OS and kernel, packages, root and config permissions, hashes files locally and can run locally installed ClamAV and YARA when policy enables them.
-- **iOS limited client:** OS baseline, passcode and biometric check, managed-config presence, local link and message check and a message filter extension. It does not deep-scan the device.
+- **iPhone app (`/ios`):** installable Home Screen web app that works today on iOS with no Mac or certificate. Check an email from a file or pasted text, check an SMS or call transcript, and open the workspace. Apple blocks SMS inbox access, call recording, app scans and deep file scans, so the page says this plainly. A native limited iOS client is also in the repo; it builds only on a Mac with Xcode and an Apple certificate.
+- **Android Phone Guard and Android agent:** signed APKs on `/devices` with SHA-256 checksums. The Phone Guard reads incoming SMS with permission; the platform agent reports device checks to your workspace.
 
-Run steps and connector requirements are in [platform/README.md](platform/README.md) and [agents/README.md](agents/README.md). Builds from this repository are unsigned unless signing keys are configured. Treat unsigned builds as testing builds; do not deploy them to staff devices.
+Run steps and connector requirements are in [platform/README.md](platform/README.md) and [agents/README.md](agents/README.md). The published Android APKs are signed. Windows MSI, macOS PKG and native iOS builds are unsigned until their signing secrets are added; treat those as testing builds and do not deploy them to staff devices. The iPhone Home Screen app at `/ios` needs no signing.
 
 ## Free test and higher limits
 
@@ -224,9 +228,9 @@ Hold is one check in a workflow, not a final legal finding. When money is on the
 - Hold checks images for fake headers, scripts, bombs and appended programs. It does not prove that no hidden steganography exists.
 - Hold is not a full antivirus and does not stop file encryption or decrypt ransomware files. It also does not remove a running program, watch files in the background, verify UEFI firmware signatures or Secure Boot, or make a bit-level copy of a physical drive. Use managed endpoint protection, write blockers and tested backups for those jobs.
 - The mail gateway has no STARTTLS of its own. The server guard is read-only and does not patch software. The patient vault does not run its own scheduled backup service.
-- The Android Phone Guard reads SMS only after the user grants permission. It does not work on an iPhone, does not record live call audio and cannot listen to a call. The `/message` page and CLI check words a person pastes in.
+- The Android Phone Guard reads SMS only after the user grants permission. It does not run on an iPhone, does not record live call audio and cannot listen to a call. On iPhone, use the `/ios` Home Screen app, `/message` page or CLI to check pasted words or an uploaded email. Apple does not let App Store or Home Screen apps read the SMS inbox, record calls or deep-scan the phone.
 - Sender location is an estimate. A VPN, proxy, mobile network, webmail provider or mail host can hide the real location.
-- The platform backend, Docker and Helm files are in active use; run the test commands in [platform/README.md](platform/README.md) and check the dashboard on your own server before blocking live mail. The Android platform agent logic is unit-tested; check it on your own device before deploying.
+- The platform backend, Docker and Helm files are in active use; run the test commands in [platform/README.md](platform/README.md) and check the dashboard on your own server before blocking live mail. Wazuh, Velociraptor, Suricata, Zeek and OpenSearch parsing and ingest are tested with sample events; OpenSearch pull is mock-tested and no live OpenSearch cluster was used. The Android platform agent logic is unit-tested; check it on your own device before deploying.
 
 ## Sources
 

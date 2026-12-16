@@ -63,6 +63,11 @@ CREATE TABLE IF NOT EXISTS org_events (
     action TEXT NOT NULL, target TEXT DEFAULT '', meta TEXT DEFAULT '{}', ip TEXT DEFAULT '',
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS org_backups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, label TEXT DEFAULT '',
+    created_by TEXT DEFAULT '', created_at TEXT NOT NULL, size INTEGER DEFAULT 0,
+    auto INTEGER DEFAULT 0, data TEXT NOT NULL
+);
 """
 
 PG_SCHEMA = [
@@ -92,6 +97,10 @@ PG_SCHEMA = [
         actor_email TEXT DEFAULT '', actor_name TEXT DEFAULT '', actor_role TEXT DEFAULT '',
         action TEXT NOT NULL, target TEXT DEFAULT '', meta TEXT DEFAULT '{}', ip TEXT DEFAULT '',
         created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_backups (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, label TEXT DEFAULT '',
+        created_by TEXT DEFAULT '', created_at TEXT NOT NULL, size INTEGER DEFAULT 0,
+        auto INTEGER DEFAULT 0, data TEXT NOT NULL)""",
 ]
 
 
@@ -114,7 +123,7 @@ def _hash_pw(password: str, salt: bytes) -> bytes:
 
 
 _TEAM_TABLE_RE = re.compile(
-    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|suppliers)\b",
+    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers)\b",
     re.I,
 )
 
@@ -305,6 +314,17 @@ class Team:
             raise TeamError("Type a valid alert email or leave it empty.")
         self._write("UPDATE orgs SET webhook_url=?, alert_email=? WHERE id=?", (webhook_url, alert_email, actor["org_id"]))
 
+    def send_test_alert(self, actor: dict) -> dict:
+        self._require_manage(actor)
+        org = self.get_org(actor["org_id"])
+        if not org:
+            raise TeamError("Workspace not found.", 404)
+        if not (org.get("webhook_url") or org.get("alert_email")):
+            raise TeamError("Add an alert email, a webhook URL, or both first.")
+        alert = self.add_alert(actor["org_id"], "", "test", "CHECK", "Test alert from Hold",
+                               "This is a test alert from %s. HOLD and CHECK alerts follow the same path." % org.get("name", "your workspace"), deliver=True)
+        return {"alert": alert, "delivery": alert.get("delivery", "")}
+
     def _check_webhook_url(self, url: str) -> None:
         p = urllib.parse.urlparse(url)
         if p.scheme not in ("https", "http") or not p.hostname:
@@ -380,6 +400,9 @@ class Team:
     def _require_manage(self, actor: dict) -> None:
         if not actor or actor.get("role") not in MANAGE_ROLES:
             raise TeamError("Only an owner or admin can do this.", 403)
+
+    def require_manage(self, actor: dict) -> None:
+        self._require_manage(actor)
 
     def require_write(self, actor: dict) -> None:
         if not actor or actor.get("role") not in WRITE_ROLES:
@@ -580,6 +603,7 @@ class Team:
             delivery = self._send_webhook(org["webhook_url"], {
                 "event": "hold.alert", "org_id": org_id, "org_name": org.get("name", ""), "case_id": case_id,
                 "kind": kind, "severity": severity, "title": title, "body": body, "created_at": now,
+                "text": "[%s] %s\n%s%s" % (severity, title, body or "", ("\nhttps://hold-woad.vercel.app/case/%s" % case_id) if case_id else ""),
                 "report_url": "https://hold-woad.vercel.app/case/%s" % case_id if case_id else "",
             })
         if deliver and org and org.get("alert_email"):
@@ -675,9 +699,23 @@ class Team:
         event["sigma_matches"] = matched
         return event
 
-    def events(self, org_id: str, limit: int = 20, offset: int = 0) -> list[dict]:
-        rows = self._all("SELECT * FROM org_events WHERE org_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
-                         (org_id, int(limit), max(0, int(offset or 0))))
+    def _event_where(self, org_id: str, action_prefix: str = "", q: str = "") -> tuple[str, list]:
+        where = ["org_id=?"]
+        params: list = [org_id]
+        if action_prefix:
+            where.append("action LIKE ?")
+            params.append(action_prefix + "%")
+        q = (q or "").strip()[:100]
+        if q:
+            where.append("(action LIKE ? OR target LIKE ? OR actor_email LIKE ? OR actor_name LIKE ? OR meta LIKE ?)")
+            like = "%" + q + "%"
+            params.extend([like, like, like, like, like])
+        return " AND ".join(where), params
+
+    def events(self, org_id: str, limit: int = 20, offset: int = 0, action_prefix: str = "", q: str = "") -> list[dict]:
+        where, params = self._event_where(org_id, action_prefix, q)
+        rows = self._all("SELECT * FROM org_events WHERE " + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                         (*params, int(limit), max(0, int(offset or 0))))
         out = []
         for r in rows:
             try:
@@ -687,9 +725,135 @@ class Team:
             out.append(r)
         return out
 
-    def events_count(self, org_id: str) -> int:
-        row = self._one("SELECT COUNT(*) AS n FROM org_events WHERE org_id=?", (org_id,))
+    def events_count(self, org_id: str, action_prefix: str = "", q: str = "") -> int:
+        where, params = self._event_where(org_id, action_prefix, q)
+        row = self._one("SELECT COUNT(*) AS n FROM org_events WHERE " + where, tuple(params))
         return int(row["n"]) if row else 0
+
+    # ------------------------------------------------------------- backups
+    def _backup_encrypt(self, payload: dict) -> str:
+        raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        import zlib
+        packed = zlib.compress(raw, 6)
+        nonce = secrets.token_bytes(12)
+        ct = AESGCM(self.key).encrypt(nonce, packed, b"hold-backup-v1")
+        return base64.b64encode(nonce + ct).decode("ascii")
+
+    def _backup_decrypt(self, blob: str) -> dict:
+        import zlib
+        raw = base64.b64decode(blob.encode("ascii"))
+        packed = AESGCM(self.key).decrypt(raw[:12], raw[12:], b"hold-backup-v1")
+        return json.loads(zlib.decompress(packed).decode("utf-8"))
+
+    def backup_create(self, org_id: str, actor: dict | None, label: str = "", auto: bool = False) -> dict:
+        org = self.get_org(org_id)
+        if not org:
+            raise TeamError("Workspace not found.", 404)
+        org = {k: org.get(k) for k in ("id", "name", "email", "plan", "webhook_url", "alert_email", "created_at")}
+        data = {
+            "version": 1,
+            "created_at": _now(),
+            "org": org,
+            "members": self._all("SELECT email, name, role, salt, pw_hash, created_at FROM org_users WHERE org_id=? ORDER BY id", (org_id,)),
+            "api_keys": self._all("SELECT name, prefix, key_hash, created_at, last_used, active FROM org_api_keys WHERE org_id=? ORDER BY id", (org_id,)),
+            "watches": self._all("SELECT kind, label, config, active, last_run, last_status, last_message, state, created_at FROM org_watches WHERE org_id=? ORDER BY id", (org_id,)),
+            "suppliers": self._all("SELECT id, org_id, name, domain, email, bank, account, phone, created_at FROM suppliers WHERE org_id=? ORDER BY id", (org_id,)),
+            "calls": self._all("SELECT supplier_id, case_id, outcome, notes, created_at FROM supplier_calls WHERE supplier_id IN (SELECT id FROM suppliers WHERE org_id=?) ORDER BY id", (org_id,)),
+            "trusted_senders": self._all("SELECT scope, email, domain, created_by, created_at FROM trusted_senders WHERE scope=? ORDER BY id", (org_id,)),
+        }
+        blob = self._backup_encrypt(data)
+        label = (label or "").strip()[:80] or ("Automatic snapshot" if auto else "Manual backup")
+        created_by = (actor or {}).get("email", "system") if actor else "system"
+        bid = self._insert(
+            "INSERT INTO org_backups (org_id, label, created_by, created_at, size, auto, data) VALUES (?,?,?,?,?,?,?)",
+            (org_id, label, created_by, _now(), len(blob), 1 if auto else 0, blob),
+        )
+        # keep the 10 latest automatic snapshots and 30 manual snapshots
+        for flag, keep in ((1, 10), (0, 30)):
+            rows = self._all("SELECT id FROM org_backups WHERE org_id=? AND auto=? ORDER BY id DESC", (org_id, flag))
+            for r in rows[keep:]:
+                self._write("DELETE FROM org_backups WHERE id=? AND org_id=?", (r["id"], org_id))
+        row = self._one("SELECT id, org_id, label, created_by, created_at, size, auto FROM org_backups WHERE id=?", (bid,))
+        return row or {"id": bid, "org_id": org_id, "label": label, "created_by": created_by, "size": len(blob), "auto": 1 if auto else 0}
+
+    def backup_list(self, org_id: str, limit: int = 40) -> list[dict]:
+        return self._all(
+            "SELECT id, org_id, label, created_by, created_at, size, auto FROM org_backups WHERE org_id=? ORDER BY id DESC LIMIT ?",
+            (org_id, int(limit)),
+        )
+
+    def backup_data(self, org_id: str, backup_id: int) -> dict:
+        row = self._one("SELECT data, org_id FROM org_backups WHERE id=? AND org_id=?", (int(backup_id), org_id))
+        if not row:
+            raise TeamError("Backup not found.", 404)
+        return self._backup_decrypt(row["data"])
+
+    def backup_restore(self, org_id: str, backup_id: int, actor: dict) -> dict:
+        if not actor or actor.get("role") != "owner" or actor.get("org_id") != org_id:
+            raise TeamError("Only the workspace owner can restore a backup.", 403)
+        data = self.backup_data(org_id, backup_id)
+        if data.get("version") != 1:
+            raise TeamError("This backup version is not supported.")
+        # keep a safety copy of the current state before any change
+        self.backup_create(org_id, actor, "Before restore", auto=True)
+        org = data.get("org") or {}
+        self._write("UPDATE orgs SET name=?, webhook_url=?, alert_email=? WHERE id=?",
+                    (str(org.get("name", ""))[:120], str(org.get("webhook_url", ""))[:500], str(org.get("alert_email", ""))[:200], org_id))
+        # members: restore roles and passwords, add missing, remove extra accounts except current owner
+        members = data.get("members") or []
+        keep_emails = {(m.get("email") or "").lower() for m in members}
+        for m in members:
+            email = (m.get("email") or "").strip().lower()
+            if not email:
+                continue
+            existing = self._one("SELECT id, org_id FROM org_users WHERE email=?", (email,))
+            if existing:
+                if existing["org_id"] != org_id:
+                    continue
+                self._write("UPDATE org_users SET name=?, role=?, salt=?, pw_hash=? WHERE id=? AND org_id=?",
+                            (str(m.get("name", ""))[:120], str(m.get("role", "viewer")), m.get("salt", ""), m.get("pw_hash", ""), existing["id"], org_id))
+            else:
+                self._write("INSERT INTO org_users (org_id, email, name, role, salt, pw_hash, created_at) VALUES (?,?,?,?,?,?,?)",
+                            (org_id, email, str(m.get("name", ""))[:120], str(m.get("role", "viewer")), m.get("salt", ""), m.get("pw_hash", ""), m.get("created_at") or _now()))
+        for cur in self._all("SELECT id, email FROM org_users WHERE org_id=?", (org_id,)):
+            if cur["id"] == actor.get("id"):
+                continue
+            if (cur.get("email") or "").lower() not in keep_emails:
+                self._write("DELETE FROM org_users WHERE id=? AND org_id=?", (cur["id"], org_id))
+        # api keys
+        self._write("DELETE FROM org_api_keys WHERE org_id=?", (org_id,))
+        for k in data.get("api_keys") or []:
+            self._write("INSERT INTO org_api_keys (org_id, name, prefix, key_hash, created_at, last_used, active) VALUES (?,?,?,?,?,?,?)",
+                        (org_id, k.get("name", ""), k.get("prefix", ""), k.get("key_hash", ""), k.get("created_at") or _now(), k.get("last_used", ""), int(k.get("active", 1))))
+        # watches
+        self._write("DELETE FROM org_watches WHERE org_id=?", (org_id,))
+        for w in data.get("watches") or []:
+            self._write("INSERT INTO org_watches (org_id, kind, label, config, active, last_run, last_status, last_message, state, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (org_id, w.get("kind", ""), w.get("label", ""), w.get("config", ""), int(w.get("active", 1)), w.get("last_run", ""), w.get("last_status", ""), w.get("last_message", ""), w.get("state", "{}"), w.get("created_at") or _now()))
+        # suppliers and calls
+        existing_sups = self._all("SELECT id FROM suppliers WHERE org_id=?", (org_id,))
+        for sup in existing_sups:
+            self._write("DELETE FROM supplier_calls WHERE supplier_id=?", (sup["id"],))
+        self._write("DELETE FROM suppliers WHERE org_id=?", (org_id,))
+        id_map: dict = {}
+        for sup in data.get("suppliers") or []:
+            new_id = self._insert(
+                "INSERT INTO suppliers (org_id, name, domain, email, bank, account, phone, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                (org_id, sup.get("name", "Supplier"), sup.get("domain", ""), sup.get("email", ""), sup.get("bank", ""), sup.get("account", ""), sup.get("phone", ""), sup.get("created_at") or _now()),
+            )
+            id_map[sup.get("id")] = new_id
+        for call in data.get("calls") or []:
+            sid = id_map.get(call.get("supplier_id"))
+            if sid:
+                self._write("INSERT INTO supplier_calls (supplier_id, case_id, outcome, notes, created_at) VALUES (?,?,?,?,?)",
+                            (sid, call.get("case_id", ""), call.get("outcome", "other"), call.get("notes", ""), call.get("created_at") or _now()))
+        # trusted senders for this workspace
+        self._write("DELETE FROM trusted_senders WHERE scope=?", (org_id,))
+        for t in data.get("trusted_senders") or []:
+            self._write("INSERT INTO trusted_senders (scope, email, domain, created_by, created_at) VALUES (?,?,?,?,?)",
+                        (org_id, t.get("email", ""), t.get("domain", ""), t.get("created_by", ""), t.get("created_at") or _now()))
+        return {"members": len(members), "suppliers": len(data.get("suppliers") or []),
+                "watches": len(data.get("watches") or []), "api_keys": len(data.get("api_keys") or [])}
 
     # ------------------------------------------------------------------ plans
     def request_upgrade(self, actor: dict, plan: str, note: str = "") -> int:

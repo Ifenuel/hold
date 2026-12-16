@@ -1,8 +1,11 @@
 """Small web app: upload an email, get a verdict, download the evidence pack."""
 from __future__ import annotations
 
+import csv
 import hashlib
 import hmac
+import io
+import json
 import os
 import re
 import secrets
@@ -269,6 +272,21 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             cases = hold.cases(size, actor["org_id"], (page - 1) * size)
             return templates.TemplateResponse(request, "cases.html", _team_ctx(request, actor, cases=cases, page=page, pages=pages, total_cases=total))
         return templates.TemplateResponse(request, "cases.html", _ctx(request, cases=[], actor=None))
+
+    @app.get("/ios", response_class=HTMLResponse)
+    @app.head("/ios", response_class=HTMLResponse)
+    def ios_page(request: Request):
+        return templates.TemplateResponse(request, "ios.html", _ctx(request))
+
+    @app.get("/sw.js")
+    def service_worker():
+        return FileResponse(HERE / "static" / "sw.js", media_type="application/javascript",
+                            headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache", **SECURITY_HEADERS})
+
+    @app.get("/manifest.webmanifest")
+    def manifest_file():
+        return FileResponse(HERE / "static" / "ios.webmanifest", media_type="application/manifest+json",
+                            headers={"Cache-Control": "no-cache"})
 
     @app.get("/devices", response_class=HTMLResponse)
     @app.head("/devices", response_class=HTMLResponse)
@@ -630,6 +648,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except TeamError as exc:
             return RedirectResponse("/team/suppliers?msg=" + quote_plus(str(exc)), status_code=303)
         removed = hold.supplier(supplier_id, actor["org_id"])
+        team.backup_create(actor["org_id"], actor, "Before supplier removal", auto=True)
         hold.delete_supplier(supplier_id, org_id=actor["org_id"])
         _audit(actor, "supplier.removed", (removed or {}).get("name", "supplier #%s" % supplier_id), {"supplier_id": supplier_id}, request)
         return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier removed successfully."), status_code=303)
@@ -897,6 +916,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         watch = team.watch_raw(watch_id, actor["org_id"])
+        team.backup_create(actor["org_id"], actor, "Before watch removal", auto=True)
         try:
             team.delete_watch(actor, watch_id)
         except TeamError as exc:
@@ -981,6 +1001,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         target_user = team.user_by_id(user_id)
+        team.backup_create(actor["org_id"], actor, "Before member removal", auto=True)
         try:
             team.remove_member(actor, user_id)
         except TeamError as exc:
@@ -1083,8 +1104,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        backups = team.backup_list(actor["org_id"], 5) if actor.get("role") in ("owner", "admin") else []
         return templates.TemplateResponse(request, "team_settings.html",
-                                          _team_ctx(request, actor, msg=msg, err=err))
+                                          _team_ctx(request, actor, msg=msg, err=err, backups=backups))
 
     @app.post("/team/settings")
     @app.post("/app/settings")
@@ -1097,6 +1119,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         old_org = team.get_org(actor["org_id"]) or {}
+        if (old_org.get("webhook_url") or "") != webhook_url.strip() or (old_org.get("alert_email") or "") != alert_email.strip().lower():
+            team.backup_create(actor["org_id"], actor, "Before alert settings change", auto=True)
         try:
             team.update_settings(actor, webhook_url, alert_email)
         except TeamError as exc:
@@ -1109,6 +1133,134 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             "destination_changed": webhook_changed or email_changed,
         }, request)
         return RedirectResponse("/team/settings?msg=" + quote_plus("Settings saved successfully."), status_code=303)
+
+    @app.post("/team/settings/test")
+    @app.post("/app/settings/test")
+    def team_settings_test(request: Request, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            out = team.send_test_alert(actor)
+        except TeamError as exc:
+            return RedirectResponse("/team/settings?err=" + quote_plus(str(exc)), status_code=303)
+        delivery = out.get("delivery") or "saved in the workspace only"
+        _audit(actor, "settings.test_alert", "test alert", {"delivery": delivery}, request)
+        return RedirectResponse("/team/settings?msg=" + quote_plus("Test alert sent. Delivery: " + delivery + "."), status_code=303)
+
+    @app.get("/team/audit", response_class=HTMLResponse)
+    @app.get("/app/audit", response_class=HTMLResponse)
+    def team_audit_page(request: Request, page: int = 1, q: str = "", action: str = "", msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        if actor.get("role") not in ("owner", "admin"):
+            return RedirectResponse("/team?err=" + quote_plus("Only owners and admins can open the audit log."), status_code=303)
+        labels = {
+            "org.created": "Workspace created", "auth.login": "Signed in", "auth.logout": "Signed out",
+            "member.added": "Team member added", "member.removed": "Team member removed",
+            "api_key.created": "API key created", "api_key.revoked": "API key revoked",
+            "supplier.created": "Supplier saved", "supplier.removed": "Supplier removed",
+            "supplier.call_logged": "Supplier call logged", "watch.created": "Watch added",
+            "watch.removed": "Watch removed", "watch.run": "Watch run",
+            "alerts.read": "Alert marked read", "alerts.read_all": "All alerts marked read",
+            "settings.updated": "Alert settings changed", "settings.test_alert": "Test alert sent",
+            "sender.trusted": "Sender marked legitimate", "evidence.exported": "Case file exported",
+            "backup.created": "Backup created", "backup.restored": "Backup restored", "audit.exported": "Audit log exported",
+        }
+        action = (action or "").strip()[:40]
+        q = (q or "").strip()[:100]
+        total = team.events_count(actor["org_id"], action, q)
+        size = 20
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        events = team.events(actor["org_id"], size, (page - 1) * size, action, q)
+        for e in events:
+            e["action_label"] = labels.get(e.get("action", ""), e.get("action", "").replace(".", " ").capitalize())
+            for mk, mv in list((e.get("meta_data") or {}).items()):
+                if isinstance(mv, bool):
+                    e["meta_data"][mk] = "yes" if mv else "no"
+        backups = team.backup_list(actor["org_id"], 20)
+        cats = [("", "All actions"), ("auth.", "Sign in and sign out"), ("member.", "Team members"),
+                ("supplier.", "Suppliers and calls"), ("watch.", "Watches"), ("alerts.", "Alerts"),
+                ("settings.", "Settings and tests"), ("api_key.", "API keys"), ("evidence.", "Case exports"),
+                ("backup.", "Backups"), ("sender.", "Trusted senders"), ("audit.", "Audit exports")]
+        return templates.TemplateResponse(request, "team_audit.html",
+                                          _team_ctx(request, actor, events=events, page=page, pages=pages,
+                                                    total_events=total, q=q, action=action, cats=cats,
+                                                    backups=backups, msg=msg, err=err))
+
+    @app.get("/team/audit.csv")
+    def team_audit_csv(request: Request, q: str = "", action: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        if actor.get("role") not in ("owner", "admin"):
+            return RedirectResponse("/team?err=" + quote_plus("Only owners and admins can export the audit log."), status_code=303)
+        action = (action or "").strip()[:40]
+        q = (q or "").strip()[:100]
+        rows = team.events(actor["org_id"], 100000, 0, action, q)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["id", "created_at_utc", "actor_name", "actor_email", "actor_role", "action", "target", "ip", "meta"])
+        for e in reversed(rows):
+            w.writerow([e.get("id"), e.get("created_at"), e.get("actor_name"), e.get("actor_email"), e.get("actor_role"),
+                        e.get("action"), e.get("target"), e.get("ip"), json.dumps(e.get("meta_data") or {}, sort_keys=True)])
+        _audit(actor, "audit.exported", "audit CSV", {"rows": len(rows)}, request)
+        return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="hold-audit-log.csv"', **SECURITY_HEADERS})
+
+    @app.post("/team/backup/create")
+    @app.post("/app/backup/create")
+    def team_backup_create(request: Request, label: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.require_manage(actor)
+            info = team.backup_create(actor["org_id"], actor, label)
+        except TeamError as exc:
+            return RedirectResponse("/team/audit?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "backup.created", info.get("label", "Backup"), {"backup_id": info.get("id"), "size": info.get("size", 0)}, request)
+        return RedirectResponse("/team/audit?msg=" + quote_plus("Backup created successfully."), status_code=303)
+
+    @app.get("/team/backup/{backup_id}")
+    def team_backup_download(request: Request, backup_id: int):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        if actor.get("role") not in ("owner", "admin"):
+            return RedirectResponse("/team?err=" + quote_plus("Only owners and admins can download a workspace backup."), status_code=303)
+        try:
+            data = team.backup_data(actor["org_id"], backup_id)
+        except TeamError as exc:
+            return RedirectResponse("/team/audit?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "backup.downloaded", "backup #%s" % backup_id, {"backup_id": backup_id}, request)
+        body = json.dumps(data, indent=2, ensure_ascii=False)
+        return Response(body, media_type="application/json; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="hold-workspace-backup-%s.json"' % backup_id, **SECURITY_HEADERS})
+
+    @app.post("/team/backup/{backup_id}/restore")
+    @app.post("/app/backup/{backup_id}/restore")
+    def team_backup_restore(request: Request, backup_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            info = team.backup_restore(actor["org_id"], backup_id, actor)
+        except TeamError as exc:
+            return RedirectResponse("/team/audit?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "backup.restored", "backup #%s" % backup_id, {"backup_id": backup_id, **info}, request)
+        return RedirectResponse("/team/audit?msg=" + quote_plus("Backup restored successfully."), status_code=303)
 
     @app.get("/privacy", response_class=HTMLResponse)
     @app.head("/privacy", response_class=HTMLResponse)

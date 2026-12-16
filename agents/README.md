@@ -2,15 +2,16 @@
 
 Endpoint agents for the self-hosted Hold Platform (`platform/README.md`).
 
-**Unsigned builds are for testing only.** Unless signing secrets are added, local builds and GitHub Actions produce unsigned APKs, MSI, PKG, iOS app bundles and binaries. Windows, macOS, Android and iOS show security warnings for unsigned software, and iOS/Android refuse to install unsigned or unprovisioned packages on a real device. Do not deploy unsigned builds to staff devices.
+**Signing status:** the Android agent APK in `agents/android/dist/` is signed with the Hold release key. Windows MSI, macOS PKG and native iOS builds are unsigned until their signing secrets are added. Unsigned desktop and iOS builds are for testing only. Windows and macOS show warnings for unsigned installers, and iOS refuses to install unsigned or unprovisioned apps on a real phone. Do not deploy unsigned builds to staff devices. For iPhone today, use the Home Screen web app at `/ios` on `hold-woad.vercel.app`; it installs from Safari with no certificate.
 
 ## Agents
 
 | Agent | Source | Status | Notes |
 |---|---|---|---|
-| Android (Kotlin) | `agents/android/` | **built + unit tests; on-device UI untested** | Built locally with Gradle 8.7 and Android SDK 34; 9 JVM unit tests pass; one signed APK (`HoldAgent-android-1.1.0.apk`) with optional SMS checks inside. Not run on a phone or emulator. |
+| Android (Kotlin) | `agents/android/` | **signed build + unit tests; on-device UI untested** | Built locally with Gradle 8.7 and Android SDK 34; 9 JVM unit tests pass; one signed APK (`HoldAgent-android-1.1.0.apk`) with optional SMS checks inside. Not run on a phone or emulator. |
 | Desktop (Go) | `agents/desktop/` | **tested on Linux** | 8 Go tests pass; Linux binary built and hashed; end-to-end enroll + policy + scan + report tested against a local platform server. Windows/macOS runtime behavior is untested. |
-| iOS (limited) | `agents/ios/` | **untested** | Swift source and XcodeGen spec written; Linux has no Xcode, so not compiled or run. Limited client: OS check, passcode check, MDM config presence, local link/message check, IdentityLookup message filter. No deep scan. |
+| iPhone web app (PWA) | `/ios` in Hold web app | **live web app; installable on iPhone** | Check email from .eml upload or pasted text, check SMS/call transcript, open workspace. Add to Home Screen from Safari. No native build needed. Apple limits are listed on the page. |
+| iOS native (limited) | `agents/ios/` | **untested** | Swift source and XcodeGen spec written; Linux has no Xcode, so not compiled or run. Limited client: OS check, passcode check, MDM config presence, local link/message check, IdentityLookup message filter. No deep scan. Needs a Mac and Apple signing to install. |
 
 ## Android details
 
@@ -43,7 +44,7 @@ See `agents/ios/README.md`. Limited client; untested locally; workflow builds an
 
 ## Workflows and empty signing secret slots
 
-- `.github/workflows/android-agent.yml` — unit tests + unsigned APK builds; secret slots: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+- `.github/workflows/android-agent.yml` — unit tests + APK build; signs when the Android secret slots are set: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. The local dist APK is already signed with the Hold key.
 - `.github/workflows/desktop-agent.yml` — Linux tests + binary, Windows MSI, macOS PKG; secret slots: `WINDOWS_CERT_BASE64`, `WINDOWS_CERT_PASSWORD`, `MACOS_INSTALLER_CERT_BASE64`, `MACOS_INSTALLER_CERT_PASSWORD`, `MACOS_KEYCHAIN_PASSWORD`.
 - `.github/workflows/ios.yml` — XcodeGen unsigned iOS app build; secret slots: `IOS_CERT_BASE64`, `IOS_CERT_PASSWORD`, `IOS_PROVISION_PROFILE_BASE64`, `IOS_TEAM_ID`.
 - Every workflow computes SHA-256 checksums for its artifacts and uploads them beside the artifacts.

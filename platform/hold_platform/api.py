@@ -38,6 +38,7 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         raise RuntimeError("Settings.secret is required.")
     session_factory = session_factory or make_session_factory(settings.database_url)
     service = PlatformService(session_factory, settings)
+    service.ensure_bootstrap_owner()
 
     mail_manager = MailManager(service, settings)
 
@@ -241,6 +242,68 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     @app.get("/api/v1/mail/scans")
     def list_mail_scans(connection_id: str = "", user: dict = Depends(current_user)):
         return {"scans": mail_manager.list_scans(user["org_id"], connection_id)}
+
+    # ---- integrations (Wazuh, Velociraptor, Suricata, Zeek, OpenSearch, webhook) ----
+    def current_integration(request: Request, authorization: str = Header(default="")) -> dict:
+        token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+        token = token or request.headers.get("x-hold-integration", "").strip()
+        row = service.integration_from_token(token)
+        if not row:
+            raise HTTPException(401, "Integration token is invalid or disabled.")
+        return row
+
+    @app.post("/api/v1/integrations", status_code=201)
+    def create_integration(body: dict, user: dict = Depends(require_role("admin"))):
+        out = service.create_integration(user["org_id"], user["id"], str(body.get("name") or ""),
+                                         str(body.get("kind") or ""), body.get("config") or {})
+        return {"integration": out}
+
+    @app.get("/api/v1/integrations")
+    def list_integrations(user: dict = Depends(current_user)):
+        return {"integrations": service.list_integrations(user["org_id"])}
+
+    @app.delete("/api/v1/integrations/{integration_id}")
+    def delete_integration(integration_id: str, user: dict = Depends(require_role("admin"))):
+        row = service.delete_integration(user["org_id"], user["id"], integration_id)
+        if not row:
+            raise HTTPException(404, "Integration not found.")
+        return {"integration": row}
+
+    @app.post("/api/v1/integrations/{integration_id}/ingest")
+    async def ingest_integration(integration_id: str, request: Request, integration: dict = Depends(current_integration)):
+        if integration.get("id") != integration_id:
+            raise HTTPException(403, "This token belongs to another integration.")
+        ctype = (request.headers.get("content-type") or "").lower()
+        raw = await request.body()
+        if len(raw) > 4 * 1024 * 1024:
+            raise HTTPException(413, "Event body is too large.")
+        if "application/x-ndjson" in ctype or "ndjson" in ctype:
+            payload = []
+            for line in raw.decode("utf-8", errors="replace").splitlines():
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    payload.append(json.loads(line))
+                except Exception:
+                    continue
+        else:
+            try:
+                payload = json.loads(raw.decode("utf-8") or "{}")
+            except Exception:
+                raise HTTPException(422, "Body must be JSON or NDJSON.")
+        ip_val = request.client.host if request.client else ""
+        if settings.trust_proxy_headers:
+            ip_val = (request.headers.get("x-forwarded-for", "") or "").split(",")[0].strip()[:64] or ip_val
+        return service.ingest_integration(integration, payload, ip=ip_val[:64])
+
+    @app.post("/api/v1/integrations/{integration_id}/scan")
+    def scan_integration(integration_id: str, user: dict = Depends(require_role("analyst"))):
+        return service.scan_integration(user["org_id"], user["id"], integration_id)
+
+    @app.get("/api/v1/backup")
+    def export_backup(request: Request, user: dict = Depends(require_role("owner"))):
+        return service.export_org(user["org_id"], user["id"], ip=client_ip(request))
 
     # Dashboard routes are added by hold_platform.dashboard.
     try:

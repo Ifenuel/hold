@@ -1,0 +1,105 @@
+{% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}Audit &amp; backup — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Owner controls</div>
+    <h1>Audit &amp; backup</h1>
+    <p class="wph-sub">See who did what in this workspace, and keep a restorable copy of your workspace data.</p>
+  </div>
+  <div class="ws-meta"><span class="chip">{{ org.id }}</span></div>
+</div>
+
+<div class="ws-panel">
+  <div class="audit-head">
+    <div>
+      <h2>Workspace backups</h2>
+      <p class="wp-sub m-0">Backups cover workspace settings, team members, API keys, suppliers, supplier calls, watches and trusted senders. The audit log, alerts and case records stay in the database and are not changed by a restore.</p>
+    </div>
+    {% if can_manage %}
+    <form method="post" action="/team/backup/create" class="backup-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label class="sr-only" for="backupLabel">Backup label</label>
+      <input id="backupLabel" type="text" name="label" maxlength="80" placeholder="Label, like before payroll change">
+      <button class="btn primary" type="submit">Create backup</button>
+    </form>
+    {% endif %}
+  </div>
+  {% if backups %}
+  <div class="backup-list">
+    {% for b in backups %}
+    <div class="backup-row">
+      <div class="br-main">
+        <strong>{{ b.label }}</strong>
+        <span class="br-meta">{{ "Automatic safety snapshot" if b.auto else "Manual backup" }} · by {{ b.created_by or "system" }} · {{ (b.created_at|string)[:16]|replace('T', ' ') }} UTC · {{ (b.size / 1024)|round(1) }} KB</span>
+      </div>
+      <div class="br-actions">
+        <a class="btn small" href="/team/backup/{{ b.id }}">Download</a>
+        {% if user.role == "owner" %}
+        <form method="post" action="/team/backup/{{ b.id }}/restore" onsubmit="return confirm('Restore this backup? Hold first saves a safety copy of the current workspace.')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn small" type="submit">Restore</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="wp-note mt-12">No backups yet. Create one now. Hold also creates a safety snapshot before destructive actions.</p>
+  {% endif %}
+  <p class="wp-note mt-12">Only the workspace owner can restore a backup. Every backup create, download and restore is added to the audit log.</p>
+</div>
+
+<div class="ws-section">
+  <div class="audit-head">
+    <div>
+      <h2>Audit log</h2>
+      <p class="wp-sub m-0">{{ total_events }} event(s) found. Filter by action type or search for a person, supplier, or target.</p>
+    </div>
+    <a class="btn small" href="/team/audit.csv?action={{ action|urlencode }}&amp;q={{ q|urlencode }}">Export CSV</a>
+  </div>
+  <form method="get" action="/team/audit" class="audit-filter">
+    <div>
+      <label for="auditAction">Action type</label>
+      <select id="auditAction" name="action">
+        {% for value, text in cats %}
+        <option value="{{ value }}" {% if action == value %}selected{% endif %}>{{ text }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="auditQ">Search</label>
+      <input id="auditQ" type="search" name="q" value="{{ q }}" placeholder="Email, supplier, target">
+    </div>
+    <button class="btn primary" type="submit">Filter</button>
+    {% if q or action %}<a class="btn" href="/team/audit">Clear</a>{% endif %}
+  </form>
+
+  {% if events %}
+  <div class="team-list sec-events">
+    {% for e in events %}
+    <article class="team-row sec-event">
+      <div class="tr-main">
+        <div class="tr-title sec-event-title">{{ e.action_label }}</div>
+        <div class="tr-sub">{{ e.actor_name or "Unknown" }} &lt;{{ e.actor_email or "unknown" }}&gt;{% if e.actor_role %} · {{ e.actor_role }}{% endif %}{% if e.target %} · {{ e.target }}{% endif %}</div>
+        {% if e.meta_data %}
+        <div class="sec-meta">
+          {% for k, v in e.meta_data.items() if k not in ('supplier_id', 'member_id', 'watch_id', 'key_id', 'prefix', 'case_id', 'backup_id') %}
+          <span>{{ k|replace('_', ' ') }}: {{ v }}</span>
+          {% endfor %}
+          {% if e.ip %}<span>ip: {{ e.ip }}</span>{% endif %}
+        </div>
+        {% endif %}
+      </div>
+      <time class="sec-time">{{ (e.created_at|string)[:16]|replace('T', ' ') }} UTC</time>
+    </article>
+    {% endfor %}
+  </div>
+  {{ pager(page, pages, total_events, "/team/audit?action=" ~ (action|urlencode) ~ "&q=" ~ (q|urlencode)) }}
+  {% else %}
+  <div class="ws-panel"><p class="wp-sub m-0">No events match this filter.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

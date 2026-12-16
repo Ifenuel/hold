@@ -17,6 +17,10 @@ class Settings:
     allow_public_signup: bool = False
     allow_mock_mail: bool = False
     mail_online: bool = True
+    bootstrap_org: str = ""
+    bootstrap_owner_email: str = ""
+    bootstrap_owner_name: str = "Owner"
+    bootstrap_owner_password: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -33,4 +37,8 @@ class Settings:
             trust_proxy_headers=os.environ.get("HOLD_PLATFORM_TRUST_PROXY", "0") == "1",
             allow_mock_mail=os.environ.get("HOLD_PLATFORM_ALLOW_MOCK_MAIL", "0") == "1",
             mail_online=os.environ.get("HOLD_PLATFORM_MAIL_ONLINE", "1") != "0",
+            bootstrap_org=os.environ.get("HOLD_PLATFORM_BOOTSTRAP_ORG", "").strip(),
+            bootstrap_owner_email=os.environ.get("HOLD_PLATFORM_BOOTSTRAP_OWNER_EMAIL", "").strip(),
+            bootstrap_owner_name=os.environ.get("HOLD_PLATFORM_BOOTSTRAP_OWNER_NAME", "Owner").strip() or "Owner",
+            bootstrap_owner_password=os.environ.get("HOLD_PLATFORM_BOOTSTRAP_OWNER_PASSWORD", ""),
         )
