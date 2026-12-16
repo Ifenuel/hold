@@ -2668,3 +2668,46 @@ def test_vault_shared_backup_downloads_encrypted_snapshot(tmp_path):
     assert any(b["path"] == info["file"] for b in dump["tables"]["backups"]) is False
     assert v.backups()[0]["path"] == info["file"]
     assert v.verify_audit()["ok"] is True
+
+
+def test_vault_shared_restore_round_trip(tmp_path):
+    import sqlite3
+    from hold.vault import Vault, VaultError
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.ng", "Admin", "admin", "strongpass1x")
+    actor = v.auth("admin@clinic.ng", "strongpass1x")
+    v.register_patient(actor, {"full_name": "Ada Obi", "height_cm": "168"})
+
+    def conn():
+        con = sqlite3.connect(str(tmp_path / "vault.db"))
+        con.row_factory = sqlite3.Row
+        return con
+
+    v.db_url = "postgres://shared"
+    v.connect = conn
+    blob = v.backup(actor)["blob"]
+
+    v.register_patient(actor, {"full_name": "Second Patient"})
+    assert len(v.list_patients(actor)) == 2
+    info = v.restore_shared(actor, blob)
+    assert info["patients"] == 1 and info["users"] == 1
+    patients = v.list_patients(actor)
+    assert len(patients) == 1 and patients[0]["name"] == "Ada Obi"
+    assert v.auth("admin@clinic.ng", "strongpass1x") is not None
+    assert v.verify_audit()["ok"] is True
+    with pytest.raises(VaultError):
+        v.restore_shared(actor, b"not a backup")
+    with pytest.raises(VaultError):
+        v.restore_shared(actor, blob[:len(blob) // 2] + b"xx")
+
+
+def test_privacy_page_is_public(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    c = TestClient(create_app(str(tmp_path), online=False))
+    r = c.get("/privacy")
+    assert r.status_code == 200 and "privacy notice" in r.text.lower() and "Check with Hold" in r.text
+    assert c.head("/privacy").status_code == 200
+    assert "/privacy" in c.get("/sitemap.xml").text

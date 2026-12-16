@@ -240,6 +240,7 @@ class Vault:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = self.data_dir / "vault.db"
         self.db_url = os.environ.get("HOLD_VAULT_DB_URL", "").strip()
+        self._pg_schema = "hold_vault"
         self.key = load_key(self.data_dir, key)
         if self.db_url:
             model = PG_SCHEMA.replace("hold_vault", "{schema}")
@@ -615,10 +616,74 @@ class Vault:
                           actor_name=actor.get("name", ""), ip=ip)
         return {"file": name, "sha256": digest, "bytes": len(blob), "copied_to": "", "blob": blob}
 
+    @staticmethod
+    def _unpack_value(v):
+        if isinstance(v, dict) and "__b64__" in v:
+            return base64.b64decode(v["__b64__"])
+        return v
+
+    def _open_shared_backup(self, blob: bytes) -> dict:
+        if not blob or len(blob) < 20 or len(blob) > 50_000_000:
+            raise VaultError("That backup file is empty or too large.", 400)
+        try:
+            plain = AESGCM(self.key).decrypt(bytes(blob[:12]), bytes(blob[12:]), b"hold-vault-backup")
+            dump = json.loads(plain.decode("utf-8"))
+        except Exception:
+            raise VaultError("This file cannot be opened with the vault key. Choose a Hold vault backup file.", 400)
+        if not isinstance(dump, dict) or dump.get("format") != "hold-vault-backup-v1" or not isinstance(dump.get("tables"), dict):
+            raise VaultError("This is not a Hold vault backup file.", 400)
+        tables = dump["tables"]
+        for t in ("users", "patients", "versions", "audit", "backups"):
+            if not isinstance(tables.get(t), list):
+                raise VaultError("The backup file is incomplete.", 400)
+        return dump
+
+    def restore_shared(self, actor: dict, blob: bytes, ip: str = "") -> dict:
+        self._allowed(actor, "backup")
+        dump = self._open_shared_backup(blob)
+        tables = dump["tables"]
+        specs = {
+            "users": ("email", "name", "role", "salt", "pw_hash", "created_at"),
+            "patients": ("code", "created_at", "created_by"),
+            "versions": ("patient_code", "version", "nonce", "ciphertext", "sha256", "author", "note", "created_at"),
+            "audit": ("ts", "actor", "action", "subject", "detail", "actor_name", "ip", "chain_version", "prev_hash", "hash"),
+            "backups": ("path", "sha256", "created_at", "created_by"),
+        }
+        con = self.connect()
+        try:
+            for t in ("audit", "versions", "patients", "backups", "users"):
+                con.execute("DELETE FROM %s" % t)
+            for t in ("users", "patients", "versions", "audit", "backups"):
+                cols = specs[t]
+                ph = ",".join("?" for _ in cols)
+                for row in tables[t]:
+                    con.execute("INSERT INTO %s (%s) VALUES (%s)" % (t, ",".join(cols), ph),
+                                [self._unpack_value(row.get(c)) for c in cols])
+            con.commit()
+        except Exception:
+            con.rollback()
+            con.close()
+            raise
+        con.close()
+        if self.db_url:
+            try:
+                con = self.connect()
+                for t in ("users", "patients", "versions", "audit", "backups"):
+                    con.execute("SELECT setval(pg_get_serial_sequence('%s.%s','id'), COALESCE((SELECT MAX(id) FROM %s), 0) + 1, false)" % (self._pg_schema, t, t))
+                con.commit()
+                con.close()
+            except Exception:
+                pass
+        if not self.verify_audit()["ok"]:
+            raise VaultError("The restored log did not pass its chain check. Ask for the previous backup.", 409)
+        self.append_audit(actor["email"], "backup_restored", dump.get("created_at", ""), "patients=%d" % len(tables["patients"]),
+                          actor_name=actor.get("name", ""), ip=ip)
+        return {"patients": len(tables["patients"]), "users": len(tables["users"])}
+
     def restore(self, actor: dict, backup_file: str, ip: str = "") -> dict:
         self._allowed(actor, "backup")
         if self.db_url:
-            raise VaultError("Restore uses the installed server with the local SQLite file. This demo runs on the shared database.", 400)
+            raise VaultError("Upload the backup file on the audit page to restore it.", 400)
         path = self.data_dir / "backups" / Path(backup_file).name
         if not path.exists():
             raise VaultError("Backup file not found.", 404)

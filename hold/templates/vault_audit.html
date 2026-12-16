@@ -35,6 +35,22 @@
       {% else %}
       <p class="mono-note">No backup yet.</p>
       {% endif %}
+      <details class="vp-restore">
+        <summary>Restore from a backup file</summary>
+        <p class="vp-hint">This replaces all current vault data with the file. Type RESTORE to confirm.</p>
+        <form method="post" action="/vault/restore" enctype="multipart/form-data" class="vp-restore-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="vp-field">
+            <label for="backup_file">Backup file (.holdbak)</label>
+            <input id="backup_file" name="backup" type="file" accept=".holdbak,application/octet-stream" required>
+          </div>
+          <div class="vp-field">
+            <label for="restore_confirm">Type RESTORE to confirm</label>
+            <input id="restore_confirm" name="confirm" required autocomplete="off" spellcheck="false">
+          </div>
+          <button class="btn small" type="submit">Restore backup</button>
+        </form>
+      </details>
     </section>
   </div>
 

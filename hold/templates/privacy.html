@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Hold — privacy notice{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="hero st-hero-tight">
+    <div>
+      <div class="kicker">Privacy notice</div>
+      <h1>What Hold does with <em>your message.</em></h1>
+      <p class="sub">Plain words. Short sentences. This notice covers the Hold website and the Hold add-on for Gmail.</p>
+    </div>
+  </div>
+  <div class="panel stack" style="max-width:760px">
+    <h3>What the Gmail add-on reads</h3>
+    <p>The add-on reads a message only after you open it and press <b>Check with Hold</b>. It reads that one message, its headers and its attachments. It does not read your other mail.</p>
+    <h3>Where the message goes</h3>
+    <p>When you press the button, the message is sent over HTTPS to the Hold service at hold-woad.vercel.app. Hold checks it and sends back a verdict: HOLD, CHECK or OK.</p>
+    <h3>What Hold keeps</h3>
+    <p>Hold saves a case report for the message you checked. The report holds your verdict, the reasons and a case ID, so you can open it again or download the PDF. The security notes are in SECURITY.md in the Hold repository on GitHub.</p>
+    <h3>What Hold never does</h3>
+    <p>Hold does not sell your data. Hold does not share your message with other people. Hold does not use your mail for advertising.</p>
+    <h3>If you run the inbox watch</h3>
+    <p>If you turn on the inbox watch in the add-on, it checks new unread Gmail messages in your account and emails you an alert when Hold returns HOLD or CHECK. You can turn it off at any time in the Apps Script editor.</p>
+    <h3>Hosted workspace and patient vault</h3>
+    <p>If you create a workspace or use the patient vault, Hold stores the details you enter. Patient names and clinical details are encrypted with the vault key. You can ask for your workspace or records to be removed.</p>
+    <h3>Contact</h3>
+    <p>Questions about this notice: awoyoemmanuel12@gmail.com</p>
+  </div>
+</div>
+{% endblock %}

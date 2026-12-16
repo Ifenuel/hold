@@ -204,3 +204,11 @@
   .vp-cards,.vp-two{grid-template-columns:minmax(0,1fr)}
   .vp-save-row .btn{width:100%}
 }
+
+.vp-restore{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.vp-restore summary{font-size:13.5px;font-weight:600;color:var(--muted);cursor:pointer;min-height:36px;display:list-item}
+.vp-restore summary:hover{color:var(--ink)}
+.vp-restore[open] summary{margin-bottom:8px}
+.vp-restore .vp-hint{margin-bottom:10px}
+.vp-restore-form{display:flex;flex-direction:column;gap:10px}
+.vp-restore-form .btn{align-self:flex-start}

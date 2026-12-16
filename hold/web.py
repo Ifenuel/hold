@@ -215,7 +215,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.head("/sitemap.xml", include_in_schema=False)
     def sitemap_xml(request: Request):
         base = str(request.base_url).rstrip("/")
-        paths = ["/", "/cases", "/devices", "/limits", "/hospitals", "/message", "/suppliers"]
+        paths = ["/", "/cases", "/devices", "/limits", "/hospitals", "/message", "/suppliers", "/privacy"]
         body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         for p in paths:
             body += "  <url><loc>%s%s</loc></url>\n" % (base, p)
@@ -980,6 +980,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team/settings?err=" + quote_plus(str(exc)), status_code=303)
         return RedirectResponse("/team/settings?msg=Settings+saved.", status_code=303)
 
+    @app.get("/privacy", response_class=HTMLResponse)
+    @app.head("/privacy", response_class=HTMLResponse)
+    def privacy_page(request: Request):
+        return templates.TemplateResponse(request, "privacy.html", _ctx(request))
+
     @app.get("/vault")
     def vault_home(request: Request):
         return RedirectResponse("/vault/records" if _actor(request) else "/vault/login", status_code=303)
@@ -1171,6 +1176,28 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(exc.status, str(exc))
         log["total"] = total
         return templates.TemplateResponse(request, "vault_audit.html", _ctx(request, actor=actor, log=log, users=vault.users(), backups=vault.backups(), msg=msg, err=err, per_page=size, page=num, pages=pages, sizes=(10, 20, 100, 1000)))
+
+    @app.post("/vault/restore")
+    async def vault_restore(request: Request):
+        actor, redirect = _need_user(request)
+        if redirect:
+            return redirect
+        form = await request.form()
+        bad = _csrf_fail(request, form.get("csrf_token", ""))
+        if bad:
+            return bad
+        try:
+            if actor["role"] != "admin":
+                raise VaultError("Only an admin can restore a backup.", 403)
+            if str(form.get("confirm", "")).strip() != "RESTORE":
+                raise VaultError("Type RESTORE in the box to confirm. Restoring replaces all current vault data.", 400)
+            up = form.get("backup")
+            data = await up.read() if up is not None and hasattr(up, "read") else b""
+            info = vault.restore_shared(actor, data, ip=_client_ip(request))
+            msg = "Backup restored. %d patients and %d staff accounts are back." % (info["patients"], info["users"])
+            return RedirectResponse("/vault/audit?msg=" + quote_plus(msg), status_code=303)
+        except VaultError as exc:
+            return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)
 
     @app.post("/vault/backup")
     def vault_backup(request: Request, csrf_token: str = Form("")):

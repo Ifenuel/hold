@@ -138,6 +138,8 @@ Full test coverage, tool versions and known limits are in [docs/security-tests.m
 
 Open [hold-woad.vercel.app](https://hold-woad.vercel.app). On the check page, upload the original `.eml` file or paste the full email with headers. In Gmail on a computer, open the message, click the three dots and choose **Download message**. In Outlook, choose **More actions** then **Save as file**. Then upload that file.
 
+Short start guides are in [docs/install.md](docs/install.md) and [docs/gmail-addon.md](docs/gmail-addon.md).
+
 ### Run locally or on a server
 
 With Python 3.11 or newer:
