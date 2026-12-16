@@ -1182,6 +1182,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         try:
             info = vault.backup(actor, ip=_client_ip(request))
+            if info.get("blob") is not None:
+                return Response(content=info["blob"], media_type="application/octet-stream",
+                                headers={"Content-Disposition": 'attachment; filename="%s"' % info["file"],
+                                         "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                         "X-Backup-Sha256": info["sha256"]})
             return RedirectResponse("/vault/audit?msg=Backup+created+" + info["file"], status_code=303)
         except VaultError as exc:
             return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)

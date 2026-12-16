@@ -552,7 +552,7 @@ class Vault:
     def backup(self, actor: dict, copy_dir: str | None = None, ip: str = "") -> dict:
         self._allowed(actor, "backup")
         if self.db_url:
-            raise VaultError("Backup uses the installed server with the local SQLite file. This demo runs on the shared database.", 400)
+            return self._backup_shared(actor, ip=ip)
         out_dir = self.data_dir / "backups"
         out_dir.mkdir(parents=True, exist_ok=True)
         tmp = out_dir / "vault-snapshot.db"
@@ -584,6 +584,36 @@ class Vault:
         self.append_audit(actor["email"], "backup_created", path.name, "sha256=" + digest,
                           actor_name=actor.get("name", ""), ip=ip)
         return {"file": path.name, "sha256": digest, "bytes": path.stat().st_size, "copied_to": copied}
+
+    def _backup_shared(self, actor: dict, ip: str = "") -> dict:
+        """Encrypted JSON snapshot of every vault table, returned as a download."""
+        con = self.connect()
+        dump = {"format": "hold-vault-backup-v1", "created_at": _now(),
+                "created_by": actor["email"], "tables": {}}
+        for table in ("users", "patients", "versions", "audit", "backups"):
+            rows = con.execute("SELECT * FROM %s ORDER BY id ASC" % table).fetchall()
+            items = []
+            for r in rows:
+                d = dict(r)
+                for k, v in list(d.items()):
+                    if isinstance(v, (bytes, bytearray, memoryview)):
+                        d[k] = {"__b64__": base64.b64encode(bytes(v)).decode("ascii")}
+                items.append(d)
+            dump["tables"][table] = items
+        con.close()
+        plain = json.dumps(dump, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        nonce = secrets.token_bytes(12)
+        blob = nonce + AESGCM(self.key).encrypt(nonce, plain, b"hold-vault-backup")
+        digest = _sha(blob)
+        name = "vault-%s.holdbak" % time.strftime("%Y%m%d-%H%M%S")
+        con = self.connect()
+        con.execute("INSERT INTO backups (path, sha256, created_at, created_by) VALUES (?,?,?,?)",
+                    (name, digest, _now(), actor["email"]))
+        con.commit()
+        con.close()
+        self.append_audit(actor["email"], "backup_created", name, "sha256=" + digest,
+                          actor_name=actor.get("name", ""), ip=ip)
+        return {"file": name, "sha256": digest, "bytes": len(blob), "copied_to": "", "blob": blob}
 
     def restore(self, actor: dict, backup_file: str, ip: str = "") -> dict:
         self._allowed(actor, "backup")

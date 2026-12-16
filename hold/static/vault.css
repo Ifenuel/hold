@@ -104,7 +104,11 @@
 .vh-out{margin:0}
 .vp{padding-top:30px;padding-bottom:64px}
 .vp-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
-.vp-head h1{font-size:clamp(28px,4vw,38px);margin:6px 0 6px;letter-spacing:-.03em}
+.vp-head h1{font-size:clamp(34px,5.4vw,56px);line-height:1.02;margin:8px 0 10px;letter-spacing:-.045em;font-weight:600}
+.vp-head h1 em{font-style:normal;color:var(--blue)}
+.vp-strip{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 22px}
+.vp-strip span{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:10.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--panel)}
+.vp-strip i{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block}
 .vp-sub{color:var(--muted);font-size:14.5px;margin:0;max-width:64ch}
 .vp-back{display:inline-flex;align-items:center;min-height:40px;font-size:13px;font-weight:600;color:var(--muted)}
 .vp-back:hover{color:var(--blue)}

@@ -12,9 +12,9 @@
   --line:#DEDBD2; --line2:#C9C5B9; --muted:#62625C; --dim:#8D8B82;
   --blue:#1809FF; --blue2:#0B03B8; --blue-soft:#ECE9FF; --lime:#D8FF3E;
   --alert:#D92D20; --alert-soft:#FFECE9; --warn:#B54708; --warn-soft:#FFF3E0; --ok:#067647; --ok-soft:#E8F7EE;
-  --display:'Outfit',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;
+  --display:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;
   --body:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif;
-  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --max:1200px; --pad:24px; --r:14px;
 }
 *{box-sizing:border-box}

@@ -5,12 +5,17 @@
   <div class="vp-head">
     <div>
       <div class="kicker">Vault · Patients</div>
-      <h1>Patients</h1>
-      <p class="vp-sub">{{ patients|length }} record{{ '' if patients|length == 1 else 's' }} in the encrypted vault.</p>
+      <h1>Patient <em>records.</em></h1>
+      <p class="vp-sub">{{ patients|length }} record{{ '' if patients|length == 1 else 's' }} in the encrypted vault. Names and clinical details are encrypted before they reach the database.</p>
     </div>
     <div class="vp-head-act">
-      <a class="btn primary" href="/vault/records/new">Register patient</a>
+      <a class="btn primary" href="/vault/records/new">Register patient &rarr;</a>
     </div>
+  </div>
+  <div class="vp-strip">
+    <span><i></i>AES-256-GCM encrypted</span>
+    <span>Signed in as {{ actor.name }}</span>
+    <span>{{ actor.role }}</span>
   </div>
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
   {% if patients %}

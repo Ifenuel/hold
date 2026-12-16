@@ -2636,3 +2636,35 @@ def test_vault_old_audit_chain_still_verifies_after_new_entries(tmp_path):
     v.append_audit("new@clinic.ng", "chart_viewed", "P-00001", "version=1", actor_name="New Person", ip="102.1.2.3")
     chain = v.verify_audit()
     assert chain["ok"] is True and chain["entries"] == 2
+
+
+def test_vault_shared_backup_downloads_encrypted_snapshot(tmp_path):
+    import json
+    import sqlite3
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    from hold.vault import Vault
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.ng", "Admin", "admin", "strongpass1x")
+    actor = v.auth("admin@clinic.ng", "strongpass1x")
+    v.register_patient(actor, {"full_name": "Ada Obi", "height_cm": "168"})
+
+    def conn():
+        con = sqlite3.connect(str(tmp_path / "vault.db"))
+        con.row_factory = sqlite3.Row
+        return con
+
+    v.db_url = "postgres://shared"
+    v.connect = conn
+    info = v.backup(actor)
+    assert info["file"].endswith(".holdbak")
+    assert info["sha256"] and len(info["blob"]) == info["bytes"]
+    plain = AESGCM(v.key).decrypt(info["blob"][:12], info["blob"][12:], b"hold-vault-backup")
+    dump = json.loads(plain.decode("utf-8"))
+    assert dump["format"] == "hold-vault-backup-v1"
+    assert [u["email"] for u in dump["tables"]["users"]] == ["admin@clinic.ng"]
+    assert len(dump["tables"]["patients"]) == 1
+    assert isinstance(dump["tables"]["users"][0]["salt"], dict)
+    assert any(b["path"] == info["file"] for b in dump["tables"]["backups"]) is False
+    assert v.backups()[0]["path"] == info["file"]
+    assert v.verify_audit()["ok"] is True

@@ -5,7 +5,7 @@
   <div class="vp-head">
     <div>
       <div class="kicker">Vault · Admin</div>
-      <h1>Audit log and backup</h1>
+      <h1>Audit log and <em>backup.</em></h1>
       <p class="vp-sub">Every sign-in, view, edit and export is recorded here. Each entry shows the person, their email, their IP address and the time.</p>
     </div>
   </div>
@@ -25,10 +25,10 @@
     </section>
     <section class="vp-card">
       <h2>Encrypted backup</h2>
-      <p class="vp-hint">Make a copy of the vault before you close for the day.</p>
+      <p class="vp-hint">Downloads an encrypted copy of the whole vault. Keep the file safe. Use the same vault key to open it.</p>
       <form method="post" action="/vault/backup" class="vp-backup-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <button class="btn primary" type="submit">Make encrypted backup</button>
+        <button class="btn primary" type="submit">Download encrypted backup</button>
       </form>
       {% if backups %}
       <p class="mono-note">Last backup: {{ backups[0].created_at }} · {{ backups[0].path }} · sha256 {{ backups[0].sha256[:16] }}…</p>
