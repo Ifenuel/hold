@@ -44,3 +44,6 @@
 .dl-link{flex:0 0 auto;white-space:nowrap;font-size:13.5px;font-weight:600;color:#1B2DFF;text-decoration:underline;text-underline-offset:3px;padding:4px 0}
 .dl-link:hover{text-decoration-thickness:2px}
 @media(max-width:560px){.dl-row{flex-direction:column;gap:6px}.dl-link{align-self:flex-start}}
+
+.top-cta{min-height:44px;display:inline-flex;align-items:center;padding:0 2px}
+@media(max-width:560px){.top-cta{font-size:13px}}
