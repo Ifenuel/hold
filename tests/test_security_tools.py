@@ -233,7 +233,7 @@ def test_ios_web_app_routes(tmp_path, monkeypatch):
     r = c.get("/ios")
     assert r.status_code == 200
     assert 'rel="manifest" href="/static/ios.webmanifest"' in r.text
-    assert "apple-touch-icon" in r.text and "Check an email" in r.text and "Add to Home Screen" in r.text
+    assert "apple-touch-icon" in r.text and "Gmail inbox guard" in r.text and "Add to Home Screen" in r.text
     assert "/static/ios.js" in r.text and "name=\"csrf_token\"" in r.text
     assert c.get("/static/ios.webmanifest").status_code == 200
     assert c.get("/manifest.webmanifest").status_code == 200
@@ -241,3 +241,73 @@ def test_ios_web_app_routes(tmp_path, monkeypatch):
     assert sw.status_code == 200 and "Service-Worker-Allowed" in sw.headers and "hold-shell" in sw.text
     assert c.get("/static/apple-touch-icon.png").status_code == 200
     assert c.get("/static/icon-512.png").status_code == 200
+
+
+def test_ios_gmail_connect_auto_check_and_disconnect(tmp_path, monkeypatch):
+    import hold.watches as watches_mod
+    class FakeIMAP:
+        def __init__(self, mails): self.mails = mails
+        def select(self, box): return ("OK", [b"1"])
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return ("OK", [b" ".join(str(k).encode() for k in sorted(self.mails))])
+            if cmd == "fetch":
+                uid = int(args[0])
+                if uid in self.mails: return ("OK", [(b"1 (RFC822)", self.mails[uid])])
+            return ("OK", [b""])
+        def logout(self): return ("BYE", [b""])
+    raw_mail = open("demo/real-payment-lure.eml", "rb").read()
+    calls = {}
+    def fake_connect(cfg):
+        calls["cfg"] = dict(cfg)
+        return FakeIMAP({5: raw_mail, 6: raw_mail})
+    monkeypatch.setattr(watches_mod, "_connect_imap", fake_connect)
+    monkeypatch.setenv("HOLD_API_KEY", "master-sec")
+    app = create_app(str(tmp_path), online=False)
+    from starlette.testclient import TestClient
+    c = TestClient(app)
+    page = c.get("/app")
+    tok = _csrf(page.text)
+    r = c.post("/app/signup", data={"org_name": "Gmail Test", "name": "Owner", "email": "owner@gmail.com",
+                                    "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/ios")
+    assert page.status_code == 200 and "Gmail inbox guard" in page.text and "Connect Gmail" in page.text
+    assert "How do I get a Google app password?" in page.text
+    tok = _csrf(page.text)
+    # wrong domain or short password is refused
+    r = c.post("/ios/gmail/connect", data={"email": "owner@yahoo.com", "app_password": "abcd efgh ijkl mnop", "csrf_token": tok}, follow_redirects=False)
+    assert "err=Use+a+Gmail+address" in r.headers["location"]
+    r = c.post("/ios/gmail/connect", data={"email": "owner@gmail.com", "app_password": "short", "csrf_token": tok}, follow_redirects=False)
+    assert "err=Paste+the+16-character" in r.headers["location"]
+    # valid connect checks unread mail immediately
+    r = c.post("/ios/gmail/connect", data={"email": "owner@gmail.com", "app_password": "abcd efgh ijkl mnop", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=Gmail+connected." in r.headers["location"]
+    assert calls["cfg"]["host"] == "imap.gmail.com" and calls["cfg"]["port"] == 993 and calls["cfg"]["password"] == "abcdefghijklmnop"
+    page = c.get("/ios")
+    assert "Connected: owner@gmail.com" in page.text and "Inbox guard active" in page.text
+    assert "Open report" in page.text and "alert-item" in page.text
+    assert "abcdefghijklmnop" not in page.text
+    st = c.get("/ios/status").json()
+    assert st["signed_in"] is True and st["gmail"]["username"] == "owner@gmail.com" and len(st["alerts"]) >= 1
+    assert "password" not in str(st)
+    # duplicate connect is refused without another watch
+    r = c.post("/ios/gmail/connect", data={"email": "owner@gmail.com", "app_password": "abcdefghijklmnop", "csrf_token": tok}, follow_redirects=False)
+    assert "already+connected" in r.headers["location"]
+    # manual run checks no new mail
+    wid = st["gmail"]["id"]
+    r = c.post("/ios/gmail/run", data={"watch_id": wid, "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=Gmail+checked" in r.headers["location"]
+    # disconnect removes the saved watch
+    r = c.post("/ios/gmail/disconnect", data={"watch_id": wid, "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=Gmail+disconnected." in r.headers["location"]
+    page = c.get("/ios")
+    assert "Connect Gmail" in page.text and "Connected: owner@gmail.com" not in page.text
+    assert c.get("/ios/status").json()["gmail"] is None
+    # failed sign-in deletes the temporary watch and shows an error
+    def bad_connect(cfg):
+        raise RuntimeError("LOGIN failed")
+    monkeypatch.setattr(watches_mod, "_connect_imap", bad_connect)
+    r = c.post("/ios/gmail/connect", data={"email": "owner@gmail.com", "app_password": "abcdefghijklmnop", "csrf_token": tok}, follow_redirects=False)
+    assert "err=Gmail+sign-in+failed" in r.headers["location"]
+    assert c.get("/ios/status").json()["gmail"] is None

@@ -6,6 +6,10 @@ The Gmail add-on opens Hold on the message you are reading. Press **Check with H
 
 The add-on is installed on my own Gmail account. It reads the opened message, sends it to Hold, and returns the verdict. Open a message, click the Hold icon on the right, then click **Check with Hold**. The inbox watch checks new unread mail every minute and emails me HOLD or CHECK alerts.
 
+## Check Gmail directly on iPhone
+
+Open `https://hold-woad.vercel.app/ios` on iPhone and add it to the Home Screen. Sign in to your workspace. Open **Gmail inbox guard**, type your Gmail address and a 16-letter Google app password, then tap **Connect Gmail**. Hold signs in with IMAP over TLS, checks new unread mail every few minutes and shows HOLD or CHECK alerts inside the Home Screen app. Hold never deletes or moves mail. The app password is stored encrypted and the Disconnect button deletes it. Google Workspace accounts may block app passwords; those accounts can use the Gmail add-on on desktop.
+
 ## Install it on your own account
 
 Until the listing is public, an account can use the add-on as a test user.

@@ -273,10 +273,123 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return templates.TemplateResponse(request, "cases.html", _team_ctx(request, actor, cases=cases, page=page, pages=pages, total_cases=total))
         return templates.TemplateResponse(request, "cases.html", _ctx(request, cases=[], actor=None))
 
+    def _ios_gmail_state(actor: dict | None) -> dict:
+        if not actor:
+            return {"signed_in": False, "gmail": None, "alerts": []}
+        org_id = actor["org_id"]
+        gmail = None
+        for w in team.watchers(org_id):
+            cfg = w.get("config") or {}
+            if w.get("kind") == "mailbox" and "gmail" in str(cfg.get("host", "")).lower():
+                gmail = {
+                    "id": w.get("id"), "label": w.get("label", ""), "username": cfg.get("username", ""),
+                    "last_run": w.get("last_run", ""), "last_status": w.get("last_status", ""),
+                    "last_message": w.get("last_message", ""),
+                }
+                break
+        alerts = []
+        for a in team.alerts(org_id, limit=8):
+            alerts.append({"id": a.get("id"), "case_id": a.get("case_id", ""), "severity": a.get("severity", ""),
+                           "title": a.get("title", ""), "body": a.get("body", ""), "created_at": a.get("created_at", ""),
+                           "read": int(a.get("read") or 0)})
+        return {"signed_in": True, "gmail": gmail, "alerts": alerts}
+
     @app.get("/ios", response_class=HTMLResponse)
     @app.head("/ios", response_class=HTMLResponse)
-    def ios_page(request: Request):
-        return templates.TemplateResponse(request, "ios.html", _ctx(request))
+    def ios_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        state = _ios_gmail_state(actor)
+        return templates.TemplateResponse(request, "ios.html", _ctx(
+            request, actor=actor, gmail=state["gmail"], ios_alerts=state["alerts"], msg=msg, err=err))
+
+    @app.get("/ios/status")
+    def ios_status(request: Request):
+        actor = _team_actor(request)
+        state = _ios_gmail_state(actor)
+        return JSONResponse({"ok": True, **state}, headers={**SECURITY_HEADERS, "Cache-Control": "no-store"})
+
+    @app.post("/ios/gmail/connect")
+    def ios_gmail_connect(request: Request, email: str = Form(""), app_password: str = Form(""),
+                          csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/ios?err=" + quote_plus("Sign in to your workspace first.") + "#gmail", status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/ios?err=" + quote_plus(str(exc)) + "#gmail", status_code=303)
+        email = email.strip().lower()
+        password = re.sub(r"\s+", "", app_password or "")
+        if not re.match(r"^[^@\s]+@(gmail\.com|googlemail\.com)$", email):
+            return RedirectResponse("/ios?err=" + quote_plus("Use a Gmail address like you@gmail.com.") + "#gmail", status_code=303)
+        if len(password) < 16:
+            return RedirectResponse("/ios?err=" + quote_plus("Paste the 16-character Google app password.") + "#gmail", status_code=303)
+        existing = None
+        for w in team.watchers(actor["org_id"]):
+            cfg = w.get("config") or {}
+            if w.get("kind") == "mailbox" and str(cfg.get("username", "")).lower() == email:
+                existing = w
+                break
+        if existing:
+            return RedirectResponse("/ios?msg=" + quote_plus("This Gmail inbox is already connected.") + "#gmail", status_code=303)
+        try:
+            made = team.add_mailbox_watch(actor, "Gmail on iPhone", "imap.gmail.com", 993, email, password)
+        except TeamError as exc:
+            return RedirectResponse("/ios?err=" + quote_plus(str(exc)) + "#gmail", status_code=303)
+        results = team.run_watches(hold, online=hold.online, watch_id=made["id"], org_id=actor["org_id"])
+        r = results[0] if results else {"ok": False, "error": "First check did not run."}
+        if not r.get("ok"):
+            team.delete_watch(actor, made["id"])
+            return RedirectResponse("/ios?err=" + quote_plus("Gmail sign-in failed. Check the app password and try again. " + str(r.get("error", ""))[:120]) + "#gmail", status_code=303)
+        _audit(actor, "watch.created", "Gmail on iPhone", {"kind": "mailbox", "watch_id": made.get("id"), "source": "ios"}, request)
+        _audit(actor, "watch.run", "Gmail on iPhone", {"kind": "mailbox", "alerts": r.get("alerts", 0), "source": "ios"}, request)
+        text = "Gmail connected. %d new mail checked, %d alert(s)." % (r.get("checked", 0), r.get("alerts", 0))
+        if r.get("limited"):
+            text += " Daily check limit reached. More mail will wait."
+        return RedirectResponse("/ios?msg=" + quote_plus(text) + "#gmail", status_code=303)
+
+    @app.post("/ios/gmail/run")
+    def ios_gmail_run(request: Request, watch_id: int = Form(0), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/ios?err=" + quote_plus("Sign in to your workspace first.") + "#gmail", status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/ios?err=" + quote_plus(str(exc)) + "#gmail", status_code=303)
+        results = team.run_watches(hold, online=hold.online, watch_id=watch_id, org_id=actor["org_id"])
+        if not results or not results[0].get("ok"):
+            err = (results[0].get("error") if results else "Watch not found") or "Check failed"
+            return RedirectResponse("/ios?err=" + quote_plus("Gmail check failed: " + str(err)[:160]) + "#gmail", status_code=303)
+        r = results[0]
+        _audit(actor, "watch.run", "Gmail on iPhone", {"kind": "mailbox", "alerts": r.get("alerts", 0), "source": "ios"}, request)
+        text = "Gmail checked: %d new mail, %d alert(s)." % (r.get("checked", 0), r.get("alerts", 0))
+        return RedirectResponse("/ios?msg=" + quote_plus(text) + "#gmail", status_code=303)
+
+    @app.post("/ios/gmail/disconnect")
+    def ios_gmail_disconnect(request: Request, watch_id: int = Form(0), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/ios?err=" + quote_plus("Sign in to your workspace first.") + "#gmail", status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/ios?err=" + quote_plus(str(exc)) + "#gmail", status_code=303)
+        row = team.watch_raw(watch_id, actor["org_id"])
+        if not row or row.get("kind") != "mailbox":
+            return RedirectResponse("/ios?err=" + quote_plus("Gmail connection not found.") + "#gmail", status_code=303)
+        team.delete_watch(actor, watch_id)
+        _audit(actor, "watch.removed", "Gmail on iPhone", {"kind": "mailbox", "watch_id": watch_id, "source": "ios"}, request)
+        return RedirectResponse("/ios?msg=" + quote_plus("Gmail disconnected. The saved app password was removed.") + "#gmail", status_code=303)
 
     @app.get("/sw.js")
     def service_worker():
@@ -739,7 +852,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.post("/team/login")
     @app.post("/app/login")
-    def team_login(request: Request, email: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
+    def team_login(request: Request, email: str = Form(""), password: str = Form(""), csrf_token: str = Form(""),
+                   next: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -756,7 +870,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         lagos_hour = (time.gmtime().tm_hour + 1) % 24
         outside = lagos_hour >= 22 or lagos_hour < 6
         team.log_event(user["org_id"], user, "auth.login", user["email"], {"outside_hours": outside}, _client_ip(request))
-        resp = RedirectResponse("/team?msg=" + quote_plus("Signed in successfully."), status_code=303)
+        target = "/team"
+        if next in ("/ios", "/team/watches", "/team/audit"):
+            target = next
+        resp = RedirectResponse(target + "?msg=" + quote_plus("Signed in successfully."), status_code=303)
         return _set_team_cookie(resp, user, request)
 
     @app.post("/team/logout")

@@ -71,7 +71,7 @@ def _run_mailbox(hold, team, org, watch, imap_factory=None) -> dict:
             conn.select("INBOX")
         except Exception:
             pass
-        uids = [u for u in _unseen_uids(conn) if u > last_uid][:20]
+        uids = sorted([u for u in _unseen_uids(conn) if u > last_uid], reverse=True)[:20]
         if not uids:
             team.update_watch(watch["id"], "ok", "No new unread mail.", state={"last_uid": last_uid})
             return {"checked": 0, "alerts": 0, "limited": False}

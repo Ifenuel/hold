@@ -1,10 +1,13 @@
 (function () {
-  var year = document.getElementById("year");
-  if (year) year.textContent = String(new Date().getFullYear());
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
     });
+  }
+  var toast = document.getElementById("iosToast");
+  if (toast) {
+    setTimeout(function () { toast.classList.remove("show"); }, 4500);
+    toast.addEventListener("click", function () { toast.classList.remove("show"); });
   }
   var helpBtn = document.getElementById("installHelpBtn");
   var helpBox = document.getElementById("installHelp");
@@ -14,6 +17,11 @@
       helpBtn.textContent = open ? "Hide install steps" : "How to install on iPhone";
     });
   }
+  document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+      if (!window.confirm(form.getAttribute("data-confirm"))) e.preventDefault();
+    });
+  });
   var form = document.getElementById("emailForm");
   if (form) {
     form.addEventListener("submit", function (e) {
@@ -23,7 +31,7 @@
       var hasText = raw && raw.value.trim().length > 0;
       if (!hasFile && !hasText) {
         e.preventDefault();
-        alert("Choose an .eml file or paste the full email first.");
+        window.alert("Choose an .eml file or paste the full email first.");
       }
     });
   }
@@ -31,7 +39,46 @@
   if (msgForm) {
     msgForm.addEventListener("submit", function (e) {
       var t = msgForm.querySelector('textarea[name="text"]');
-      if (!t || !t.value.trim()) { e.preventDefault(); alert("Paste the SMS or call words first."); }
+      if (!t || !t.value.trim()) { e.preventDefault(); window.alert("Paste the SMS or call words first."); }
     });
+  }
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
+  }
+  function renderAlerts(alerts) {
+    var list = document.getElementById("gmailAlertList");
+    if (!list) return;
+    list.textContent = "";
+    if (!alerts.length) {
+      list.appendChild(el("p", "empty-note", "No alerts yet. New HOLD or CHECK results from Gmail will appear here."));
+      return;
+    }
+    alerts.forEach(function (a) {
+      var item = el("div", "alert-item");
+      var sev = String(a.severity || "");
+      item.appendChild(el("span", "sev" + (sev === "HOLD" ? " hold" : (sev === "OK" ? " ok" : "")), sev));
+      item.appendChild(el("strong", "", a.title || ""));
+      if (a.body) item.appendChild(el("p", "", a.body));
+      var meta = el("div", "alert-meta");
+      meta.appendChild(el("span", "", String(a.created_at || "").slice(0, 16) + " UTC"));
+      if (a.case_id) {
+        var link = el("a", "", "Open report");
+        link.href = "/case/" + encodeURIComponent(a.case_id);
+        meta.appendChild(link);
+      }
+      item.appendChild(meta);
+      list.appendChild(item);
+    });
+  }
+  if (document.getElementById("gmailAlertList")) {
+    window.setInterval(function () {
+      fetch("/ios/status", { credentials: "same-origin", headers: { "Accept": "application/json" } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (s) { if (s && s.ok && s.signed_in) renderAlerts(s.alerts || []); })
+        .catch(function () {});
+    }, 30000);
   }
 })();
