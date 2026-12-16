@@ -86,3 +86,10 @@
     } else { done(); }
   });
 })();
+
+(function () {
+  document.addEventListener('change', function (e) {
+    var sel = e.target.closest ? e.target.closest('select[data-autosubmit]') : null;
+    if (sel && sel.form) sel.form.submit();
+  });
+})();

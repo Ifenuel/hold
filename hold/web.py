@@ -9,7 +9,7 @@ import threading
 import time
 from urllib.parse import quote_plus
 
-from .vault import Vault, VaultError, DEMOGRAPHIC, CLINICAL
+from .vault import Vault, VaultError, DEMOGRAPHIC, CLINICAL, VITALS
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -186,7 +186,19 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return bool(actor and actor["org_id"] == org_id)
 
     def _chart_from_form(form) -> dict:
-        return {k: form.get(k, "") for k in DEMOGRAPHIC + CLINICAL}
+        return {k: form.get(k, "") for k in DEMOGRAPHIC + VITALS + CLINICAL}
+
+    def _client_ip(request: Request) -> str:
+        xff = request.headers.get("x-forwarded-for", "")
+        if xff:
+            return xff.split(",")[0].strip()[:64]
+        real = request.headers.get("x-real-ip", "")
+        if real:
+            return real.strip()[:64]
+        try:
+            return (request.client.host or "")[:64]
+        except Exception:
+            return ""
 
     def _ctx(request: Request, **kw):
         base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
@@ -987,10 +999,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if len(vault.users()) > 0 or os.environ.get("HOLD_VAULT_SETUP", "") != "1":
             return RedirectResponse("/vault/login", status_code=303)
         try:
-            user = vault.create_user(email, name, "admin", password, actor="setup")
+            user = vault.create_user(email, name, "admin", password, actor="setup", actor_name=name, ip=_client_ip(request))
         except VaultError as exc:
             return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error=str(exc), users=0, setup=True), status_code=422)
-        found = vault.auth(email, password)
+        found = vault.auth(email, password, ip=_client_ip(request))
         resp = RedirectResponse("/vault/records", status_code=303)
         resp.set_cookie("hold_vault_session", _session(found["id"]), httponly=True, samesite="lax",
                         secure=request.url.scheme == "https", max_age=8 * 3600)
@@ -1004,7 +1016,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         key = _auth_key(request, email)
         if _auth_blocked(key):
             return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Too many tries. Wait 10 minutes and try again.", users=len(vault.users()), setup=False), status_code=429)
-        user = vault.auth(email[:200], (password or "")[:300])
+        user = vault.auth(email[:200], (password or "")[:300], ip=_client_ip(request))
         if not user:
             _auth_note_fail(key)
             return templates.TemplateResponse(request, "vault_login.html", _ctx(request, error="Wrong email or password.", users=len(vault.users()), setup=False), status_code=401)
@@ -1053,7 +1065,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if bad:
             return bad
         try:
-            code = vault.register_patient(actor, _chart_from_form(form), form.get("visit_note", ""))
+            code = vault.register_patient(actor, _chart_from_form(form), form.get("visit_note", ""), ip=_client_ip(request))
         except VaultError as exc:
             return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="new", code="", r=None, history=[], error=str(exc)), status_code=exc.status)
         return RedirectResponse("/vault/records/" + code, status_code=303)
@@ -1063,9 +1075,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor, redirect = _need_user(request)
         if redirect:
             return redirect
+        ip = _client_ip(request)
         try:
-            r = vault.get_patient(actor, code)
-            hist = vault.history(actor, code) if actor["role"] != "reception" else []
+            r = vault.get_patient(actor, code, ip=ip)
+            hist = vault.history(actor, code, ip=ip) if actor["role"] != "reception" else []
         except VaultError as exc:
             raise HTTPException(exc.status, str(exc))
         return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=error, msg=msg))
@@ -1081,10 +1094,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         kind = str(form.get("kind", ""))
         try:
-            vault.add_clinical(actor, code, kind, dict(form))
+            vault.add_clinical(actor, code, kind, dict(form), ip=_client_ip(request))
         except VaultError as exc:
-            r = vault.get_patient(actor, code)
-            hist = vault.history(actor, code) if actor["role"] != "reception" else []
+            ip = _client_ip(request)
+            r = vault.get_patient(actor, code, ip=ip)
+            hist = vault.history(actor, code, ip=ip) if actor["role"] != "reception" else []
             return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=str(exc), msg=""), status_code=exc.status)
         label = {"visit": "Visit note saved", "result": "Lab result saved", "appointment": "Appointment booked"}.get(kind, "Saved")
         from urllib.parse import quote
@@ -1101,10 +1115,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if bad:
             return bad
         try:
-            vault.add_version(actor, code, _chart_from_form(form), form.get("visit_note", ""))
+            vault.add_version(actor, code, _chart_from_form(form), form.get("visit_note", ""), ip=_client_ip(request))
         except VaultError as exc:
-            r = vault.get_patient(actor, code)
-            hist = vault.history(actor, code) if actor["role"] != "reception" else []
+            ip = _client_ip(request)
+            r = vault.get_patient(actor, code, ip=ip)
+            hist = vault.history(actor, code, ip=ip) if actor["role"] != "reception" else []
             return templates.TemplateResponse(request, "vault_record.html", _ctx(request, actor=actor, mode="view", code=code, r=r, history=hist, error=str(exc)), status_code=exc.status)
         return RedirectResponse("/vault/records/" + code, status_code=303)
 
@@ -1116,7 +1131,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         try:
             out = hold.data_dir / "cases" / ("vault-%s-extract.pdf" % code)
             out.parent.mkdir(parents=True, exist_ok=True)
-            vault.export_pdf(actor, code, str(out))
+            vault.export_pdf(actor, code, str(out), ip=_client_ip(request))
         except VaultError as exc:
             raise HTTPException(exc.status, str(exc))
         return FileResponse(str(out), media_type="application/pdf", filename="hold-vault-%s.pdf" % code)
@@ -1127,20 +1142,35 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if redirect:
             return redirect
         try:
-            return JSONResponse(vault.export_case(actor, code), headers=SECURITY_HEADERS)
+            return JSONResponse(vault.export_case(actor, code, ip=_client_ip(request)), headers=SECURITY_HEADERS)
         except VaultError as exc:
             raise HTTPException(exc.status, str(exc))
 
     @app.get("/vault/audit", response_class=HTMLResponse)
-    def vault_audit_page(request: Request, msg: str = "", err: str = ""):
+    def vault_audit_page(request: Request, msg: str = "", err: str = "", per_page: str = "20", page: str = "1"):
         actor, redirect = _need_user(request)
         if redirect:
             return redirect
         try:
-            log = vault.audit_log(actor)
+            size = int(per_page)
+        except (TypeError, ValueError):
+            size = 20
+        if size not in (10, 20, 100, 1000):
+            size = 20
+        try:
+            num = int(page)
+        except (TypeError, ValueError):
+            num = 1
+        try:
+            probe = vault.audit_log(actor, limit=1, offset=0)
+            total = int(probe.get("total", 0))
+            pages = max(1, (total + size - 1) // size)
+            num = max(1, min(num, pages))
+            log = vault.audit_log(actor, limit=size, offset=(num - 1) * size)
         except VaultError as exc:
             raise HTTPException(exc.status, str(exc))
-        return templates.TemplateResponse(request, "vault_audit.html", _ctx(request, actor=actor, log=log, users=vault.users(), backups=vault.backups(), msg=msg, err=err))
+        log["total"] = total
+        return templates.TemplateResponse(request, "vault_audit.html", _ctx(request, actor=actor, log=log, users=vault.users(), backups=vault.backups(), msg=msg, err=err, per_page=size, page=num, pages=pages, sizes=(10, 20, 100, 1000)))
 
     @app.post("/vault/backup")
     def vault_backup(request: Request, csrf_token: str = Form("")):
@@ -1151,7 +1181,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if bad:
             return bad
         try:
-            info = vault.backup(actor)
+            info = vault.backup(actor, ip=_client_ip(request))
             return RedirectResponse("/vault/audit?msg=Backup+created+" + info["file"], status_code=303)
         except VaultError as exc:
             return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)
@@ -1167,7 +1197,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         try:
             if actor["role"] != "admin":
                 raise VaultError("Only an admin can add users.", 403)
-            vault.create_user(email, name, role, password, actor=actor["email"])
+            vault.create_user(email, name, role, password, actor=actor["email"], actor_name=actor.get("name", ""), ip=_client_ip(request))
             return RedirectResponse("/vault/audit?msg=User+added", status_code=303)
         except VaultError as exc:
             return RedirectResponse("/vault/audit?err=" + quote_plus(str(exc)), status_code=303)

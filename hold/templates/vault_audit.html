@@ -1,33 +1,132 @@
-{% extends "base.html" %}
+{% extends "vault_base.html" %}
 {% block title %}Hold Vault — audit log and backup{% endblock %}
 {% block body %}
-<div class="wrap">
-  <div class="sec-head st-top-pad"><span class="num">AUDIT</span><h2>Audit log and backup</h2><span class="tail">{{ actor.name }} · admin</span></div>
-  {% if msg %}<div class="alert">{{ msg }}</div>{% endif %}
+<div class="wrap vp">
+  <div class="vp-head">
+    <div>
+      <div class="kicker">Vault · Admin</div>
+      <h1>Audit log and backup</h1>
+      <p class="vp-sub">Every sign-in, view, edit and export is recorded here. Each entry shows the person, their email, their IP address and the time.</p>
+    </div>
+  </div>
+  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
   {% if err %}<div class="alert">{{ err }}</div>{% endif %}
-  <div class="panel"><p>Chain: {% if log.chain.ok %}<span class="pill pass">valid</span>{% else %}<span class="pill fail">BROKEN at entry {{ log.chain.broken_at }}</span>{% endif %} {{ log.chain.entries }} entries, each carrying the hash of the one before it.</p></div>
-  <div class="actions st-gap">
-    <form method="post" action="/vault/backup"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn primary" type="submit">Make encrypted backup</button></form>
-    <a class="btn" href="/vault/records">Back to patients</a>
+
+  <div class="vp-cards">
+    <section class="vp-card">
+      <h2>Log integrity</h2>
+      {% if log.chain.ok %}
+      <p class="vp-status ok">Healthy. All {{ log.chain.entries }} entries match.</p>
+      <p class="vp-hint">Each entry holds a fingerprint of the entry before it. Any change to an old entry breaks the chain.</p>
+      {% else %}
+      <p class="vp-status bad">Broken at entry {{ log.chain.broken_at }}.</p>
+      <p class="vp-hint">An old entry no longer matches its fingerprint. Export the log and check who had admin access.</p>
+      {% endif %}
+    </section>
+    <section class="vp-card">
+      <h2>Encrypted backup</h2>
+      <p class="vp-hint">Make a copy of the vault before you close for the day.</p>
+      <form method="post" action="/vault/backup" class="vp-backup-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn primary" type="submit">Make encrypted backup</button>
+      </form>
+      {% if backups %}
+      <p class="mono-note">Last backup: {{ backups[0].created_at }} · {{ backups[0].path }} · sha256 {{ backups[0].sha256[:16] }}…</p>
+      {% else %}
+      <p class="mono-note">No backup yet.</p>
+      {% endif %}
+    </section>
   </div>
-  {% if backups %}
-  <p class="mono-note">Last backup: {{ backups[0].created_at }} · {{ backups[0].path }} · sha256 {{ backups[0].sha256[:16] }}…</p>
-  {% else %}<p class="mono-note">No backup yet. Make one before you close for the day.</p>{% endif %}
-  <div class="sec-head st-top-pad"><span class="num">USERS</span><h2>Add a staff user</h2></div>
-  <form method="post" action="/vault/users" class="panel stack">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label>Email</label><input name="email" type="email" required>
-    <label>Name</label><input name="name" required>
-    <label>Role</label><select name="role"><option value="nurse">nurse</option><option value="doctor">doctor</option><option value="reception">reception</option><option value="admin">admin</option></select>
-    <label>Password (10 characters or more)</label><input name="password" type="password" minlength="10" required>
-    <button class="btn" type="submit">Add user</button>
-  </form>
-  <p class="mono-note">Staff: {% for u in users %}{{ u.email }} ({{ u.role }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
-  <div class="sec-head st-top-pad"><span class="num">LOG</span><h2>Latest entries</h2></div>
-  <div class="rows">
-    {% for e in log.entries %}
-    <div class="row"><div class="rk">{{ e.ts }}</div><div class="rv"><span class="mono">{{ e.action }}</span> · {{ e.actor }} · {{ e.subject }} · {{ e.detail }}</div></div>
-    {% endfor %}
+
+  <div class="vp-cards vp-two">
+    <section class="vp-card">
+      <h2>Staff users</h2>
+      <p class="vp-hint">{{ users|length }} account{{ '' if users|length == 1 else 's' }} can sign in.</p>
+      <ul class="vp-staff">
+        {% for u in users %}
+        <li>
+          <span class="vp-staff-name"><b>{{ u.name }}</b><small>{{ u.email }}</small></span>
+          <span class="chip">{{ u.role }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    <section class="vp-card">
+      <h2>Add a staff user</h2>
+      <p class="vp-hint">They can sign in right away with this email and password.</p>
+      <form method="post" action="/vault/users" class="vp-grid">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="vp-field">
+          <label for="u_name">Full name</label>
+          <input id="u_name" name="name" required autocomplete="off">
+        </div>
+        <div class="vp-field">
+          <label for="u_email">Email</label>
+          <input id="u_email" name="email" type="email" required autocomplete="off">
+        </div>
+        <div class="vp-field">
+          <label for="u_role">Role</label>
+          <select id="u_role" name="role">
+            <option value="doctor">Doctor</option>
+            <option value="nurse">Nurse</option>
+            <option value="reception">Reception</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+        <div class="vp-field">
+          <label for="u_password">Password (10 characters or more)</label>
+          <input id="u_password" name="password" type="password" minlength="10" required autocomplete="new-password">
+        </div>
+        <div class="vp-full">
+          <button class="btn primary" type="submit">Add user</button>
+        </div>
+      </form>
+    </section>
   </div>
+
+  <section class="vp-card vp-log">
+    <div class="vp-log-head">
+      <div>
+        <h2>Log entries</h2>
+        {% set first = (page - 1) * per_page + 1 %}
+        {% set last = first + log.entries|length - 1 if log.entries else 0 %}
+        <p class="vp-hint">{% if log.entries %}Showing {{ first }}–{{ last }} of {{ log.total }} entries.{% else %}No entries yet.{% endif %} Times are UTC.</p>
+      </div>
+      <form method="get" action="/vault/audit" class="vp-pager-form">
+        <label for="per_page">Rows per page</label>
+        <select id="per_page" name="per_page" data-autosubmit>
+          {% for n in sizes %}<option value="{{ n }}"{% if n == per_page %} selected{% endif %}>{{ n }}</option>{% endfor %}
+        </select>
+        <button class="btn small" type="submit">Show</button>
+      </form>
+    </div>
+    <div class="vp-table" role="table" aria-label="Audit log entries">
+      <div class="vp-tr vp-th" role="row">
+        <span role="columnheader">Time (UTC)</span>
+        <span role="columnheader">Person</span>
+        <span role="columnheader">IP address</span>
+        <span role="columnheader">Action</span>
+        <span role="columnheader">Subject</span>
+        <span role="columnheader">Detail</span>
+      </div>
+      {% for e in log.entries %}
+      <div class="vp-tr" role="row">
+        <span class="vp-t" data-l="Time">{{ e.ts|replace('T',' ')|replace('Z','') }}</span>
+        <span class="vp-who" data-l="Person"><b>{{ e.actor_name or e.actor }}</b>{% if e.actor_name and e.actor_name != e.actor %}<small>{{ e.actor }}</small>{% endif %}</span>
+        <span class="vp-ip" data-l="IP address">{{ e.ip or 'Not recorded' }}</span>
+        <span class="vp-act" data-l="Action">{{ e.action }}</span>
+        <span data-l="Subject">{{ e.subject or '—' }}</span>
+        <span data-l="Detail">{{ e.detail or '—' }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% if pages > 1 %}
+    <nav class="vp-pager" aria-label="Log pages">
+      {% if page > 1 %}<a class="btn small" href="/vault/audit?per_page={{ per_page }}&amp;page={{ page - 1 }}">&larr; Newer</a>{% endif %}
+      <span class="vp-pager-info">Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a class="btn small" href="/vault/audit?per_page={{ per_page }}&amp;page={{ page + 1 }}">Older &rarr;</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
 </div>
 {% endblock %}

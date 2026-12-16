@@ -19,6 +19,7 @@
 <body class="{% block bodyclass %}{% endblock %}">
 {% set p = request.url.path %}
 <a class="skip" href="#main">Skip to content</a>
+{% block header %}
 <header class="top hd" id="site-top">
   <div class="wrap">
     <a class="logo" href="/" aria-label="Hold home"><span class="glyph">H</span><span>Hold</span></a>
@@ -46,6 +47,7 @@
     </div>
   </div>
 </header>
+{% endblock %}
   <div class="site-drawer" id="site-menu" data-menu hidden>
     <a href="/" class="{% if p == '/' %}on{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7z"/><path d="m9 12 2 2 4-4"/></svg><span>Check an email</span></a>
     <a href="/cases" class="{% if p.startswith('/cases') or p.startswith('/case/') %}on{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3z"/><path d="M3 7V5h7l2 2"/></svg><span>Cases</span></a>
@@ -62,6 +64,7 @@
 <main id="main">
 {% block body %}{% endblock %}
 </main>
+{% block footer %}
 <footer class="site-footer">
   <div class="wrap">
     <div class="ft-in">
@@ -97,6 +100,7 @@
     </div>
   </div>
 </footer>
+{% endblock %}
 
 <script src="/static/team.js" defer></script>
 {% block scripts %}{% endblock %}

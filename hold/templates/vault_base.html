@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block header %}
+{% set vp = request.url.path %}
+<header class="top hd vh-top" id="site-top">
+  <div class="wrap">
+    <div class="vh-left">
+      <a class="logo" href="/vault/records" aria-label="Hold Vault home"><span class="glyph">H</span><span>Hold</span></a>
+      <span class="vh-badge">Patient vault</span>
+    </div>
+    <nav class="vh-nav" aria-label="Vault">
+      <a href="/vault/records" class="{% if vp.startswith('/vault/records') %}on{% endif %}"{% if vp.startswith('/vault/records') %} aria-current="page"{% endif %}>Patients</a>
+      {% if actor and actor.role == 'admin' %}<a href="/vault/audit" class="{% if vp.startswith('/vault/audit') %}on{% endif %}"{% if vp.startswith('/vault/audit') %} aria-current="page"{% endif %}>Audit log and backup</a>{% endif %}
+    </nav>
+    <div class="vh-user">
+      <span class="vh-who"><b>{{ actor.name }}</b><small>{{ actor.role }}</small></span>
+      <form method="post" action="/vault/logout" class="vh-out">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button class="btn small" type="submit">Sign out</button>
+      </form>
+    </div>
+  </div>
+</header>
+{% endblock %}
+{% block footer %}{% endblock %}

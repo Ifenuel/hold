@@ -2550,3 +2550,89 @@ def test_sms_false_positive_guards_and_offer_checks():
     assert "prize_bait" in codes and "paid_text_service" in codes
     loan = analyze_message("Instant loan of NGN 50,000 no collateral. Apply today.")
     assert loan["verdict"] == "CHECK" and any(f["code"] == "loan_offer" for f in loan["findings"])
+
+
+def test_vault_vitals_audit_paging_and_staff_login(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.vault import Vault
+    from hold.web import create_app
+
+    v = Vault(tmp_path)
+    v.create_user("admin@clinic.ng", "Admin", "admin", "strongpass1x")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    ip = {"x-forwarded-for": "102.89.32.7, 10.0.0.1"}
+    tok = _csrf(c.get("/vault/login").text)
+    r = c.post("/vault/login", data={"email": "admin@clinic.ng", "password": "strongpass1x", "csrf_token": tok}, headers=ip, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/vault/records")
+    assert "site-footer" not in page.text and "Open workspace" not in page.text
+    assert "Sign out" in page.text and 'href="/vault/audit"' in page.text
+    r = c.get("/vault/records/new")
+    for field in ('name="height_cm"', 'name="weight_kg"', 'name="bp"', 'name="pulse"', 'name="temp_c"', 'name="spo2"', 'name="resp_rate"'):
+        assert field in r.text
+    tok = _csrf(r.text)
+    r = c.post("/vault/records/new", data={
+        "csrf_token": tok, "full_name": "Ada Obi", "sex": "Female", "dob": "1990-05-01",
+        "height_cm": "168.5", "weight_kg": "64.2", "bp": "118/76", "pulse": "72", "temp_c": "36.7",
+        "spo2": "98", "resp_rate": "16", "visit_note": "first"}, headers=ip, follow_redirects=False)
+    assert r.status_code == 303
+    code = r.headers["location"].rsplit("/", 1)[-1]
+    rec = c.get("/vault/records/" + code, headers=ip)
+    for value in ("168.5", "64.2", "118/76", "72", "36.7", "98", "16", "Vitals and measurements"):
+        assert value in rec.text
+    assert "Ada Obi" in c.get("/vault/records").text
+
+    for i in range(15):
+        v.append_audit("audit@clinic.ng", "note_added", "P-00001", "row %d" % i, actor_name="Checker", ip="8.8.8.8")
+    audit = c.get("/vault/audit?per_page=10", headers=ip)
+    assert "Healthy" in audit.text and "Log integrity" in audit.text
+    assert audit.text.count('data-l="Time"') == 10
+    assert "Showing 1–10 of" in audit.text
+    assert "8.8.8.8" in audit.text and "Checker" in audit.text
+    assert 'value="1000"' in audit.text and 'value="10"' in audit.text
+    assert "Page 1 of" in audit.text
+    many = c.get("/vault/audit?per_page=1000", headers=ip)
+    import re as _re
+    total = int(_re.search(r"Showing \d+–\d+ of (\d+) entries", audit.text).group(1))
+    assert total >= 20
+    assert many.text.count('data-l="Time"') == total
+    assert "102.89.32.7" in many.text and "Admin" in many.text
+    assert "10.0.0.1" not in many.text
+    bad = c.get("/vault/audit?per_page=5000", headers=ip)
+    assert bad.status_code == 200 and bad.text.count('data-l="Time"') == 20
+
+    tok = _csrf(audit.text)
+    add = c.post("/vault/users", data={"csrf_token": tok, "email": "doc@clinic.ng", "name": "Dr Ada", "role": "doctor", "password": "strongpass1x"}, headers=ip, follow_redirects=False)
+    assert add.status_code == 303 and "msg=User+added" in add.headers["location"]
+    new = TestClient(app)
+    tok2 = _csrf(new.get("/vault/login").text)
+    r2 = new.post("/vault/login", data={"email": "doc@clinic.ng", "password": "strongpass1x", "csrf_token": tok2}, headers={"x-forwarded-for": "41.58.1.9"}, follow_redirects=False)
+    assert r2.status_code == 303
+    rec2 = new.get("/vault/records")
+    assert rec2.status_code == 200 and "Dr Ada" in rec2.text and "Ada Obi" in rec2.text
+    assert 'href="/vault/audit"' not in rec2.text
+    assert new.get("/vault/audit", follow_redirects=False).status_code == 403
+    assert new.get("/vault/records/" + code).status_code == 200
+    audit2 = c.get("/vault/audit", headers=ip)
+    assert "Dr Ada" in audit2.text and "41.58.1.9" in audit2.text and "Healthy" in audit2.text
+
+
+def test_vault_old_audit_chain_still_verifies_after_new_entries(tmp_path):
+    import hashlib
+    import sqlite3
+    from hold.vault import Vault
+
+    v = Vault(tmp_path)
+    ts = "2026-12-15T10:00:00Z"
+    prev = "0" * 64
+    body = "|".join([prev, ts, "old@clinic.ng", "sign_in", "old@clinic.ng", ""])
+    digest = hashlib.sha256(body.encode("utf-8")).hexdigest()
+    con = sqlite3.connect(str(tmp_path / "vault.db"))
+    con.execute("INSERT INTO audit (ts, actor, action, subject, detail, prev_hash, hash) VALUES (?,?,?,?,?,?,?)",
+                (ts, "old@clinic.ng", "sign_in", "old@clinic.ng", "", prev, digest))
+    con.commit()
+    con.close()
+    v.append_audit("new@clinic.ng", "chart_viewed", "P-00001", "version=1", actor_name="New Person", ip="102.1.2.3")
+    chain = v.verify_audit()
+    assert chain["ok"] is True and chain["entries"] == 2

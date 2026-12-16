@@ -25,6 +25,7 @@ PERMS = {
     "nurse": {"register", "view", "view_clinical", "edit", "history"},
     "reception": {"register", "view"},
 }
+VITALS = ("height_cm", "weight_kg", "bp", "pulse", "temp_c", "spo2", "resp_rate")
 CLINICAL = ("blood_group", "allergies", "conditions", "medications", "notes")
 ENTRY_KEYS = ("visits", "results", "appointments")
 ENTRY_FIELDS = {
@@ -33,7 +34,7 @@ ENTRY_FIELDS = {
     "appointment": ("date", "time", "reason", "status"),
 }
 DEMOGRAPHIC = ("full_name", "sex", "dob", "phone", "address", "next_of_kin")
-CHART_FIELDS = DEMOGRAPHIC + CLINICAL
+CHART_FIELDS = DEMOGRAPHIC + VITALS + CLINICAL
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -70,6 +71,9 @@ CREATE TABLE IF NOT EXISTS audit (
     action TEXT NOT NULL,
     subject TEXT NOT NULL DEFAULT '',
     detail TEXT NOT NULL DEFAULT '',
+    actor_name TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    chain_version INTEGER NOT NULL DEFAULT 1,
     prev_hash TEXT NOT NULL,
     hash TEXT NOT NULL
 );
@@ -119,9 +123,15 @@ CREATE TABLE IF NOT EXISTS hold_vault.audit (
     action TEXT NOT NULL,
     subject TEXT NOT NULL DEFAULT '',
     detail TEXT NOT NULL DEFAULT '',
+    actor_name TEXT NOT NULL DEFAULT '',
+    ip TEXT NOT NULL DEFAULT '',
+    chain_version INTEGER NOT NULL DEFAULT 1,
     prev_hash TEXT NOT NULL,
     hash TEXT NOT NULL
 );
+ALTER TABLE {schema}.audit ADD COLUMN IF NOT EXISTS actor_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE {schema}.audit ADD COLUMN IF NOT EXISTS ip TEXT NOT NULL DEFAULT '';
+ALTER TABLE {schema}.audit ADD COLUMN IF NOT EXISTS chain_version INTEGER NOT NULL DEFAULT 1;
 CREATE TABLE IF NOT EXISTS hold_vault.backups (
     id SERIAL PRIMARY KEY,
     path TEXT NOT NULL,
@@ -238,6 +248,12 @@ class Vault:
         else:
             with self.connect() as con:
                 con.executescript(SCHEMA)
+                have = {r["name"] for r in con.execute("PRAGMA table_info(audit)").fetchall()}
+                for col, ddl in (("actor_name", "TEXT NOT NULL DEFAULT ''"),
+                                 ("ip", "TEXT NOT NULL DEFAULT ''"),
+                                 ("chain_version", "INTEGER NOT NULL DEFAULT 1")):
+                    if col not in have:
+                        con.execute("ALTER TABLE audit ADD COLUMN %s %s" % (col, ddl))
 
     def connect(self):
         if self.db_url:
@@ -247,7 +263,8 @@ class Vault:
         return con
 
     # --- users ---
-    def create_user(self, email: str, name: str, role: str, password: str, actor: str | None = None) -> dict:
+    def create_user(self, email: str, name: str, role: str, password: str, actor: str | None = None,
+                    actor_name: str = "", ip: str = "") -> dict:
         email = email.strip().lower()
         if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
             raise VaultError("Type a valid email address.")
@@ -267,10 +284,10 @@ class Vault:
             raise
         finally:
             con.close()
-        self.append_audit(actor or "system", "user_created", email, "role=" + role)
+        self.append_audit(actor or "system", "user_created", email, "role=" + role, actor_name=actor_name, ip=ip)
         return {"email": email, "name": name.strip() or email, "role": role}
 
-    def auth(self, email: str, password: str) -> dict | None:
+    def auth(self, email: str, password: str, ip: str = "") -> dict | None:
         con = self.connect()
         row = con.execute("SELECT * FROM users WHERE email=?", (email.strip().lower(),)).fetchone()
         con.close()
@@ -278,7 +295,7 @@ class Vault:
             return None
         if not hmac.compare_digest(_hash_password(password, bytes(row["salt"])), bytes(row["pw_hash"])):
             return None
-        self.append_audit(row["email"], "sign_in", row["email"], "")
+        self.append_audit(row["email"], "sign_in", row["email"], "", actor_name=row["name"], ip=ip)
         return {"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"]}
 
     def users(self) -> list[dict]:
@@ -302,7 +319,7 @@ class Vault:
         row = con.execute("SELECT COUNT(*) AS n FROM patients").fetchone()
         return "P-%05d" % (int(row["n"]) + 1)
 
-    def register_patient(self, actor: dict, chart: dict, note: str = "") -> str:
+    def register_patient(self, actor: dict, chart: dict, note: str = "", ip: str = "") -> str:
         self._allowed(actor, "register")
         clean = self._clean_chart(chart)
         if not clean["full_name"]:
@@ -312,11 +329,12 @@ class Vault:
         con.execute("INSERT INTO patients (code, created_at, created_by) VALUES (?,?,?)", (code, _now(), actor["email"]))
         con.commit()
         con.close()
-        self.append_audit(actor["email"], "patient_registered", code, "name recorded encrypted")
-        self._store_version(actor, code, clean, 1, note or "first version")
+        self.append_audit(actor["email"], "patient_registered", code, "name recorded encrypted",
+                          actor_name=actor.get("name", ""), ip=ip)
+        self._store_version(actor, code, clean, 1, note or "first version", ip=ip)
         return code
 
-    def _store_version(self, actor: dict, code: str, chart: dict, version: int, note: str) -> None:
+    def _store_version(self, actor: dict, code: str, chart: dict, version: int, note: str, ip: str = "") -> None:
         plain = json.dumps(chart, sort_keys=True, separators=(",", ":")).encode("utf-8")
         nonce = secrets.token_bytes(12)
         blob = AESGCM(self.key).encrypt(nonce, plain, code.encode("utf-8"))
@@ -327,7 +345,8 @@ class Vault:
         )
         con.commit()
         con.close()
-        self.append_audit(actor["email"], "chart_saved", code, "version=%d sha256=%s" % (version, _sha(blob)))
+        self.append_audit(actor["email"], "chart_saved", code, "version=%d sha256=%s" % (version, _sha(blob)),
+                          actor_name=actor.get("name", ""), ip=ip)
 
     def _clean_chart(self, chart: dict, existing: dict | None = None) -> dict:
         clean = {k: str((chart or {}).get(k, "") or "").strip()[:2000] for k in CHART_FIELDS}
@@ -346,7 +365,7 @@ class Vault:
             return None, {}
         return row, self._decrypt(code, row)
 
-    def add_version(self, actor: dict, code: str, chart: dict, note: str = "") -> int:
+    def add_version(self, actor: dict, code: str, chart: dict, note: str = "", ip: str = "") -> int:
         self._allowed(actor, "edit")
         row, existing = self._latest(code)
         if not row:
@@ -355,10 +374,10 @@ class Vault:
         if not clean["full_name"]:
             raise VaultError("Full name is needed.")
         version = int(row["version"]) + 1
-        self._store_version(actor, code, clean, version, note or "updated")
+        self._store_version(actor, code, clean, version, note or "updated", ip=ip)
         return version
 
-    def add_clinical(self, actor: dict, code: str, kind: str, data: dict, note: str = "") -> int:
+    def add_clinical(self, actor: dict, code: str, kind: str, data: dict, note: str = "", ip: str = "") -> int:
         if kind not in ENTRY_FIELDS:
             raise VaultError("Unknown record type.", 400)
         if kind == "appointment":
@@ -402,8 +421,9 @@ class Vault:
         chart.setdefault(kind + "s", [])
         chart[kind + "s"].append(entry)
         version = int(row["version"]) + 1
-        self._store_version(actor, code, chart, version, note or ("%s added" % kind))
-        self.append_audit(actor["email"], "clinical_added", code, "%s id=%s version=%d" % (kind, entry["id"], version))
+        self._store_version(actor, code, chart, version, note or ("%s added" % kind), ip=ip)
+        self.append_audit(actor["email"], "clinical_added", code, "%s id=%s version=%d" % (kind, entry["id"], version),
+                          actor_name=actor.get("name", ""), ip=ip)
         return version
 
     @staticmethod
@@ -432,9 +452,25 @@ class Vault:
             "FROM patients p LEFT JOIN versions v ON v.patient_code = p.code GROUP BY p.code, p.created_at ORDER BY p.code"
         ).fetchall()
         con.close()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        for d in out:
+            d["name"] = ""
+            d["sex"] = ""
+            d["dob"] = ""
+            con2 = self.connect()
+            v = con2.execute("SELECT * FROM versions WHERE patient_code=? ORDER BY version DESC LIMIT 1", (d["code"],)).fetchone()
+            con2.close()
+            if v:
+                try:
+                    ch = self._decrypt(d["code"], v)
+                    d["name"] = ch.get("full_name", "")
+                    d["sex"] = ch.get("sex", "")
+                    d["dob"] = ch.get("dob", "")
+                except VaultError:
+                    pass
+        return out
 
-    def get_patient(self, actor: dict, code: str) -> dict:
+    def get_patient(self, actor: dict, code: str, ip: str = "") -> dict:
         self._allowed(actor, "view")
         con = self.connect()
         row = con.execute("SELECT * FROM versions WHERE patient_code=? ORDER BY version DESC LIMIT 1", (code,)).fetchone()
@@ -442,7 +478,8 @@ class Vault:
         if not row:
             raise VaultError("Patient not found.", 404)
         chart = self._decrypt(code, row)
-        self.append_audit(actor["email"], "chart_viewed", code, "version=%d" % row["version"])
+        self.append_audit(actor["email"], "chart_viewed", code, "version=%d" % row["version"],
+                          actor_name=actor.get("name", ""), ip=ip)
         if "view_clinical" not in PERMS[actor["role"]]:
             appts = chart.get("appointments", [])
             chart = {k: chart.get(k, "") for k in DEMOGRAPHIC}
@@ -450,7 +487,7 @@ class Vault:
         return {"code": code, "version": row["version"], "updated_at": row["created_at"], "chart": chart,
                 "author": row["author"], "sha256": row["sha256"]}
 
-    def history(self, actor: dict, code: str) -> list[dict]:
+    def history(self, actor: dict, code: str, ip: str = "") -> list[dict]:
         self._allowed(actor, "history")
         con = self.connect()
         rows = con.execute("SELECT * FROM versions WHERE patient_code=? ORDER BY version DESC", (code,)).fetchall()
@@ -459,28 +496,43 @@ class Vault:
         for r in rows:
             out.append({"version": r["version"], "author": r["author"], "created_at": r["created_at"],
                         "note": r["note"], "sha256": r["sha256"], "chart": self._decrypt(code, r)})
-        self.append_audit(actor["email"], "history_viewed", code, "versions=%d" % len(out))
+        self.append_audit(actor["email"], "history_viewed", code, "versions=%d" % len(out),
+                          actor_name=actor.get("name", ""), ip=ip)
         return out
 
     # --- audit ---
-    def append_audit(self, actor: str, action: str, subject: str = "", detail: str = "") -> None:
+    @staticmethod
+    def _audit_body(prev: str, ts: str, actor: str, action: str, subject: str, detail: str,
+                    actor_name: str = "", ip: str = "", version: int = 1) -> str:
+        if int(version or 1) >= 2:
+            return "|".join([prev, ts, actor, actor_name, ip, action, subject, detail])
+        return "|".join([prev, ts, actor, action, subject, detail])
+
+    def append_audit(self, actor: str, action: str, subject: str = "", detail: str = "",
+                     actor_name: str = "", ip: str = "") -> None:
         con = self.connect()
         last = con.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()
         prev = last["hash"] if last else "0" * 64
         ts = _now()
-        body = "|".join([prev, ts, actor, action, subject, detail])
-        digest = _sha(body.encode("utf-8"))
-        con.execute("INSERT INTO audit (ts, actor, action, subject, detail, prev_hash, hash) VALUES (?,?,?,?,?,?,?)",
-                    (ts, actor, action, subject, detail, prev, digest))
+        actor_name = (actor_name or "").strip()[:120]
+        ip = (ip or "").strip()[:64]
+        digest = _sha(self._audit_body(prev, ts, actor, action, subject, detail, actor_name, ip, 2).encode("utf-8"))
+        con.execute("INSERT INTO audit (ts, actor, action, subject, detail, actor_name, ip, chain_version, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    (ts, actor, action, subject, detail, actor_name, ip, 2, prev, digest))
         con.commit()
         con.close()
 
-    def audit_log(self, actor: dict, limit: int = 200) -> dict:
+    def audit_log(self, actor: dict, limit: int = 20, offset: int = 0) -> dict:
         self._allowed(actor, "audit")
+        limit = max(1, min(int(limit), 1000))
+        offset = max(0, int(offset))
         con = self.connect()
-        rows = con.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (int(limit),)).fetchall()
+        total_row = con.execute("SELECT COUNT(*) AS n FROM audit").fetchone()
+        total = int(total_row["n"])
+        rows = con.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset)).fetchall()
         con.close()
-        return {"entries": [dict(r) for r in rows], "chain": self.verify_audit()}
+        return {"entries": [dict(r) for r in rows], "chain": self.verify_audit(), "total": total,
+                "limit": limit, "offset": offset}
 
     def verify_audit(self) -> dict:
         con = self.connect()
@@ -488,14 +540,16 @@ class Vault:
         con.close()
         prev = "0" * 64
         for r in rows:
-            body = "|".join([prev, r["ts"], r["actor"], r["action"], r["subject"], r["detail"]])
-            if r["prev_hash"] != prev or _sha(body.encode("utf-8")) != r["hash"]:
-                return {"ok": False, "entries": len(rows), "broken_at": r["id"]}
-            prev = r["hash"]
+            d = dict(r)
+            body = self._audit_body(prev, d["ts"], d["actor"], d["action"], d["subject"], d["detail"],
+                                    d.get("actor_name") or "", d.get("ip") or "", d.get("chain_version") or 1)
+            if d["prev_hash"] != prev or _sha(body.encode("utf-8")) != d["hash"]:
+                return {"ok": False, "entries": len(rows), "broken_at": d["id"]}
+            prev = d["hash"]
         return {"ok": True, "entries": len(rows), "last_hash": prev}
 
     # --- backup and restore ---
-    def backup(self, actor: dict, copy_dir: str | None = None) -> dict:
+    def backup(self, actor: dict, copy_dir: str | None = None, ip: str = "") -> dict:
         self._allowed(actor, "backup")
         if self.db_url:
             raise VaultError("Backup uses the installed server with the local SQLite file. This demo runs on the shared database.", 400)
@@ -527,10 +581,11 @@ class Vault:
                     (path.name, digest, _now(), actor["email"]))
         con.commit()
         con.close()
-        self.append_audit(actor["email"], "backup_created", path.name, "sha256=" + digest)
+        self.append_audit(actor["email"], "backup_created", path.name, "sha256=" + digest,
+                          actor_name=actor.get("name", ""), ip=ip)
         return {"file": path.name, "sha256": digest, "bytes": path.stat().st_size, "copied_to": copied}
 
-    def restore(self, actor: dict, backup_file: str) -> dict:
+    def restore(self, actor: dict, backup_file: str, ip: str = "") -> dict:
         self._allowed(actor, "backup")
         if self.db_url:
             raise VaultError("Restore uses the installed server with the local SQLite file. This demo runs on the shared database.", 400)
@@ -550,7 +605,8 @@ class Vault:
         chk = sqlite3.connect(str(target))
         patients = chk.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
         chk.close()
-        self.append_audit(actor["email"], "backup_restored", path.name, "patients=%d" % patients)
+        self.append_audit(actor["email"], "backup_restored", path.name, "patients=%d" % patients,
+                          actor_name=actor.get("name", ""), ip=ip)
         return {"restored_to": str(target), "patients": patients}
 
     def backups(self) -> list[dict]:
@@ -560,7 +616,7 @@ class Vault:
         return [dict(r) for r in rows]
 
     # --- export ---
-    def export_case(self, actor: dict, code: str) -> dict:
+    def export_case(self, actor: dict, code: str, ip: str = "") -> dict:
         self._allowed(actor, "export")
         con = self.connect()
         rows = con.execute("SELECT * FROM versions WHERE patient_code=? ORDER BY version ASC", (code,)).fetchall()
@@ -570,13 +626,14 @@ class Vault:
             raise VaultError("Patient not found.", 404)
         versions = [{"version": r["version"], "author": r["author"], "created_at": r["created_at"],
                      "sha256": r["sha256"], "note": r["note"], "chart": self._decrypt(code, r)} for r in rows]
-        self.append_audit(actor["email"], "case_exported", code, "versions=%d" % len(rows))
+        self.append_audit(actor["email"], "case_exported", code, "versions=%d" % len(rows),
+                          actor_name=actor.get("name", ""), ip=ip)
         return {"patient_code": code, "exported_at": _now(), "exported_by": actor["email"],
                 "versions": versions, "audit": [dict(a) for a in audits], "audit_chain": self.verify_audit()}
 
-    def export_pdf(self, actor: dict, code: str, path: str) -> dict:
+    def export_pdf(self, actor: dict, code: str, path: str, ip: str = "") -> dict:
         from .vault_pdf import build_export_pdf
 
-        data = self.export_case(actor, code)
+        data = self.export_case(actor, code, ip=ip)
         build_export_pdf(data, path)
         return {"file": path}

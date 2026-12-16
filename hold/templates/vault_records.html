@@ -1,22 +1,35 @@
-{% extends "base.html" %}
+{% extends "vault_base.html" %}
 {% block title %}Hold Vault — patients{% endblock %}
 {% block body %}
-<div class="wrap">
-  <div class="sec-head st-top-pad"><span class="num">VAULT</span><h2>Patients</h2><span class="tail">{{ actor.name }} · {{ actor.role }}</span></div>
-  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-  <div class="actions st-gap">
-    <a class="btn primary" href="/vault/records/new">Register patient</a>
-    {% if actor.role == 'admin' %}<a class="btn" href="/vault/audit">Audit log and backup</a>{% endif %}
-    <form method="post" action="/vault/logout" class="st-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn" type="submit">Sign out</button></form>
+<div class="wrap vp">
+  <div class="vp-head">
+    <div>
+      <div class="kicker">Vault · Patients</div>
+      <h1>Patients</h1>
+      <p class="vp-sub">{{ patients|length }} record{{ '' if patients|length == 1 else 's' }} in the encrypted vault.</p>
+    </div>
+    <div class="vp-head-act">
+      <a class="btn primary" href="/vault/records/new">Register patient</a>
+    </div>
   </div>
+  {% if error %}<div class="alert">{{ error }}</div>{% endif %}
   {% if patients %}
-  <div class="rows">
+  <div class="vp-list">
     {% for p in patients %}
-    <div class="row"><div class="rk"><a href="/vault/records/{{ p.code }}">{{ p.code }}</a></div><div class="rv">version {{ p.version or 0 }} · updated {{ p.updated_at or p.created_at }}</div></div>
+    <a class="vp-row" href="/vault/records/{{ p.code }}">
+      <span class="vp-code">{{ p.code }}</span>
+      <span class="vp-name">{{ p.name or 'Encrypted record' }}</span>
+      <span class="vp-meta">{% if p.sex %}{{ p.sex }} · {% endif %}{% if p.dob %}DOB {{ p.dob }} · {% endif %}version {{ p.version or 0 }} · updated {{ p.updated_at or p.created_at }}</span>
+      <span class="vp-go">Open &rarr;</span>
+    </a>
     {% endfor %}
   </div>
   {% else %}
-  <div class="panel"><p>No patient records yet. Press Register patient to add the first one. Names and clinical details are encrypted before they reach the database.</p></div>
+  <div class="vp-empty">
+    <h2>No patient records yet</h2>
+    <p>Start with a patient's basic details and vitals. Names and clinical details are encrypted before they reach the database.</p>
+    <a class="btn primary" href="/vault/records/new">Register the first patient</a>
+  </div>
   {% endif %}
 </div>
 {% endblock %}

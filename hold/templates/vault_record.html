@@ -1,35 +1,127 @@
-{% extends "base.html" %}
+{% extends "vault_base.html" %}
 {% block title %}Hold Vault — {{ code or "new patient" }}{% endblock %}
 {% block body %}
-<div class="wrap">
+<div class="wrap vp">
 {% if mode == "new" %}
-  <div class="sec-head st-top-pad"><span class="num">NEW</span><h2>Register patient</h2><span class="tail">{{ actor.name }} · {{ actor.role }}</span></div>
+  <div class="vp-head">
+    <div>
+      <a class="vp-back" href="/vault/records">&larr; Patients</a>
+      <div class="kicker">Vault · New record</div>
+      <h1>Register patient</h1>
+      <p class="vp-sub">Fill the patient details and vitals. The record is encrypted before it is saved.</p>
+    </div>
+  </div>
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
-  <form method="post" action="/vault/records/new" class="panel stack st-form-wide">
+  <form method="post" action="/vault/records/new" class="vp-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label for="full_name">Full name</label><input id="full_name" name="full_name" value="{{ chart.get('full_name','') if chart else '' }}" required>
-    <div class="st-two">
-      <div><label for="sex">Sex</label><input id="sex" name="sex" value="{{ chart.get('sex','') if chart else '' }}"></div>
-      <div><label for="dob">Date of birth</label><input id="dob" name="dob" value="{{ chart.get('dob','') if chart else '' }}"></div>
-    </div>
-    <div class="st-two">
-      <div><label for="phone">Phone</label><input id="phone" name="phone" value="{{ chart.get('phone','') if chart else '' }}"></div>
-      <div><label for="next_of_kin">Next of kin</label><input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') if chart else '' }}"></div>
-    </div>
-    <label for="address">Address</label><input id="address" name="address" value="{{ chart.get('address','') if chart else '' }}">
+
+    <section class="vp-card">
+      <h2>Patient details</h2>
+      <div class="vp-grid">
+        <div class="vp-field vp-full">
+          <label for="full_name">Full name</label>
+          <input id="full_name" name="full_name" value="{{ chart.get('full_name','') if chart else '' }}" required autocomplete="off">
+        </div>
+        <div class="vp-field">
+          <label for="sex">Sex</label>
+          <select id="sex" name="sex">
+            <option value="">Choose</option>
+            {% for o in ['Female', 'Male'] %}<option value="{{ o }}" {% if chart and chart.get('sex') == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="vp-field">
+          <label for="dob">Date of birth</label>
+          <input id="dob" name="dob" type="date" value="{{ chart.get('dob','') if chart else '' }}">
+        </div>
+        <div class="vp-field">
+          <label for="phone">Phone</label>
+          <input id="phone" name="phone" type="tel" value="{{ chart.get('phone','') if chart else '' }}">
+        </div>
+        <div class="vp-field">
+          <label for="next_of_kin">Next of kin</label>
+          <input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') if chart else '' }}" placeholder="Name and phone">
+        </div>
+        <div class="vp-field vp-full">
+          <label for="address">Address</label>
+          <input id="address" name="address" value="{{ chart.get('address','') if chart else '' }}">
+        </div>
+      </div>
+    </section>
+
+    <section class="vp-card">
+      <h2>Vitals and measurements</h2>
+      <p class="vp-hint">These show at the top of the chart for doctors and nurses.</p>
+      <div class="vp-grid vp-grid-3">
+        <div class="vp-field">
+          <label for="height_cm">Height (cm)</label>
+          <input id="height_cm" name="height_cm" type="number" step="0.1" min="0" inputmode="decimal" value="{{ chart.get('height_cm','') if chart else '' }}" placeholder="170">
+        </div>
+        <div class="vp-field">
+          <label for="weight_kg">Weight (kg)</label>
+          <input id="weight_kg" name="weight_kg" type="number" step="0.1" min="0" inputmode="decimal" value="{{ chart.get('weight_kg','') if chart else '' }}" placeholder="68">
+        </div>
+        <div class="vp-field">
+          <label for="bp">Blood pressure (mmHg)</label>
+          <input id="bp" name="bp" value="{{ chart.get('bp','') if chart else '' }}" placeholder="120/80">
+        </div>
+        <div class="vp-field">
+          <label for="pulse">Pulse (bpm)</label>
+          <input id="pulse" name="pulse" type="number" step="1" min="0" inputmode="numeric" value="{{ chart.get('pulse','') if chart else '' }}" placeholder="72">
+        </div>
+        <div class="vp-field">
+          <label for="temp_c">Temperature (&deg;C)</label>
+          <input id="temp_c" name="temp_c" type="number" step="0.1" inputmode="decimal" value="{{ chart.get('temp_c','') if chart else '' }}" placeholder="36.8">
+        </div>
+        <div class="vp-field">
+          <label for="spo2">Oxygen saturation SpO2 (%)</label>
+          <input id="spo2" name="spo2" type="number" step="1" min="0" max="100" inputmode="numeric" value="{{ chart.get('spo2','') if chart else '' }}" placeholder="98">
+        </div>
+        <div class="vp-field">
+          <label for="resp_rate">Respiratory rate (breaths/min)</label>
+          <input id="resp_rate" name="resp_rate" type="number" step="1" min="0" inputmode="numeric" value="{{ chart.get('resp_rate','') if chart else '' }}" placeholder="16">
+        </div>
+      </div>
+    </section>
+
     {% if actor.role != 'reception' %}
-    <div class="st-two">
-      <div><label for="blood_group">Blood group</label><input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') if chart else '' }}"></div>
-      <div><label for="allergies">Allergies</label><input id="allergies" name="allergies" value="{{ chart.get('allergies','') if chart else '' }}"></div>
-    </div>
-    <label for="conditions">Conditions</label><input id="conditions" name="conditions" value="{{ chart.get('conditions','') if chart else '' }}">
-    <label for="medications">Medications</label><input id="medications" name="medications" value="{{ chart.get('medications','') if chart else '' }}">
-    <label for="notes">Clinical notes</label><textarea id="notes" name="notes" rows="4">{{ chart.get('notes','') if chart else '' }}</textarea>
+    <section class="vp-card">
+      <h2>Clinical summary</h2>
+      <div class="vp-grid">
+        <div class="vp-field">
+          <label for="blood_group">Blood group</label>
+          <input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') if chart else '' }}" placeholder="O+">
+        </div>
+        <div class="vp-field">
+          <label for="allergies">Allergies</label>
+          <input id="allergies" name="allergies" value="{{ chart.get('allergies','') if chart else '' }}" placeholder="None known">
+        </div>
+        <div class="vp-field vp-full">
+          <label for="conditions">Conditions</label>
+          <input id="conditions" name="conditions" value="{{ chart.get('conditions','') if chart else '' }}">
+        </div>
+        <div class="vp-field vp-full">
+          <label for="medications">Medications</label>
+          <input id="medications" name="medications" value="{{ chart.get('medications','') if chart else '' }}">
+        </div>
+        <div class="vp-field vp-full">
+          <label for="notes">Clinical notes</label>
+          <textarea id="notes" name="notes" rows="3">{{ chart.get('notes','') if chart else '' }}</textarea>
+        </div>
+      </div>
+    </section>
     {% endif %}
-    <label for="visit_note">What changed (stored with this version)</label><input id="visit_note" name="visit_note" placeholder="first visit">
-    <button class="btn primary" type="submit">Save first version</button>
+
+    <section class="vp-card vp-save">
+      <div class="vp-field">
+        <label for="visit_note">What changed (stored with this version)</label>
+        <input id="visit_note" name="visit_note" placeholder="first visit">
+      </div>
+      <div class="vp-save-row">
+        <button class="btn primary" type="submit">Save patient record</button>
+        <a class="btn" href="/vault/records">Cancel</a>
+      </div>
+    </section>
   </form>
-  <div class="actions st-gap"><a class="btn" href="/vault/records">Back to patients</a></div>
 {% else %}
   {% set chart = r.chart %}
   {% if error %}<div class="alert">{{ error }}</div>{% endif %}
@@ -52,11 +144,23 @@
       <a class="btn" href="/vault/records/{{ code }}/export.pdf">Export PDF</a>
       <a class="btn" href="/vault/records/{{ code }}/export.json">Export JSON</a>
       {% endif %}
-      <span class="tail">{{ actor.name }} · {{ actor.role }}</span>
     </div>
   </div>
 
   {% if actor.role != 'reception' %}
+  <section class="vp-card vp-vitals-card">
+    <h2>Vitals and measurements</h2>
+    <div class="vp-vitals">
+      <div><span>Height</span><b>{{ chart.get('height_cm') or '—' }}{% if chart.get('height_cm') %} cm{% endif %}</b></div>
+      <div><span>Weight</span><b>{{ chart.get('weight_kg') or '—' }}{% if chart.get('weight_kg') %} kg{% endif %}</b></div>
+      <div><span>Blood pressure</span><b>{{ chart.get('bp') or '—' }}</b></div>
+      <div><span>Pulse</span><b>{{ chart.get('pulse') or '—' }}{% if chart.get('pulse') %} bpm{% endif %}</b></div>
+      <div><span>Temperature</span><b>{{ chart.get('temp_c') or '—' }}{% if chart.get('temp_c') %} &deg;C{% endif %}</b></div>
+      <div><span>SpO2</span><b>{{ chart.get('spo2') or '—' }}{% if chart.get('spo2') %} %{% endif %}</b></div>
+      <div><span>Respiratory rate</span><b>{{ chart.get('resp_rate') or '—' }}</b></div>
+    </div>
+  </section>
+
   <div class="chart-meta panel">
     <div><span>Phone</span>{{ chart.get('phone') or '—' }}</div>
     <div><span>Address</span>{{ chart.get('address') or '—' }}</div>
@@ -171,14 +275,32 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <label for="full_name">Full name</label><input id="full_name" name="full_name" value="{{ chart.get('full_name','') }}" required>
           <div class="st-two">
-            <div><label for="sex">Sex</label><input id="sex" name="sex" value="{{ chart.get('sex','') }}"></div>
-            <div><label for="dob">Date of birth</label><input id="dob" name="dob" value="{{ chart.get('dob','') }}"></div>
+            <div><label for="sex">Sex</label><select id="sex" name="sex">
+              <option value="">Choose</option>
+              {% for o in ['Female', 'Male'] %}<option value="{{ o }}" {% if chart.get('sex') == o %}selected{% endif %}>{{ o }}</option>{% endfor %}
+            </select></div>
+            <div><label for="dob">Date of birth</label><input id="dob" name="dob" type="date" value="{{ chart.get('dob','') }}"></div>
           </div>
           <div class="st-two">
-            <div><label for="phone">Phone</label><input id="phone" name="phone" value="{{ chart.get('phone','') }}"></div>
+            <div><label for="phone">Phone</label><input id="phone" name="phone" type="tel" value="{{ chart.get('phone','') }}"></div>
             <div><label for="next_of_kin">Next of kin</label><input id="next_of_kin" name="next_of_kin" value="{{ chart.get('next_of_kin','') }}"></div>
           </div>
           <label for="address">Address</label><input id="address" name="address" value="{{ chart.get('address','') }}">
+          <p class="vp-sub-h">Vitals and measurements</p>
+          <div class="st-two">
+            <div><label for="height_cm">Height (cm)</label><input id="height_cm" name="height_cm" type="number" step="0.1" min="0" value="{{ chart.get('height_cm','') }}"></div>
+            <div><label for="weight_kg">Weight (kg)</label><input id="weight_kg" name="weight_kg" type="number" step="0.1" min="0" value="{{ chart.get('weight_kg','') }}"></div>
+          </div>
+          <div class="st-two">
+            <div><label for="bp">Blood pressure (mmHg)</label><input id="bp" name="bp" value="{{ chart.get('bp','') }}"></div>
+            <div><label for="pulse">Pulse (bpm)</label><input id="pulse" name="pulse" type="number" step="1" min="0" value="{{ chart.get('pulse','') }}"></div>
+          </div>
+          <div class="st-two">
+            <div><label for="temp_c">Temperature (&deg;C)</label><input id="temp_c" name="temp_c" type="number" step="0.1" value="{{ chart.get('temp_c','') }}"></div>
+            <div><label for="spo2">SpO2 (%)</label><input id="spo2" name="spo2" type="number" step="1" min="0" max="100" value="{{ chart.get('spo2','') }}"></div>
+          </div>
+          <label for="resp_rate">Respiratory rate (breaths/min)</label><input id="resp_rate" name="resp_rate" type="number" step="1" min="0" value="{{ chart.get('resp_rate','') }}">
+          <p class="vp-sub-h">Clinical summary</p>
           <div class="st-two">
             <div><label for="blood_group">Blood group</label><input id="blood_group" name="blood_group" value="{{ chart.get('blood_group','') }}"></div>
             <div><label for="allergies">Allergies</label><input id="allergies" name="allergies" value="{{ chart.get('allergies','') }}"></div>
