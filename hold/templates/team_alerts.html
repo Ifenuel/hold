@@ -1,31 +1,41 @@
 {% extends "team_base.html" %}
 {% block title %}Alerts — {{ org.name }}{% endblock %}
 {% block team_body %}
-<div class="ws-page-head">
+<div class="ws-page-head alerts-head">
   <div>
     <div class="wph-eyebrow">What needs attention</div>
     <h1>Alerts</h1>
     <p class="wph-sub">HOLD and CHECK results from watches, quick checks and API calls appear here.</p>
   </div>
-  <div class="ws-meta"><span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span></div>
 </div>
 {% if alerts %}
-<div class="flex-end">
-  <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small" type="submit">Mark all read</button></form>
+<div class="alert-toolbar">
+  <span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span>
+  <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small alert-readall" type="submit">Mark all read</button></form>
 </div>
-<div class="team-list">
+<div class="team-list alert-list">
   {% for a in alerts %}
-  <div class="team-row{% if not a.read %} unread{% endif %}">
+  <article class="team-row alert-card{% if not a.read %} unread{% endif %}">
     <div class="tr-main">
-      <div class="tr-title">{{ a.title }} <span class="chip {{ a.severity }}">{{ a.severity }}</span>{% if not a.read %}<span class="chip CHECK">new</span>{% endif %}</div>
-      <div class="tr-sub">{{ a.body }}</div>
-      <div class="tr-sub">{{ (a.created_at|string)[:16] }} UTC · {{ a.kind }}{% if a.delivery %} · {{ a.delivery }}{% endif %}{% if a.case_id %} · case {{ a.case_id }}{% endif %}</div>
+      <div class="tr-head">
+        <div class="tr-title">{{ a.title }}</div>
+        <div class="tr-badges">
+          <span class="chip {{ a.severity }}">{{ a.severity }}</span>
+          {% if not a.read %}<span class="chip CHECK">new</span>{% endif %}
+        </div>
+      </div>
+      <div class="tr-sub alert-body">{{ a.body }}</div>
+      <div class="tr-meta">
+        <span>{{ (a.created_at|string)[:16]|replace('T', ' ') }} UTC</span>
+        <span>{{ a.kind }}</span>
+        {% if a.delivery %}<span>{{ a.delivery }}</span>{% endif %}
+      </div>
     </div>
     <div class="tr-actions">
-      {% if a.case_id %}<a class="btn small" href="/case/{{ a.case_id }}">Open case</a>{% endif %}
-      {% if not a.read %}<form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="alert_id" value="{{ a.id }}"><button class="btn small" type="submit">Mark read</button></form>{% endif %}
+      {% if a.case_id %}<a class="btn small alert-open" href="/case/{{ a.case_id }}">Open case</a>{% endif %}
+      {% if not a.read %}<form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="alert_id" value="{{ a.id }}"><button class="btn small alert-mark" type="submit">Mark read</button></form>{% endif %}
     </div>
-  </div>
+  </article>
   {% endfor %}
 </div>
 {% else %}
