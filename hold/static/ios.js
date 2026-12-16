@@ -9,7 +9,10 @@
   var helpBtn = document.getElementById("installHelpBtn");
   var helpBox = document.getElementById("installHelp");
   if (helpBtn && helpBox) {
-    helpBtn.addEventListener("click", function () { helpBox.classList.toggle("show"); });
+    helpBtn.addEventListener("click", function () {
+      var open = helpBox.classList.toggle("show");
+      helpBtn.textContent = open ? "Hide install steps" : "How to install on iPhone";
+    });
   }
   var form = document.getElementById("emailForm");
   if (form) {

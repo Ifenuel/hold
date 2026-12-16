@@ -23,7 +23,9 @@ main{max-width:520px;margin:0 auto;padding:8px 16px 24px}
 .card h2{font-size:16.5px;margin:0 0 4px;letter-spacing:-.01em}
 .card .sub{font-size:12.5px;line-height:1.55;color:var(--muted);margin:0 0 13px}
 label{display:block;font-size:12.5px;font-weight:600;margin:11px 0 6px}
-input[type=file],input[type=email],input[type=text],select,textarea{width:100%;background:#0A1428;border:1px solid var(--line2);border-radius:12px;padding:11px 12px;font-size:14.5px;min-height:46px;color:var(--text)}
+input[type=file],input[type=email],input[type=password],input[type=text],select,textarea{width:100%;background:#0A1428;border:1px solid var(--line2);border-radius:12px;padding:11px 12px;font-size:14.5px;min-height:46px;color:var(--text)}
+input[type=file]{padding:7px 9px;font-size:12px;color:var(--muted);line-height:1.4}
+input[type=file]::file-selector-button{appearance:none;-webkit-appearance:none;background:linear-gradient(160deg,var(--blue),var(--blue2));border:0;color:#fff;font:inherit;font-size:12.5px;font-weight:700;padding:9px 12px;border-radius:9px;margin-right:10px;min-height:38px;cursor:pointer}
 textarea{min-height:110px;resize:vertical;line-height:1.5}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--cyan);box-shadow:0 0 0 3px rgba(92,184,255,.16)}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border:1px solid var(--blue);border-radius:13px;background:linear-gradient(160deg,var(--blue),var(--blue2));color:#fff;font-weight:700;font-size:14.5px;margin-top:13px;text-decoration:none}
