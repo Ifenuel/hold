@@ -171,10 +171,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return "public:" + hashlib.sha256((salt + ":" + ip).encode("utf-8")).hexdigest()[:24]
 
     def _team_ctx(request: Request, actor: dict, **kw):
-        org = team.get_org(actor["org_id"])
         usage = team.usage(actor["org_id"])
-        base = dict(user=actor, org=org, usage=usage, plan=usage["plan"],
-                    unread_alerts=team.unread_alerts(actor["org_id"]),
+        base = dict(user=actor, org=usage["org"], usage=usage, plan=usage["plan"],
+                    unread_alerts=usage.get("unread_alerts", 0),
                     can_manage=actor.get("role") in ("owner", "admin"))
         base.update(kw)
         return _ctx(request, **base)

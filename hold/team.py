@@ -151,29 +151,37 @@ class Team:
 
     def _one(self, sql: str, params=()):
         con, cur = self._exec(sql, params)
-        row = cur.fetchone()
-        con.close()
-        return dict(row) if row else None
+        try:
+            row = cur.fetchone()
+            return dict(row) if row else None
+        finally:
+            con.close()
 
     def _all(self, sql: str, params=()):
         con, cur = self._exec(sql, params)
-        rows = cur.fetchall()
-        con.close()
-        return [dict(r) for r in rows]
+        try:
+            rows = cur.fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            con.close()
 
     def _write(self, sql: str, params=()) -> int:
         con, cur = self._exec(sql, params)
-        con.commit()
-        con.close()
-        return cur.rowcount
+        try:
+            con.commit()
+            return cur.rowcount
+        finally:
+            con.close()
 
     def _insert(self, sql: str, params=()) -> int:
         con, cur = self._exec(sql + " RETURNING id", params)
-        row = cur.fetchone()
-        con.commit()
-        con.close()
-        val = row["id"] if isinstance(row, dict) else row[0]
-        return int(val)
+        try:
+            row = cur.fetchone()
+            con.commit()
+            val = row["id"] if isinstance(row, dict) else row[0]
+            return int(val)
+        finally:
+            con.close()
 
     def _init_schema(self) -> None:
         if self.pg_url:
@@ -231,14 +239,23 @@ class Team:
         return PLANS.get((org or {}).get("plan"), PLANS["free"])
 
     def usage(self, org_id: str) -> dict:
-        org = self.get_org(org_id)
-        if not org:
+        row = self._one(
+            "SELECT orgs.*, "
+            "(SELECT COUNT(*) FROM suppliers WHERE suppliers.org_id=orgs.id) AS n_suppliers, "
+            "(SELECT COUNT(*) FROM org_users WHERE org_users.org_id=orgs.id) AS n_members, "
+            "(SELECT COUNT(*) FROM org_watches WHERE org_watches.org_id=orgs.id AND org_watches.active=1) AS n_watches, "
+            "(SELECT COUNT(*) FROM org_api_keys WHERE org_api_keys.org_id=orgs.id AND org_api_keys.active=1) AS n_keys, "
+            "(SELECT COUNT(*) FROM org_alerts WHERE org_alerts.org_id=orgs.id AND org_alerts.read=0) AS n_unread "
+            "FROM orgs WHERE orgs.id=?", (org_id,))
+        if not row:
             raise TeamError("Workspace not found.", 404)
+        if row.get("period") != _period():
+            self._write("UPDATE orgs SET period=?, checks_used=0 WHERE id=?", (_period(), org_id))
+            row["period"] = _period()
+            row["checks_used"] = 0
+        org = {k: v for k, v in row.items() if not k.startswith("n_")}
+        unread = int(row.get("n_unread") or 0)
         plan = self.plan_for(org)
-        suppliers = self._one("SELECT COUNT(*) AS n FROM suppliers WHERE org_id=?", (org_id,)) or {"n": 0}
-        members = self._one("SELECT COUNT(*) AS n FROM org_users WHERE org_id=?", (org_id,)) or {"n": 0}
-        watches = self._one("SELECT COUNT(*) AS n FROM org_watches WHERE org_id=? AND active=1", (org_id,)) or {"n": 0}
-        keys = self._one("SELECT COUNT(*) AS n FROM org_api_keys WHERE org_id=? AND active=1", (org_id,)) or {"n": 0}
         used = int(org.get("checks_used") or 0)
         limit = int(plan["checks"])
         if (org.get("plan") or "free") == "free":
@@ -246,10 +263,11 @@ class Team:
         return {
             "org": org, "plan": plan,
             "checks_used": used, "checks_limit": limit, "checks_left": max(limit - used, 0),
-            "suppliers": int(suppliers["n"]), "suppliers_limit": int(plan["suppliers"]),
-            "members": int(members["n"]), "members_limit": int(plan["members"]),
-            "watches": int(watches["n"]), "watches_limit": int(plan["watches"]),
-            "api_keys": int(keys["n"]), "api_keys_limit": int(plan["api_keys"]),
+            "suppliers": int(row.get("n_suppliers") or 0), "suppliers_limit": int(plan["suppliers"]),
+            "members": int(row.get("n_members") or 0), "members_limit": int(plan["members"]),
+            "watches": int(row.get("n_watches") or 0), "watches_limit": int(plan["watches"]),
+            "api_keys": int(row.get("n_keys") or 0), "api_keys_limit": int(plan["api_keys"]),
+            "unread_alerts": unread,
         }
 
     def consume_check(self, org_id: str) -> dict:
