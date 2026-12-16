@@ -320,6 +320,12 @@ def test_web_pages_and_evidence(tmp_path):
     assert "EVIDENCE PACK" in r.text
     assert "/static/fonts.css" in r.text and "/static/landing.css" in r.text
     assert "fonts.googleapis" not in r.text
+    assert '<footer class="site-footer">' in r.text
+    fonts_css = c.get("/static/fonts.css").text
+    assert "@font-face" in fonts_css and "Outfit" in fonts_css and "Inter" in fonts_css
+    design_css = c.get("/static/design.css").text
+    assert ".file-drop input[type=file]::file-selector-button" in design_css
+    assert ".site-footer .wrap{display:block" in design_css
     import re as _re
     tok = _re.search(r'name="csrf_token" value="([^"]+)"', r.text).group(1)
     eml = raw("real-payment-lure.eml").decode("utf-8", errors="replace")

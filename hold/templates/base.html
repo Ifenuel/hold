@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Hold{% endblock %}</title>
 <meta name="description" content="{% block description %}Hold checks an email for fraud before money leaves, then keeps a court-ready evidence pack.{% endblock %}">
-<meta name="theme-color" content="#F7F5EF">
+<meta name="theme-color" content="#F7F5EF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D1626" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/hold.css">
 <link rel="stylesheet" href="/static/templates.css">
@@ -55,12 +56,13 @@
 <main id="main">
 {% block body %}{% endblock %}
 </main>
-<footer class="ft">
+<footer class="site-footer">
   <div class="wrap">
     <div class="ft-in">
       <div class="ft-brand">
         <a class="logo" href="/" aria-label="Hold home"><span class="glyph">H</span><span>Hold</span></a>
         <p>Check the sender, the links, the files and the bank account before money leaves.</p>
+        <span class="ft-tag"><i></i>Email and file checks</span>
       </div>
       <div class="ft-col">
         <h4>Product</h4>
