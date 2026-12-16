@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config
@@ -144,6 +145,20 @@ class Hold:
         except Exception:
             pass
         return report
+
+    def recent_public_case(self, raw: bytes, filename: str, minutes: int = 30) -> str:
+        """Reuse a recent public sample case so repeat clicks stay fast."""
+        cutoff = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        for row in list_cases(self.db_path, 60, ""):
+            if row.get("filename") != filename:
+                continue
+            try:
+                made = datetime.fromisoformat((row.get("created_at") or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if made >= cutoff:
+                return row["id"]
+        return ""
 
     def reset_demo(self) -> None:
         """Used by the public demo to clear demo cases that are older than a day."""

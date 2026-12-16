@@ -208,7 +208,14 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 p = DEMO_DIR / d["file"]
                 if not p.exists():
                     raise HTTPException(404, "Demo file missing")
-                report = hold.check(p.read_bytes(), d["file"], subject="")
+                raw = p.read_bytes()
+                reused = hold.recent_public_case(raw, d["file"])
+                if reused:
+                    return RedirectResponse("/case/" + reused, status_code=303)
+                try:
+                    report = hold.check(raw, d["file"], subject="")
+                except Exception:
+                    return RedirectResponse("/cases?err=" + quote_plus("The sample check did not finish. Try again in a minute."), status_code=303)
                 return RedirectResponse("/case/" + report["case_id"], status_code=303)
         raise HTTPException(404, "Unknown demo")
 

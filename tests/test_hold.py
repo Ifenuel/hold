@@ -2360,3 +2360,105 @@ def test_clean_brand_senders_and_google_docs_link_are_ok():
         msg.set_content(body)
         r = analyze(msg.as_bytes(), suppliers=[], online=False)
         assert r["verdict"] == "OK", (sender, subject, r["findings"])
+
+
+# --- Hold's own notices are trusted only when signed and from a Hold address ---
+
+def _pass_auth(monkeypatch, engine):
+    monkeypatch.setattr(engine, "check_spf", lambda *a, **k: {"result": "pass", "domain": "brevosend.com", "record": "", "detail": "", "checked_ip": ""})
+    monkeypatch.setattr(engine, "check_dkim", lambda *a, **k: {"status": "pass", "domain": "brevosend.com", "selector": "s1", "detail": "", "signatures": 1})
+    monkeypatch.setattr(engine, "check_dmarc", lambda *a, **k: {"found": True, "policy": "reject", "pass": True, "detail": "", "aligned_spf": True, "aligned_dkim": True, "record": "", "domain": "brevosend.com", "rua": ""})
+    monkeypatch.setattr(engine, "rdap_info", lambda *a, **k: {"ok": False, "age_days": None, "created": "", "registrar": "", "error": "test"})
+    monkeypatch.setattr(engine, "lookup_ip", lambda *a, **k: {"ip": "", "ok": False, "city": "", "region": "", "country": "", "provider": "", "asn": "", "datacenter": False, "webmail": False, "proxy": False, "note": ""})
+
+
+def test_hold_own_email_is_ok_not_check(monkeypatch):
+    from hold import engine
+    _pass_auth(monkeypatch, engine)
+    msg = (
+        b"From: Hold <odunayoawoyo@12184529.brevosend.com>\r\n"
+        b"Reply-To: odunayoawoyo@gmail.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: Your Hold workspace is ready\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b'<p>Your workspace is ready.</p><p><a href="https://hold-woad.vercel.app/team">Open your workspace</a></p>'
+        b"<p>Sign in with your password to open your account.</p>"
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
+    assert report["own_mail"] is True
+    assert report["verdict"] == "OK"
+    assert report["score"] == 0
+    assert report["findings"] == []
+    assert "Hold" in report["headline"]
+
+
+def test_hold_own_email_without_passing_auth_is_not_trusted():
+    from hold import engine
+    msg = (
+        b"From: Hold <odunayoawoyo@12184529.brevosend.com>\r\n"
+        b"Reply-To: odunayoawoyo@gmail.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: Your Hold workspace is ready\r\n\r\n"
+        b'<p><a href="https://hold-woad.vercel.app/team">Open your workspace</a></p>'
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=False)
+    assert report.get("own_mail") is False
+    assert report["findings"]
+
+
+def test_other_brevo_sender_is_not_a_hold_notice():
+    from hold import engine
+    msg = (
+        b"From: Hold <attacker@12184529.brevosend.com>\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: Your Hold workspace is ready\r\n\r\n"
+        b'<p><a href="https://hold-woad.vercel.app/team">Open your workspace</a></p>'
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=False)
+    assert report.get("own_mail") is False
+    assert report["findings"]
+
+
+def test_hold_own_email_needs_passing_auth_when_online():
+    from hold.engine import _is_own_mail
+    class Doc:
+        from_addr = "odunayoawoyo@12184529.brevosend.com"
+    assert _is_own_mail(Doc(), True, True) is True
+    assert _is_own_mail(Doc(), False, True) is False
+    assert _is_own_mail(Doc(), False, False) is False
+
+
+# --- welcome email ---
+
+def test_welcome_email_is_designed_and_has_workspace_link(monkeypatch):
+    from hold import mailer
+    seen = {}
+    monkeypatch.setattr(mailer, "send_email", lambda to, subject, html_body, text_body="", tags=None: seen.update(
+        {"to": to, "subject": subject, "html": html_body, "text": text_body, "tags": tags}) or {"sent": True})
+    org = {"id": "ORG-ABC123", "name": "Lagoon Clinic & Lab"}
+    user = {"name": "Ada Obi", "email": "ada@lagoon.ng"}
+    out = mailer.send_welcome_email(org, user)
+    assert out["sent"] is True
+    assert seen["to"] == "ada@lagoon.ng"
+    assert seen["subject"] == "Your Hold workspace is ready"
+    html = seen["html"]
+    assert "Your workspace is ready." in html
+    assert "Lagoon Clinic &amp; Lab" in html
+    assert "ORG-ABC123" in html
+    assert 'href="https://hold-woad.vercel.app/team"' in html
+    assert "Open your workspace" in html
+    assert "25 checks a day" in html
+    assert "Save a supplier" in html
+    assert "Ada" in html
+    assert "Lagoon Clinic & Lab" in seen["text"]
+    assert "https://hold-woad.vercel.app/team" in seen["text"]
+    assert seen["tags"] == ["hold-welcome"]
+
+
+def test_welcome_email_escapes_names(monkeypatch):
+    from hold import mailer
+    seen = {}
+    monkeypatch.setattr(mailer, "send_email", lambda to, subject, html_body, text_body="", tags=None: seen.update({"html": html_body}) or {"sent": True})
+    mailer.send_welcome_email({"name": "<script>x</script>", "id": "ORG-1"}, {"name": "A <b>B</b>", "email": "a@b.co"})
+    assert "<script>" not in seen["html"]
+    assert "&lt;script&gt;" in seen["html"]

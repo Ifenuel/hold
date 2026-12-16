@@ -668,19 +668,42 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         "claimed_supplier": (claimed_supplier or {}).get("name", "") if claimed_supplier else "",
         "bank_check": bank_check,
     }
+    # A Hold notice has a link to Hold, a different Reply-To address and a
+    # login page on Hold. Once the sender address is Hold's own and the mail
+    # passed authentication, these are expected.
+    own_mail = _is_own_mail(doc, auth_all_pass, online)
+    if own_mail:
+        findings = []
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
                                          "attachments": doc.attachment_names, "files": scans, "qr_codes": qr_facts,
                                          "link_scans": link_scans, "ai_style": ai_style, "forwarded": forwarded,
+                                         "own_mail": own_mail,
                                          "impersonation": {"brand": bank_brand, "domain": doc.from_domain} if bank_brand else {}},
                    filename=filename, online=online)
 
 
+def _is_own_mail(doc, auth_all_pass: bool, online: bool) -> bool:
+    """True for a signed Hold notice sent from a configured Hold address.
+
+    SPF, DKIM and DMARC must pass. A copied From address alone is not enough.
+    """
+    if not online or not auth_all_pass:
+        return False
+    addr = (doc.from_addr or "").strip().lower()
+    return addr in config.OWN_SENDERS
+
+
 def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
+    own_mail = bool((extra or {}).get("own_mail"))
     score = sum(SEVERITY_WEIGHT.get(f["severity"], 0) for f in findings)
     highs = [f for f in findings if f["severity"] == "high"]
     mediums = [f for f in findings if f["severity"] == "medium"]
     impersonation = (extra or {}).get("impersonation") or {}
-    if highs or score >= 40:
+    if own_mail:
+        score = 0
+        verdict = "OK"
+        headline = "Message from Hold."
+    elif highs or score >= 40:
         verdict = "HOLD"
         headline = "Stop. Do not pay or reply."
         if impersonation.get("brand"):
@@ -701,7 +724,9 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
 
     issues = len(findings)
     summary = []
-    if verdict == "HOLD":
+    if own_mail:
+        summary.append("This message came from Hold's own mail service and passed authentication. Its links open Hold.")
+    elif verdict == "HOLD":
         if impersonation.get("brand"):
             summary.append("The sender used the %s name, but the message came from %s." % (impersonation["brand"], impersonation.get("domain") or "another domain"))
         summary.append("%d red flag%s found. The message looks like fraud." % (issues, "" if issues == 1 else "s"))
@@ -747,5 +772,6 @@ def _report(doc, findings, auth, extra, filename="", online=True) -> dict:
         "qr_codes": qr_codes,
         "ai_style": (extra or {}).get("ai_style", {}),
         "forwarded": (extra or {}).get("forwarded", {}),
+        "own_mail": own_mail,
         "body_excerpt": (doc.body_text or "")[:1500],
     }

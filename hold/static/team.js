@@ -60,6 +60,17 @@
     }
   });
   document.addEventListener('click', function (e) {
+    var sample = e.target.closest ? e.target.closest('a.sample[href^="/demo/"]') : null;
+    if (!sample) return;
+    if (sample.getAttribute('data-busy') === '1') { e.preventDefault(); return; }
+    sample.setAttribute('data-busy', '1');
+    sample.setAttribute('aria-busy', 'true');
+    var run = sample.querySelector('.st .run');
+    if (run) run.textContent = 'CHECKING…';
+    var go = sample.querySelector('.go');
+    if (go) go.textContent = 'Running live checks. About 10 seconds…';
+  });
+  document.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('[data-copy]') : null;
     if (!b) return;
     var el = document.querySelector(b.getAttribute('data-copy'));

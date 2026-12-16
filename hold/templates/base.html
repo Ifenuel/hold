@@ -41,17 +41,22 @@
     </nav>
     <div class="top-actions">
       <a class="btn top-cta" href="/team">Open workspace</a>
+      <button class="nav-toggle" type="button" data-menu-toggle="site-menu" aria-controls="site-menu" aria-expanded="false" aria-label="Open menu"><span></span><span></span><span></span></button>
     </div>
   </div>
 </header>
   <div class="site-drawer" id="site-menu" data-menu hidden>
-    <a class="m-cta" href="/team">Open workspace</a>
-    <a href="/hospitals">Hospitals and clinics</a>
-    <a href="/message">Check an SMS or call</a>
-    <a href="/vault">Patient vault</a>
+    <a href="/" class="{% if p == '/' %}on{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7z"/><path d="m9 12 2 2 4-4"/></svg><span>Check an email</span></a>
+    <a href="/cases" class="{% if p.startswith('/cases') or p.startswith('/case/') %}on{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3z"/><path d="M3 7V5h7l2 2"/></svg><span>Cases</span></a>
+    <a href="/suppliers" class="{% if p.startswith('/suppliers') %}on{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-7h6v7"/></svg><span>Suppliers</span></a>
+    <a href="/devices" class="{% if p.startswith('/devices') %}on{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg><span>Devices</span></a>
     <div class="site-drawer-sep"></div>
-    <a href="/limits">Free test limits</a>
-    <a href="https://github.com/Ifenuel/hold" rel="noopener">Code on GitHub</a>
+    <a href="/hospitals"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V5h16v16"/><path d="M12 8v6M9 11h6"/></svg><span>Hospitals and clinics</span></a>
+    <a href="/message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg><span>Check an SMS or call</span></a>
+    <a href="/vault"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span>Patient vault</span></a>
+    <div class="site-drawer-sep"></div>
+    <a href="/limits"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0"/><path d="m12 14 4-4"/></svg><span>Free test limits</span></a>
+    <a href="https://github.com/Ifenuel/hold" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/><path d="m14 4-4 16"/></svg><span>Code on GitHub</span></a>
   </div>
 <main id="main">
 {% block body %}{% endblock %}
@@ -91,28 +96,7 @@
     </div>
   </div>
 </footer>
-<nav class="tabbar" aria-label="Mobile">
-  <a href="/" class="{% if p == '/' %}on{% endif %}"{% if p == '/' %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7v5c0 5 3.5 8 8 9 4.5-1 8-4 8-9V7z"/><path d="m9 12 2 2 4-4"/></svg>
-    Check
-  </a>
-  <a href="/cases" class="{% if p.startswith('/cases') %}on{% endif %}"{% if p.startswith('/cases') %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v13H3z"/><path d="M3 7V5h7l2 2"/></svg>
-    Cases
-  </a>
-  <a href="/suppliers" class="{% if p.startswith('/suppliers') %}on{% endif %}"{% if p.startswith('/suppliers') %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-7h6v7"/></svg>
-    Suppliers
-  </a>
-  <a href="/devices" class="{% if p.startswith('/devices') %}on{% endif %}"{% if p.startswith('/devices') %} aria-current="page"{% endif %}>
-    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>
-    Devices
-  </a>
-  <button type="button" data-menu-toggle="site-menu" aria-controls="site-menu" aria-expanded="false">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
-    More
-  </button>
-</nav>
+
 <script src="/static/team.js" defer></script>
 {% block scripts %}{% endblock %}
 </body>
