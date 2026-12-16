@@ -14,6 +14,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, FileResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from io import BytesIO
 from .pdf import build_pdf
 from .recall import build_recall_letter
@@ -53,6 +54,19 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     app = FastAPI(title="Hold", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     templates = Jinja2Templates(directory=str(HERE / "templates"))
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code, headers=dict(exc.headers or {}))
+        if exc.status_code == 404:
+            return templates.TemplateResponse(request, "404.html", _ctx(request), status_code=404)
+        message = {403: "You do not have access to this page.", 405: "That method is not allowed here."}.get(exc.status_code, str(exc.detail))
+        return HTMLResponse(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<title>Hold</title></head><body><h1>%s</h1><p><a href=\"/\">Open Hold</a></p></body></html>" % message,
+            status_code=exc.status_code, headers=SECURITY_HEADERS,
+        )
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

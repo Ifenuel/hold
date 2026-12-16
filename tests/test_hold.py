@@ -2517,3 +2517,36 @@ def test_login_lockout_after_repeated_wrong_passwords(tmp_path, monkeypatch):
     # A different email is not locked by this attempt
     r2 = c.post("/team/login", data={"email": "other@apex.ng", "password": "wrongpass", "csrf_token": tok}, follow_redirects=False)
     assert r2.status_code == 401
+
+
+def test_unknown_page_has_friendly_404_and_api_keeps_json(tmp_path):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+
+    c = TestClient(create_app(str(tmp_path), online=False))
+    r = c.get("/no-such-page")
+    assert r.status_code == 404 and "This page does not exist" in r.text and "Open Hold" in r.text
+    assert r.headers.get("cache-control") == "no-store"
+    h = c.head("/no-such-page")
+    assert h.status_code == 404
+    api = c.get("/api/v1/nope")
+    assert api.status_code in (401, 404)
+    if api.status_code == 404:
+        assert api.headers["content-type"].startswith("application/json")
+
+
+def test_sms_false_positive_guards_and_offer_checks():
+    from hold.textguard import analyze_message
+    for text in [
+        "I miss you, you wont believe what happened today.",
+        "Tell that man of mine two pints of carlin in ten minutes please.",
+        "How much it will cost approx . Per month.",
+        "Send me the new number when you change your phone.",
+    ]:
+        assert analyze_message(text)["verdict"] == "OK", text
+    offer = analyze_message("SIX chances to win CASH! txt CSH11 and send to 87575. Cost 150p/day")
+    assert offer["verdict"] == "CHECK"
+    codes = {f["code"] for f in offer["findings"]}
+    assert "prize_bait" in codes and "paid_text_service" in codes
+    loan = analyze_message("Instant loan of NGN 50,000 no collateral. Apply today.")
+    assert loan["verdict"] == "CHECK" and any(f["code"] == "loan_offer" for f in loan["findings"])

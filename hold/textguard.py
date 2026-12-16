@@ -66,9 +66,9 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
     if not raw:
         return {"verdict": "CHECK", "score": 0, "findings": [_f("empty_message", "medium", "No message text was given", "Paste the SMS or the call transcript.", "Paste the words you received or heard.")], "ai_style": detect_ai_style("")}
     # Requests for a code, PIN or password. Warning text such as "Do not share this code" is not a request.
-    ask = r"(share|send|tell|give|read|enter|forward|confirm|provide|type|verify|validate|re-?enter)"
-    secret = r"(otp|o\.t\.p|one[- ]time (code|password)|verification code|security code|4[- ]digit|6[- ]digit|pin|password|passcode|card number|cvv|last (four|4) digits of (your|the) card|(four|six|4|6) digits|digits sent to your phone|numbers sent to your phone|code (we|i) sent)"
-    direct = re.search(ask + r".{0,35}\b(code|otp|pin|password|passcode|verification code|security code|cvv|card number|digits|numbers|" + secret + r")", low)
+    ask = r"(?:share|send|tell|give|read|enter|forward|confirm|provide|type|verify|validate|re-?enter|text|reply with)"
+    secret = r"(?:otp|o\.t\.p|one[- ]time (?:code|password)|verification code|security code|[46][- ]digit(?: code| pin)?|pin|password|passcode|card number|cvv|last (?:four|4) digits of (?:your|the) card|(?:four|six|4|6) digits|digits sent to your phone|numbers sent to your phone|code (?:we|i) sent|code)"
+    direct = re.search(r"\b" + ask + r"\b.{0,35}\b" + secret + r"\b", low)
     reverse = re.search(r"\b(otp|code|pin|password|passcode|verification code|security code|cvv)\b.{0,35}\b(send|share|tell|give|read|forward)\b.{0,15}\b(me|us|here)\b", low)
     warning = re.search(r"\b(do not|don't|never|not)\b.{0,25}\b(share|send|tell|give|read|forward|disclose|reveal)\b.{0,40}\b(code|otp|pin|password|passcode|digits|numbers)\b", low)
     if (direct and not warning) or (reverse and not warning):
@@ -84,7 +84,7 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
         findings.append(_f("remote_access", "high", "Someone asks you to install or allow a remote control app",
                            "Scammers use remote control apps to take money from your phone or computer.",
                            "Do not install anything or allow access. End the call and call your bank on its official number."))
-    if re.search(r"(send|transfer|pay|move).{0,40}(money|funds|deposit|balance|fee|tax|clearance)", low) and re.search(r"(now|immediately|today|urgent|account (will be|is|has been) (blocked|closed|suspended|locked|restricted)|avoid|before)", low):
+    if re.search(r"\b(send|transfer|pay|move)\b.{0,40}\b(money|funds|deposit|balance|fee|tax|clearance)\b", low) and re.search(r"\b(now|immediately|today|urgent|avoid|before)\b|account (will be|is|has been) (blocked|closed|suspended|locked|restricted)", low):
         findings.append(_f("urgent_payment", "high", "Someone pushes you to move money now",
                            "Urgency and a demand to transfer money are common scam signs.",
                            "Stop. Do not transfer money from a call or SMS. Confirm with your bank on its official number."))
@@ -100,11 +100,17 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
         findings.append(_f("bank_impersonation", "medium", "The message pretends to be your bank or phone company",
                            "Scammers copy bank and network warnings and then ask for a code or a transfer.",
                            "Do not use the number or link in this message. Open your bank or network app yourself."))
-    if re.search(r"(new number|changed my number|this is my new|my phone is damaged|please save this number)", low):
+    if re.search(r"(new number|changed my number|this is my new|my phone is damaged|please save this number)", low) and re.search(r"\b(transfer|money|urgent|asap|loan|pay|bank|account|whatsapp)\b", low):
         findings.append(_f("new_number", "medium", "Someone says they have a new number",
                            "A stolen contact or fake account often starts with a new number.",
                            "Call the person on the number you already have, not the new one."))
-    prize = re.search(r"(you have won|you won|lottery|prize|claim your|congratulations.{0,30}(won|selected)|package is waiting|package for you)", low)
+    prize = re.search(
+        r"(?:\byou\s+(?:have\s+)?won\b(?!['’]?t\b)|\byou['’]?ve\s+won\b|\bwinner\b|\blottery\b|\bprize\b|\bclaim your\b|"
+        r"\bcongratulations?\b[\s!,.].{0,30}\b(?:won|selected|winner|prize)\b|"
+        r"\b(?:selected|awarded|entitled)\b.{0,40}\b(?:receive|prize|award|free|cash|trip|holiday|ticket|pass|gift|points)\b|"
+        r"\b(?:win|wins)\b.{0,30}\b(?:cash|£|\$|€|trip|holiday|tickets?|tkts|car|phone|voucher|prize|pass|ringtone)\b|"
+        r"\b(?:bonus points|unredeemed|voucher)\b.{0,40}\b(?:claim|redeem|collect|call|txt|text)\b|"
+        r"\bpackage is waiting\b|\bpackage for you\b)", low)
     if prize:
         findings.append(_f("prize_bait", "medium", "The message says you won a prize or have a package",
                            "Fake prizes and parcels ask for a fee or your card details.",
@@ -113,6 +119,19 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
             findings.append(_f("advance_fee", "high", "Someone asks you to pay a fee to get a prize or parcel",
                                "A real prize or parcel does not need a payment before you receive it.",
                                "Do not pay. Do not give card or bank details. Check with the company yourself."))
+    if re.search(r"\b(?:txt|text|send|reply)\b.{0,25}\b(?:\d{5}|0\d{9,11})\b", low) or re.search(r"\b(?:call|dial)\b.{0,20}\b(?:090\d{8}|0871\d{6,7}|0844\d{6,8})\b", low):
+        if not any(f["code"] in ("prize_bait", "advance_fee") for f in findings) or re.search(r"\b(?:txt|text|reply)\b.{0,25}\b\d{5}\b", low):
+            findings.append(_f("premium_shortcode", "medium", "The message asks you to text or call a short number",
+                               "Short numbers and premium call lines can charge you for each message or minute and sign you up to unwanted services.",
+                               "Do not reply or call. Check the offer on the company's official website or app."))
+    if re.search(r"(?:(?:cost|charge|charged|billed|subscription).{0,35}(?:\d+\s?p\b|£\s?\d|\$\s?\d|€\s?\d|\b(?:GBP|NGN|USD|EUR)\s?\d+|\d+\s?(?:pounds?|naira|usd|dollars?)\b)|\d+\s?p\s?(?:/|per\s?)(?:day|wk|week|text|msg))", low):
+        findings.append(_f("paid_text_service", "medium", "The message talks about a paid text service",
+                           "Some messages sign you up to a daily or weekly charge when you reply or open a link.",
+                           "Do not reply. Check your phone bill or network app for subscriptions and cancel them."))
+    if re.search(r"\b(?:loan|credit)\b.{0,45}(?:£|\$|₦|\b(?:NGN|GBP|USD)\b|\bnaira\b|\d{3,})|(?:£|\$|₦|\b(?:NGN|GBP|USD)\b|\bnaira\b|\d{3,}).{0,45}\b(?:loan|credit)\b", low) and re.search(r"(instant|quick|fast|any purpose|no collateral|refused|approved|apply|welcome|available|low interest|repay)", low):
+        findings.append(_f("loan_offer", "medium", "The message offers a quick loan",
+                           "Unlicensed lenders advertise fast loans by SMS and charge hidden fees or take your details.",
+                           "Check the lender on the central bank register before you apply. Do not pay an upfront fee."))
     if re.search(r"(invest|investment|trading|forex|binary option).{0,50}(guaranteed|profit|return|double|huge|risk[- ]free)", low):
         findings.append(_f("investment", "medium", "The message promises easy investment profit",
                            "High or guaranteed returns are a common scam sign.",
