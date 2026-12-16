@@ -1,0 +1,19 @@
+title: Alert delivery settings changed
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d02
+status: experimental
+description: Detects a change to the webhook or alert email. An insider can divert alerts away from security staff.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: settings.updated
+    destination_changed: true
+  condition: selection
+falsepositives:
+  - Security staff updating the alert mailbox or webhook on purpose.
+level: high
+tags:
+  - attack.defense_evasion

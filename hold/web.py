@@ -213,6 +213,13 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except Exception:
             return ""
 
+    def _audit(actor: dict | None, action: str, target: str = "", meta: dict | None = None, request: Request | None = None):
+        try:
+            if actor and actor.get("org_id"):
+                team.log_event(actor["org_id"], actor, action, target, meta or {}, _client_ip(request) if request else "")
+        except Exception:
+            pass
+
     def _ctx(request: Request, **kw):
         base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
                 "csrf_token": getattr(request.state, "csrf_token", "")}
@@ -366,12 +373,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not from_addr or "@" not in from_addr:
             return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Hold could not read the sender address.")), status_code=303)
         hold.trust_sender(org_id or "public", from_addr, "", (actor or {}).get("email", "") or "public")
+        if actor and org_id and actor.get("org_id") == org_id:
+            _audit(actor, "sender.trusted", from_addr, {"case_id": case_id}, request)
         return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Sender saved. Hold will not flag this sender again.")), status_code=303)
 
     @app.get("/case/{case_id}/evidence.pdf")
     def case_pdf(request: Request, case_id: str):
         if not _case_allowed(request, case_id):
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+        actor = _team_actor(request)
+        if actor and hold.case_org(case_id) == actor.get("org_id"):
+            _audit(actor, "evidence.exported", case_id, {"format": "pdf"}, request)
         p = hold.pdf_path(case_id)
         if p.exists():
             return FileResponse(str(p), media_type="application/pdf", filename="hold-evidence-%s.pdf" % case_id)
@@ -389,6 +401,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def case_recall_pdf(request: Request, case_id: str):
         if not _case_allowed(request, case_id):
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+        actor = _team_actor(request)
+        if actor and hold.case_org(case_id) == actor.get("org_id"):
+            _audit(actor, "evidence.exported", case_id, {"format": "recall-letter"}, request)
         report = hold.case(case_id)
         if not report:
             return HTMLResponse(
@@ -414,6 +429,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def case_json(request: Request, case_id: str):
         if not _case_allowed(request, case_id):
             raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+        actor = _team_actor(request)
+        if actor and hold.case_org(case_id) == actor.get("org_id"):
+            _audit(actor, "evidence.exported", case_id, {"format": "json"}, request)
         report = hold.case(case_id)
         if not report:
             return JSONResponse({"detail": "Case not found. It may have been removed. Open Hold and check the email again."}, status_code=404)
@@ -595,7 +613,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team/suppliers?msg=" + quote_plus("Enter a valid contact email, like accounts@supplier.com."), status_code=303)
         if len(hold.suppliers(org_id)) >= team.usage(org_id)["suppliers_limit"]:
             return RedirectResponse("/limits", status_code=303)
-        hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
+        sup = hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
+        _audit(actor, "supplier.created", name, {"domain": domain, "bank_saved": bool(bank or account), "supplier_id": sup.get("id")}, request)
         return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier saved successfully."), status_code=303)
 
     @app.post("/suppliers/{supplier_id}/delete")
@@ -610,7 +629,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.require_write(actor)
         except TeamError as exc:
             return RedirectResponse("/team/suppliers?msg=" + quote_plus(str(exc)), status_code=303)
+        removed = hold.supplier(supplier_id, actor["org_id"])
         hold.delete_supplier(supplier_id, org_id=actor["org_id"])
+        _audit(actor, "supplier.removed", (removed or {}).get("name", "supplier #%s" % supplier_id), {"supplier_id": supplier_id}, request)
         return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier removed successfully."), status_code=303)
 
     @app.get("/suppliers/{supplier_id}/call-sheet.pdf")
@@ -621,6 +642,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         s = hold.supplier(supplier_id, actor["org_id"])
         if not s:
             raise HTTPException(404, "Supplier not found")
+        _audit(actor, "evidence.exported", "%s call sheet" % s.get("name", supplier_id), {"format": "call-sheet", "supplier_id": supplier_id}, request)
         pdf = build_call_sheet(s, hold.calls(supplier_id), case_id)
         return Response(pdf, media_type="application/pdf", headers={
             "content-disposition": 'inline; filename="call-sheet-%s.pdf"' % supplier_id,
@@ -643,7 +665,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             raise HTTPException(404, "Supplier not found")
         if outcome not in OUTCOMES:
             return RedirectResponse("/team/suppliers?msg=" + quote_plus("Choose a call outcome."), status_code=303)
+        sup_row = hold.supplier(supplier_id, actor["org_id"])
         hold.log_call(supplier_id, outcome, notes, case_id)
+        _audit(actor, "supplier.call_logged", (sup_row or {}).get("name", "supplier #%s" % supplier_id), {"outcome": outcome, "has_case": bool(case_id)}, request)
         return RedirectResponse("/team/suppliers?msg=" + quote_plus("Call logged successfully.") + "#supplier-%s" % supplier_id, status_code=303)
 
     # ------------------------------------------------------------ team workspace
@@ -690,6 +714,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 note = " Check your email for the welcome message."
         except Exception:
             pass
+        team.log_event(org["id"], user, "org.created", org["name"], {"plan": "free"}, _client_ip(request))
         resp = RedirectResponse("/team?msg=" + quote_plus("Workspace created. Add a watch or check an email." + note), status_code=303)
         return _set_team_cookie(resp, user, request)
 
@@ -709,6 +734,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return templates.TemplateResponse(request, "team_login.html",
                                               _ctx(request, msg="", err="Wrong email or password.", plan_note=""), status_code=401)
         _auth_clear(key)
+        lagos_hour = (time.gmtime().tm_hour + 1) % 24
+        outside = lagos_hour >= 22 or lagos_hour < 6
+        team.log_event(user["org_id"], user, "auth.login", user["email"], {"outside_hours": outside}, _client_ip(request))
         resp = RedirectResponse("/team?msg=" + quote_plus("Signed in successfully."), status_code=303)
         return _set_team_cookie(resp, user, request)
 
@@ -718,6 +746,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
+        _audit(_team_actor(request), "auth.logout", "", {}, request)
         resp = RedirectResponse("/team?msg=" + quote_plus("Signed out successfully."), status_code=303)
         resp.delete_cookie(TEAM_COOKIE, path="/")
         return resp
@@ -805,9 +834,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         try:
-            team.add_domain_watch(actor, label, domain)
+            made = team.add_domain_watch(actor, label, domain)
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "watch.created", made.get("label", domain), {"kind": "domain", "watch_id": made.get("id")}, request)
         return RedirectResponse("/team/watches?msg=" + quote_plus("Domain watch added successfully."), status_code=303)
 
     @app.post("/team/watches/mailbox")
@@ -821,11 +851,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         try:
-            team.add_mailbox_watch(actor, label, host, int(port or 993), username, password)
+            made = team.add_mailbox_watch(actor, label, host, int(port or 993), username, password)
         except ValueError:
             return RedirectResponse("/team/watches?err=" + quote_plus("Use port 993 for secure IMAP, or 143."), status_code=303)
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "watch.created", made.get("label", username), {"kind": "mailbox", "watch_id": made.get("id")}, request)
         return RedirectResponse("/team/watches?msg=" + quote_plus("Mailbox watch added. Run it now or wait for the next scan."), status_code=303)
 
     @app.post("/team/watches/{watch_id}/run")
@@ -847,6 +878,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         r = results[0]
         if not r.get("ok"):
             return RedirectResponse("/team/watches?err=" + quote_plus("Watch error: " + str(r.get("error", "unknown"))), status_code=303)
+        _audit(actor, "watch.run", "watch #%s" % watch_id, {"kind": r.get("kind", ""), "alerts": r.get("alerts", 0)}, request)
         if r.get("kind") == "domain":
             msg = "Watch ran: %d variants checked, %d new lookalike(s)." % (r.get("checked", 0), r.get("new_domains", 0))
         else:
@@ -864,10 +896,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        watch = team.watch_raw(watch_id, actor["org_id"])
         try:
             team.delete_watch(actor, watch_id)
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "watch.removed", (watch or {}).get("label", "watch #%s" % watch_id), {"watch_id": watch_id, "kind": (watch or {}).get("kind", "")}, request)
         return RedirectResponse("/team/watches?msg=" + quote_plus("Watch removed successfully."), status_code=303)
 
     @app.get("/team/alerts", response_class=HTMLResponse)
@@ -894,10 +928,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        unread_before = team.unread_alerts(actor["org_id"])
         try:
             team.mark_alerts_read(actor, int(alert_id) if alert_id.strip() else None)
         except (TeamError, ValueError) as exc:
             return RedirectResponse("/team/alerts?err=" + quote_plus(str(exc)), status_code=303)
+        if alert_id.strip():
+            _audit(actor, "alerts.read", "alert #%s" % alert_id, {}, request)
+        else:
+            _audit(actor, "alerts.read_all", "all alerts", {"unread_count": unread_before}, request)
         dest = "/team/alerts?msg=" + quote_plus("Alerts marked as read.")
         if int(page or 1) > 1:
             dest += "&page=%d" % int(page)
@@ -926,9 +965,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         try:
-            team.add_member(actor, email, name, role, password)
+            made = team.add_member(actor, email, name, role, password)
         except TeamError as exc:
             return RedirectResponse("/team/members?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "member.added", email, {"role": role, "member_id": made.get("id")}, request)
         return RedirectResponse("/team/members?msg=" + quote_plus("Team member added successfully."), status_code=303)
 
     @app.post("/team/members/{user_id}/remove")
@@ -940,10 +980,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        target_user = team.user_by_id(user_id)
         try:
             team.remove_member(actor, user_id)
         except TeamError as exc:
             return RedirectResponse("/team/members?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "member.removed", (target_user or {}).get("email", "member #%s" % user_id), {"member_id": user_id, "role": (target_user or {}).get("role", "")}, request)
         return RedirectResponse("/team/members?msg=" + quote_plus("Team member removed successfully."), status_code=303)
 
     @app.get("/team/keys", response_class=HTMLResponse)
@@ -971,6 +1013,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             made = team.create_api_key(actor, name)
         except TeamError as exc:
             return RedirectResponse("/team/keys?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "api_key.created", made.get("name", "API key"), {"prefix": made.get("prefix", "")}, request)
         all_keys = team.list_api_keys(actor["org_id"])
         keys, page, pages, total_keys = _paginate(all_keys, 1)
         return templates.TemplateResponse(request, "team_keys.html",
@@ -991,7 +1034,45 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             team.revoke_api_key(actor, key_id)
         except TeamError as exc:
             return RedirectResponse("/team/keys?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "api_key.revoked", "key #%s" % key_id, {"key_id": key_id}, request)
         return RedirectResponse("/team/keys?msg=" + quote_plus("API key revoked successfully."), status_code=303)
+
+    @app.get("/team/security", response_class=HTMLResponse)
+    @app.get("/app/security", response_class=HTMLResponse)
+    def team_security_page(request: Request, page: int = 1):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        from . import sigma_guard, yara_scan
+        yeng = yara_scan.engine_info()
+        yara_info = {"available": bool(yeng.get("available")), "version": yeng.get("version", ""),
+                     "error": yeng.get("error", ""), "rules": yeng.get("rules", [])}
+        sdata = sigma_guard.load_rules()
+        sigma_info = sigma_guard.engine_info()
+        sigma_rules = [{k: r.get(k) for k in ("id", "title", "description", "level", "tags", "falsepositives", "file")}
+                       for r in sdata["rules"]]
+        size = 15
+        total = team.events_count(actor["org_id"])
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        events = team.events(actor["org_id"], size, (page - 1) * size)
+        labels = {
+            "org.created": "Workspace created", "auth.login": "Signed in", "auth.logout": "Signed out",
+            "member.added": "Team member added", "member.removed": "Team member removed",
+            "api_key.created": "API key created", "api_key.revoked": "API key revoked",
+            "supplier.created": "Supplier saved", "supplier.removed": "Supplier removed",
+            "supplier.call_logged": "Supplier call logged", "watch.created": "Watch added",
+            "watch.removed": "Watch removed", "watch.run": "Watch run",
+            "alerts.read": "Alert marked read", "alerts.read_all": "All alerts marked read",
+            "settings.updated": "Alert settings changed", "sender.trusted": "Sender marked legitimate",
+            "evidence.exported": "Case file exported",
+        }
+        for e in events:
+            e["action_label"] = labels.get(e.get("action", ""), e.get("action", "").replace(".", " ").capitalize())
+        return templates.TemplateResponse(request, "team_security.html",
+                                          _team_ctx(request, actor, events=events, page=page, pages=pages,
+                                                    total_events=total, yara_info=yara_info, sigma_info=sigma_info,
+                                                    sigma_rules=sigma_rules))
 
     @app.get("/team/settings", response_class=HTMLResponse)
     @app.get("/app/settings", response_class=HTMLResponse)
@@ -1012,10 +1093,18 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        old_org = team.get_org(actor["org_id"]) or {}
         try:
             team.update_settings(actor, webhook_url, alert_email)
         except TeamError as exc:
             return RedirectResponse("/team/settings?err=" + quote_plus(str(exc)), status_code=303)
+        new_org = team.get_org(actor["org_id"]) or {}
+        webhook_changed = (old_org.get("webhook_url") or "") != (new_org.get("webhook_url") or "")
+        email_changed = (old_org.get("alert_email") or "") != (new_org.get("alert_email") or "")
+        _audit(actor, "settings.updated", "alert delivery settings", {
+            "webhook_changed": webhook_changed, "alert_email_changed": email_changed,
+            "destination_changed": webhook_changed or email_changed,
+        }, request)
         return RedirectResponse("/team/settings?msg=" + quote_plus("Settings saved successfully."), status_code=303)
 
     @app.get("/privacy", response_class=HTMLResponse)

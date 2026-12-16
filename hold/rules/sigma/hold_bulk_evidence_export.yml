@@ -1,0 +1,20 @@
+title: Bulk evidence export by one account
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d08
+status: experimental
+description: Detects one account exporting ten or more case files or call sheets in one hour. This can be data theft.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: evidence.exported
+    exports_last_hour|gte: 10
+  condition: selection
+falsepositives:
+  - Staff preparing a large audit pack on purpose.
+level: medium
+tags:
+  - attack.collection
+  - attack.exfiltration

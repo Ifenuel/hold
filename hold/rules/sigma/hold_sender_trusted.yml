@@ -1,0 +1,18 @@
+title: Sender added to the legitimate sender list
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d05
+status: experimental
+description: Detects a sender being marked as legitimate. An insider can whitelist a fraud address.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: sender.trusted
+  condition: selection
+falsepositives:
+  - Staff confirming a real supplier after a call.
+level: medium
+tags:
+  - attack.defense_evasion

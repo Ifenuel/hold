@@ -690,6 +690,26 @@ def scan_attachment(name: str, content_type: str, data: bytes, passwords: list[s
                                          "Do not open it. Keep the email as evidence and report it."))
                 break
 
+    # YARA-X reads the bytes as data. It scans the file and files inside zip or Office packages.
+    try:
+        from . import yara_scan
+        yeng = yara_scan.engine_info()
+        if yeng.get("available"):
+            ymatches = yara_scan.scan_bytes(data, name)
+            if ext in ARCHIVE_EXT or ext in OOXML_EXT or zipfile.is_zipfile(io.BytesIO(data)):
+                ymatches += yara_scan.scan_zip_members(data, name)
+            known = {(f["code"], f["detail"]) for f in findings}
+            for yf in ymatches:
+                key = (yf["code"], yf["detail"])
+                if key in known:
+                    continue
+                known.add(key)
+                findings.append(_finding(yf["severity"], yf["code"], yf["title"], yf["detail"], yf["advice"]))
+            if not any("YARA-X scan ran" in n for n in detail_bits):
+                detail_bits.append("YARA-X scan ran (%d rule(s))" % len(yeng.get("rules", [])))
+    except Exception:
+        pass
+
     return {"name": name, "size": size, "kind": kind, "findings": findings, "safe": not findings, "notes": detail_bits}
 
 

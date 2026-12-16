@@ -49,6 +49,13 @@ Hold reads the full message headers and checks the real sender, not only the dis
 - Parses Windows PE files as data and flags ransomware behaviour markers such as shadow copy deletion, backup deletion, recovery disabling, event log clearing, hidden PowerShell, ransom note words, packed sections and hidden programs after the code. It also flags `.efi` files and zip bombs without unpacking them.
 - Reads disk image files without mounting them: MBR and GPT partition signatures, ISO 9660 file lists and UEFI firmware volume signatures. `hold scan PATH` streams large files, hashes every byte and checks for high-signal malware and script markers.
 
+### YARA-X, Sigma and insider risk controls
+
+- **YARA-X file scanning:** every attachment and uploaded file is read as bytes and scanned with YARA-X, VirusTotal's faster YARA engine. The rule pack covers the EICAR test file, hidden PowerShell downloads, Office auto-open macros, shadow-copy deletion, credential phishing forms, credential-store access, reverse shells and loaders. Zip and Office packages are scanned member by member in memory with size limits. Hold never opens or runs the file.
+- **Sigma insider detection:** workspace actions are written to an audit trail and checked against nine Sigma rules validated with pySigma. High matches create a HOLD alert and medium matches create a CHECK alert. The rules cover admin role grants, alert delivery changes, mass alert clearing, watch removal, supplier removal by an analyst, trusted-sender changes, bulk evidence exports and owner or admin sign-in outside working hours.
+- **Security page:** `/team/security` in the workspace shows the loaded YARA-X and Sigma engines, the active rules and a paginated list of security events. The trail records sign-in, sign-out, member changes, API key create and revoke, supplier add, remove and call log, watch add, remove and run, alert reads, settings changes, trusted senders, workspace creation and case exports.
+- **Signature and rule update:** rules live in `hold/rules/yara/` and `hold/rules/sigma/` as readable files. You can add a YARA-X or Sigma rule without changing Python code.
+
 ### Phone messages and Android guard
 
 - The `/message` page and `python -m hold.cli message` check pasted SMS or call transcripts for requests for a code or PIN, remote control apps, urgent transfers, gift cards, crypto promises, bank impersonation, prize bait and short links.

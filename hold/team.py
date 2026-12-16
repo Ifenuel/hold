@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS org_upgrade_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
     created_at TEXT NOT NULL, status TEXT DEFAULT 'new'
 );
+CREATE TABLE IF NOT EXISTS org_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, actor_id INTEGER DEFAULT 0,
+    actor_email TEXT DEFAULT '', actor_name TEXT DEFAULT '', actor_role TEXT DEFAULT '',
+    action TEXT NOT NULL, target TEXT DEFAULT '', meta TEXT DEFAULT '{}', ip TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 PG_SCHEMA = [
@@ -81,6 +87,11 @@ PG_SCHEMA = [
     """CREATE TABLE IF NOT EXISTS hold_app.org_upgrade_requests (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
         created_at TEXT NOT NULL, status TEXT DEFAULT 'new')""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_events (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, actor_id INTEGER DEFAULT 0,
+        actor_email TEXT DEFAULT '', actor_name TEXT DEFAULT '', actor_role TEXT DEFAULT '',
+        action TEXT NOT NULL, target TEXT DEFAULT '', meta TEXT DEFAULT '{}', ip TEXT DEFAULT '',
+        created_at TEXT NOT NULL)""",
 ]
 
 
@@ -613,6 +624,72 @@ class Team:
             self._write("UPDATE org_alerts SET read=1 WHERE id=? AND org_id=?", (int(alert_id), actor["org_id"]))
         else:
             self._write("UPDATE org_alerts SET read=1 WHERE org_id=?", (actor["org_id"],))
+
+    # ------------------------------------------------------------ audit events
+    def log_event(self, org_id: str, actor: dict | None, action: str, target: str = "",
+                  meta: dict | None = None, ip: str = "", evaluate: bool = True) -> dict:
+        """Save one workspace audit event and run the Sigma rule pack on it."""
+        if not org_id:
+            return {}
+        actor = actor or {}
+        meta = dict(meta or {})
+        now = _now()
+        if action == "evidence.exported":
+            since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+            row = self._one(
+                "SELECT COUNT(*) AS n FROM org_events WHERE org_id=? AND actor_id=? AND action=? AND created_at>=?",
+                (org_id, int(actor.get("id") or 0), action, since))
+            meta["exports_last_hour"] = int(row["n"] if row else 0) + 1
+        eid = self._insert(
+            "INSERT INTO org_events (org_id, actor_id, actor_email, actor_name, actor_role, action, target, meta, ip, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (org_id, int(actor.get("id") or 0), (actor.get("email") or "").strip().lower()[:200],
+             (actor.get("name") or "")[:120], (actor.get("role") or "")[:40], action[:80],
+             (target or "")[:240], json.dumps(meta, sort_keys=True)[:4000], (ip or "")[:64], now),
+        )
+        event = {
+            "id": eid, "org_id": org_id, "actor_id": int(actor.get("id") or 0),
+            "actor_email": actor.get("email", ""), "actor_name": actor.get("name", ""),
+            "actor_role": actor.get("role", ""), "action": action, "target": target,
+            "ip": ip, "created_at": now, **meta,
+        }
+        matched = []
+        if evaluate:
+            try:
+                from . import sigma_guard
+                flat = dict(event)
+                flat["meta"] = meta
+                for rule in sigma_guard.match_event(flat):
+                    matched.append({"id": rule["id"], "title": rule["title"], "level": rule["level"]})
+                    severity = sigma_guard.alert_severity(rule)
+                    if not severity:
+                        continue
+                    who = "%s <%s> (%s)" % (actor.get("name") or "Unknown", actor.get("email") or "unknown", actor.get("role") or "unknown")
+                    body = "%s Rule: %s (%s, %s). Who: %s. Target: %s." % (
+                        rule.get("description") or rule["title"], rule["title"], rule["id"], rule["level"],
+                        who, target or "workspace")
+                    self.add_alert(org_id, "", "sigma", severity,
+                                   ("Insider risk: " + rule["title"])[:300], body[:4000])
+            except Exception:
+                pass
+        event["sigma_matches"] = matched
+        return event
+
+    def events(self, org_id: str, limit: int = 20, offset: int = 0) -> list[dict]:
+        rows = self._all("SELECT * FROM org_events WHERE org_id=? ORDER BY id DESC LIMIT ? OFFSET ?",
+                         (org_id, int(limit), max(0, int(offset or 0))))
+        out = []
+        for r in rows:
+            try:
+                r["meta_data"] = json.loads(r.get("meta") or "{}")
+            except Exception:
+                r["meta_data"] = {}
+            out.append(r)
+        return out
+
+    def events_count(self, org_id: str) -> int:
+        row = self._one("SELECT COUNT(*) AS n FROM org_events WHERE org_id=?", (org_id,))
+        return int(row["n"]) if row else 0
 
     # ------------------------------------------------------------------ plans
     def request_upgrade(self, actor: dict, plan: str, note: str = "") -> int:

@@ -25,6 +25,8 @@ This page lists the security tools used to build and test Hold, with install and
 | imaplib | Mailbox watcher: reads unread mail over IMAP and moves risky mail into Hold folders. |
 | asyncio and smtplib | SMTP mail gateway: checks mail and blocks risky messages with a 550 reply before delivery. |
 | Brevo | Sends workspace and alert emails when configured. |
+| YARA-X 1.25.0 | Scans every attachment and uploaded file as bytes against eight built-in rules, including files inside zip and Office packages, in memory. Catches the EICAR test string, hidden PowerShell downloads, Office macros, shadow-copy deletion, credential phishing pages, credential-store access, reverse shells and loaders. |
+| pySigma 2.5.0 and Sigma rules | Validates the Sigma rule files in `hold/rules/sigma/` and checks workspace audit events against nine insider-risk rules. High matches create a HOLD alert and medium matches create a CHECK alert. |
 
 ## Automated tests
 
@@ -111,3 +113,79 @@ A scanner cannot read the mind of the real person whose mailbox was stolen. If a
 Hold reads up to three external links and up to 2 MB from each. A locked PDF or modern Office file opens only when the password is in the same email, typed in the password box or not needed. The password is used in memory and never saved. A locked file with an unknown password is noted and not read. Old `.doc`, `.xls` and `.ppt` files may need other tools.
 
 Image checks read the real header, metadata and bytes after the end of the image. Disk image checks read MBR, GPT and ISO 9660 structure and scan every byte of large files in a stream. See [security-tests.md](security-tests.md) for each attack type and its test status.
+
+
+## YARA-X and Sigma for insider and malware defence
+
+Hold uses two rule-driven tools so a business can protect money, mail and evidence from both outside malware and inside misuse.
+
+### YARA-X file scanner
+
+Install the Python package:
+
+```bash
+pip install yara-x==1.25.0
+```
+
+YARA-X loads every `.yar` or `.yara` file in `hold/rules/yara/` at startup. The built-in `hold_core.yar` file has eight rules:
+
+- `Hold_EICAR_Test_String`: EICAR antivirus test file.
+- `Hold_PowerShell_Encoded_Download`: PowerShell with encoded commands or web download calls.
+- `Hold_Office_Macro_AutoOpen`: Office macro with auto-open and shell hooks.
+- `Hold_Ransomware_Shadow_Deletion`: commands that delete shadow copies, backups or event logs.
+- `Hold_Phishing_Credential_Form`: HTML login form that posts a password to another site.
+- `Hold_Credential_Store_Exfil`: access to saved browser or Windows credential stores.
+- `Hold_Reverse_Shell`: reverse shell tools and connection strings.
+- `Hold_Loader_Hidden_Command`: downloaders that hide or run a second stage.
+
+`hold/yara_scan.py` reads files as bytes only. It scans zip and Office package members in memory, with an 8 MB limit per member, a 25 MB total limit and a 100 entry limit. Results appear as high or medium findings in the same email report and evidence pack as the other attachment checks. Hold never opens, extracts to disk or runs a scanned file.
+
+To check the engine and rules:
+
+```bash
+python3 -m pytest -q tests/test_security_tools.py -k yara
+```
+
+### Sigma insider-risk rules
+
+Install the Python package:
+
+```bash
+pip install pySigma==2.5.0
+```
+
+Sigma rules are in `hold/rules/sigma/`. Each file is read and validated with pySigma at startup. Hold's own evaluator supports the rule fields used by this pack: selections, wildcards, contains, startswith, endswith, regular expressions, CIDR, comparisons, boolean operators and `1 of`, `any of` and `all of` with `them` or wildcard names. Its log source is the workspace's `org_events` audit table.
+
+The nine rules cover:
+
+- Admin or role changes that give a member full workspace control.
+- A change to the webhook or alert email address, which an insider could use to silence alerts.
+- Clearing five or more unread alerts at once.
+- Removing a watch that protects a mailbox or domain.
+- Removing a supplier.
+- Trusting a sender as legitimate.
+- An analyst adding a supplier, which can be used to point checks at a fake account.
+- Exporting ten or more evidence files in one hour.
+- An owner or admin signing in between 22:00 and 06:00 Lagos time.
+
+Every workspace sign-in, sign-out, member change, API key create or revoke, supplier add or remove, supplier call log, watch add or remove, watch run, alert read, settings change, trusted sender, workspace creation and case export (PDF, recall letter, JSON or call sheet) is saved in `org_events` with actor, role, target, metadata, IP and UTC time. A matching rule creates an alert in the workspace alert list (`/team/alerts`) with kind `sigma`. The Security page (`/team/security`) shows the engine state, rule lists and a paginated event history.
+
+To check the engine and rules:
+
+```bash
+python3 -m pytest -q tests/test_security_tools.py -k sigma
+```
+
+### What is tested and what is not
+
+- **Tested already:** YARA-X compiles all eight rules; the EICAR string, an encoded PowerShell sample and an EICAR file inside a zip match; clean text does not match; `scan_attachment` includes YARA-X findings and notes; pySigma validates all nine Sigma rules with zero errors; rule matches and non-matches are checked; workspace event logging, Sigma HOLD and CHECK alerts, evidence export counting, event pagination, the Security page, member add, supplier save, settings change, sign-out and sign-in are covered by automated tests; the full suite passes (152 tests).
+- **Mock-tested:** alert creation from Sigma rules is tested on a local test app with no webhook or email delivery. Webhook and email delivery themselves use the earlier mocked delivery tests.
+- **Untested on the live server:** the deployment build must install `yara-x` and `pySigma` on Vercel. If either package fails to install, Hold shows the engine as inactive on `/team/security` and email checks still run without it. A live check after deploy is required.
+
+### Limits and other tools
+
+- YARA-X rules cover common malware patterns. A new or custom-built file can miss every rule. A clean YARA-X result is one layer of protection, not proof that a file is safe.
+- Zip and Office member scanning skips a member larger than 8 MB, stops at 25 MB total and stops after 100 entries. A password-protected archive is not opened by YARA-X; Hold reports protected files separately.
+- Sigma rules use Hold's own workspace events. Hold does not read Windows Event Logs, Sysmon, firewall logs or bank core logs into this rule engine. Connections to those sources would be a separate integration.
+- The outside-hours login rule uses Lagos time (UTC+1) and a fixed 22:00 to 06:00 window.
+- Other open-source tools I reviewed for a wider business deployment are Wazuh (endpoint and log monitoring, active response), Velociraptor (endpoint hunting and forensics), Suricata or Zeek (network monitoring), ClamAV and YARA (already used locally on the endpoint agent and optional in checks), and OpenSearch or the ELK stack for long-term log search. Wazuh, Velociraptor, Suricata, Zeek and OpenSearch are not built into Hold today; they are listed as next integrations for a bank or larger business that needs full endpoint and network coverage.

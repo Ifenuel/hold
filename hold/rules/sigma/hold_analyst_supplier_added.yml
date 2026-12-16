@@ -1,0 +1,19 @@
+title: Analyst added a supplier with bank details
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d07
+status: experimental
+description: Detects an analyst saving a supplier. Confirm the bank details with the owner or finance lead.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: supplier.created
+    actor_role: analyst
+  condition: selection
+falsepositives:
+  - Analyst adding a real supplier after approval.
+level: medium
+tags:
+  - attack.impact

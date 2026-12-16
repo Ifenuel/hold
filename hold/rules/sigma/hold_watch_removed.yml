@@ -1,0 +1,18 @@
+title: Mailbox or domain watch removed
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d04
+status: experimental
+description: Detects a watch being removed. An insider can switch off monitoring before moving money.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: watch.removed
+  condition: selection
+falsepositives:
+  - Staff removing a watch that is no longer needed.
+level: medium
+tags:
+  - attack.defense_evasion

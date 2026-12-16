@@ -1,0 +1,22 @@
+title: Owner or admin signed in outside business hours
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d09
+status: experimental
+description: Detects an owner or admin sign in between 22:00 and 06:00 Lagos time. Confirm it was the account owner.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: auth.login
+    actor_role:
+      - owner
+      - admin
+    outside_hours: true
+  condition: selection
+falsepositives:
+  - Real owner or admin working late or travelling.
+level: medium
+tags:
+  - attack.initial_access

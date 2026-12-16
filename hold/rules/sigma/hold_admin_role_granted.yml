@@ -1,0 +1,20 @@
+title: Admin access granted in Hold workspace
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d01
+status: experimental
+description: Detects a member being added with the admin role. Confirm the owner approved the change.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: member.added
+    role: admin
+  condition: selection
+falsepositives:
+  - Owner adding a second admin on purpose.
+level: high
+tags:
+  - attack.persistence
+  - attack.privilege_escalation

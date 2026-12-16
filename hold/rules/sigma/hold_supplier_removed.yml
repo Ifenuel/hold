@@ -1,0 +1,18 @@
+title: Saved supplier removed
+id: 8f2c1a10-3b7e-4a61-9c2d-101a2b3c4d06
+status: experimental
+description: Detects a saved supplier and bank baseline being removed. An insider can erase a baseline before a fake account change.
+author: Emmanuel Awoyo
+date: 2026/12/16
+logsource:
+  product: hold
+  service: workspace
+detection:
+  selection:
+    action: supplier.removed
+  condition: selection
+falsepositives:
+  - Staff removing a supplier that is no longer used.
+level: medium
+tags:
+  - attack.impact

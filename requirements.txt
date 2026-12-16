@@ -13,3 +13,5 @@ pillow
 zxing-cpp
 pypdf
 msoffcrypto-tool
+yara-x==1.25.0
+pySigma==2.5.0
