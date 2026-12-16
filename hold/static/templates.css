@@ -33,3 +33,14 @@
 .field label{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
 .form-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:4px}
 .form-actions .small{font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+/* compact download rows */
+.dl-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:14px 0;border-bottom:1px solid var(--line,#E2DED2)}
+.dl-row:first-child{padding-top:0}
+.dl-row:last-child{border-bottom:0;padding-bottom:0}
+.dl-info{min-width:0}
+.dl-info h3,.dl-info h4{margin:0 0 4px}
+.dl-list .dl-row{padding:12px 0}
+.dl-link{flex:0 0 auto;white-space:nowrap;font-size:13.5px;font-weight:600;color:#1B2DFF;text-decoration:underline;text-underline-offset:3px;padding:4px 0}
+.dl-link:hover{text-decoration-thickness:2px}
+@media(max-width:560px){.dl-row{flex-direction:column;gap:6px}.dl-link{align-self:flex-start}}

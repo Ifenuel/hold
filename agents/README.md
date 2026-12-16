@@ -8,15 +8,13 @@ Endpoint agents for the self-hosted Hold Platform (`platform/README.md`).
 
 | Agent | Source | Status | Notes |
 |---|---|---|---|
-| Android (Kotlin) | `agents/android/` | **tested build + unit tests; on-device UI untested** | Built locally with Gradle 8.7 and Android SDK 34; 9 JVM unit tests pass; unsigned `standard` and `sms` APKs built and checked with aapt. Not run on a phone or emulator. |
+| Android (Kotlin) | `agents/android/` | **built + unit tests; on-device UI untested** | Built locally with Gradle 8.7 and Android SDK 34; 9 JVM unit tests pass; one signed APK (`HoldAgent-android-1.1.0.apk`) with optional SMS checks inside. Not run on a phone or emulator. |
 | Desktop (Go) | `agents/desktop/` | **tested on Linux** | 8 Go tests pass; Linux binary built and hashed; end-to-end enroll + policy + scan + report tested against a local platform server. Windows/macOS runtime behavior is untested. |
 | iOS (limited) | `agents/ios/` | **untested** | Swift source and XcodeGen spec written; Linux has no Xcode, so not compiled or run. Limited client: OS check, passcode check, MDM config presence, local link/message check, IdentityLookup message filter. No deep scan. |
 
 ## Android details
 
-- Two flavors:
-  - `standard`: no SMS permissions at all. Device posture, installed apps/permissions, risky combinations, patch level, developer mode, file SHA-256. **Use for Google Play.**
-  - `sms`: adds `RECEIVE_SMS`, `READ_SMS` and the SMS receiver. **Sideloaded or MDM builds only.** Google Play restricts SMS permissions. The standard app works fully without SMS access.
+- One app: device posture, installed apps/permissions, risky combinations, patch level, developer mode and file SHA-256. The optional SMS inbox check lives in the same app and asks for SMS permission only when the user taps it. The manifest declares `RECEIVE_SMS` and `READ_SMS`; Google Play restricts SMS permissions for apps without a qualifying use case, so distribute this build by sideload or MDM.
 - Findings: accessibility + overlay + SMS (critical), accessibility + overlay, accessibility + SMS, device admin, sideloaded apps, developer mode, unknown sources, Android < 10, patch older than 180/365 days or missing.
 - Files: SHA-256 only. Android has no built-in ClamAV/YARA engine; file byte upload is not implemented; `file_upload` stays off by default.
 - Tokens stored with Android Keystore AES-GCM; HTTPS required; cleartext disabled.
@@ -25,10 +23,10 @@ Built locally with Gradle 8.7, Android SDK 34 and JDK 17 (APKs and SHA-256 in `a
 
 ```bash
 cd agents/android
-gradle :app:testStandardReleaseUnitTest :app:assembleStandardRelease :app:assembleSmsRelease
+gradle :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Unsigned APKs appear under `app/build/outputs/apk/standard/release/` and `app/build/outputs/apk/sms/release/`.
+The APK appears under `app/build/outputs/apk/release/`. Signing needs `HOLD_ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
 
 ## Go desktop details
 
@@ -54,6 +52,6 @@ See `agents/ios/README.md`. Limited client; untested locally; workflow builds an
 
 - Default on all agents: SHA-256 hashes only; file bytes do not leave the device.
 - Desktop Go agent: optionally runs locally installed `clamscan` and `yara` when policy enables them. Missing engines are reported as `not_installed` / `no_rules`, never faked. Tests use mock shell scripts standing in for the engines; real ClamAV/YARA binaries are not installed in my workspace.
-- Android has no ClamAV/YARA engine; hash-only.
+- Android has no ClamAV/YARA engine; hash-only. The signed 1.1.0 APK is in `agents/android/dist/`.
 - iOS does no file scanning.
 - File upload on organisation opt-in (`file_upload` policy) is a documented gap; not implemented.

@@ -5,7 +5,7 @@
   <div>
     <div class="wph-eyebrow">Team workspace</div>
     <h1>Suppliers</h1>
-    <p class="wph-sub">Save the domain, email, phone and bank account you trust for each supplier. Hold checks every email against these saved details.</p>
+    <p class="wph-sub">Save the domain, contact email, phone and bank account you trust for each supplier. Hold checks every email against these saved details. Only your team sees this list.</p>
   </div>
   <div class="ws-meta"><span class="chip">{{ suppliers|length }} / {{ usage.suppliers_limit }} saved</span></div>
 </div>
@@ -17,11 +17,11 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <div class="ws-grid2">
       <div><label for="sup_name">Name</label><input id="sup_name" type="text" name="name" placeholder="Acme Supplies" required></div>
-      <div><label for="sup_domain">Domain (without www)</label><input id="sup_domain" type="text" name="domain" placeholder="acmesupplies.com"></div>
+      <div><label for="sup_email">Contact email (required)</label><input id="sup_email" type="email" name="email" placeholder="accounts@acmesupplies.com" required></div>
     </div>
     <div class="ws-grid2">
+      <div><label for="sup_domain">Domain (without www)</label><input id="sup_domain" type="text" name="domain" placeholder="acmesupplies.com"></div>
       <div><label for="sup_phone">Phone number you already know</label><input id="sup_phone" type="tel" name="phone" placeholder="0803 555 0199"></div>
-      <div><label for="sup_email">Contact email (optional)</label><input id="sup_email" type="email" name="email" placeholder="accounts@acmesupplies.com"></div>
     </div>
     <div class="ws-grid2">
       <div><label for="sup_bank">Bank</label><input id="sup_bank" type="text" name="bank" placeholder="Zenith Bank"></div>
@@ -35,42 +35,42 @@
 {% if suppliers %}
 <div class="team-list">
   {% for s in suppliers %}
-  <div class="ws-panel" id="supplier-{{ s.id }}">
-    <div class="ws-page-head mb-12">
+  <div class="ws-panel sup-card" id="supplier-{{ s.id }}">
+    <div class="sup-head">
       <div>
         <h2 class="m-0">{{ s.name }}</h2>
-        <p class="wp-sub mt-4">{{ s.domain or "No domain saved" }} · supplier #{{ s.id }}</p>
+        <p class="wp-sub mt-4">Supplier #{{ s.id }}</p>
       </div>
-      <div class="ws-meta">
-        {% if s.account %}<span class="chip">Account {{ s.account }}</span>{% endif %}
-        {% if s.bank %}<span class="chip">{{ s.bank }}</span>{% endif %}
-      </div>
+      {% if s.account %}<span class="chip">Account {{ s.account }}</span>{% endif %}
     </div>
-    <div class="team-row plain-row mb-12">
-      <div class="tr-main">
-        <div class="tr-sub">Phone on file: {{ s.phone or "not saved — add the number you already know" }}</div>
-        <div class="tr-sub">Contact email: {{ s.email or "not saved" }} · Bank: {{ s.bank or "not saved" }} · Account: {{ s.account or "not saved" }}</div>
-      </div>
-      <div class="tr-actions">
-        <a class="btn small primary" href="/suppliers/{{ s.id }}/call-sheet.pdf">Call sheet PDF</a>
-        <details class="cl-add">
-          <summary class="btn small">Log a call</summary>
-          <form method="post" action="/suppliers/{{ s.id }}/call-log" class="cl-form ws-stack call-log-form">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <div><label for="outcome-{{ s.id }}">What happened on the call</label><select id="outcome-{{ s.id }}" name="outcome" required>{% for key, label in outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
-            <div><label for="case-{{ s.id }}">Case ID (optional)</label><input id="case-{{ s.id }}" name="case_id" placeholder="H-20261215-ABC123"></div>
-            <div><label for="notes-{{ s.id }}">Who you spoke to and what they said</label><textarea id="notes-{{ s.id }}" name="notes" rows="2" placeholder="Name, time, account confirmed"></textarea></div>
-            <div><button class="btn primary small" type="submit">Save call record</button></div>
-          </form>
-        </details>
-        <form method="post" action="/suppliers/{{ s.id }}/delete" data-confirm="Remove this supplier?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
-      </div>
+    <div class="sup-grid">
+      <div class="sup-item"><span class="sup-k">Contact email</span><span class="sup-v">{{ s.email or "Not saved" }}</span></div>
+      <div class="sup-item"><span class="sup-k">Domain</span><span class="sup-v mono">{{ s.domain or "Not saved" }}</span></div>
+      <div class="sup-item"><span class="sup-k">Phone on file</span><span class="sup-v">{{ s.phone or "Not saved" }}</span></div>
+      <div class="sup-item"><span class="sup-k">Bank</span><span class="sup-v">{{ s.bank or "Not saved" }}</span></div>
+    </div>
+    <div class="sup-actions">
+      <a class="btn small primary" href="/suppliers/{{ s.id }}/call-sheet.pdf">Call sheet PDF</a>
+      <details class="cl-add">
+        <summary class="btn small">Log a call</summary>
+        <form method="post" action="/suppliers/{{ s.id }}/call-log" class="cl-form ws-stack call-log-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div><label for="outcome-{{ s.id }}">What happened on the call</label><select id="outcome-{{ s.id }}" name="outcome" required>{% for key, label in outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+          <div><label for="case-{{ s.id }}">Case ID (optional)</label><input id="case-{{ s.id }}" name="case_id" placeholder="H-20261215-ABC123"></div>
+          <div><label for="notes-{{ s.id }}">Who you spoke to and what they said</label><textarea id="notes-{{ s.id }}" name="notes" rows="2" placeholder="Name, time, account confirmed"></textarea></div>
+          <div><button class="btn primary small" type="submit">Save call record</button></div>
+        </form>
+      </details>
+      <form method="post" action="/suppliers/{{ s.id }}/delete" data-confirm="Remove this supplier?" class="sup-remove"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
     </div>
     {% if s.calls %}
     <div class="call-history">
       <p class="ws-nav-label ws-subhead">Call history</p>
       {% for c in s.calls %}
-      <p class="tr-sub">{{ (c.created_at|string)[:16] }} · {{ outcomes.get(c.outcome, c.outcome) }}{% if c.notes %} · {{ c.notes }}{% endif %}{% if c.case_id %} · case {{ c.case_id }}{% endif %}</p>
+      <div class="call-item">
+        <span class="call-date">{{ (c.created_at|string)[:16] }}</span>
+        <span class="call-body">{{ outcomes.get(c.outcome, c.outcome) }}{% if c.notes %} · {{ c.notes }}{% endif %}{% if c.case_id %} · case {{ c.case_id }}{% endif %}</span>
+      </div>
       {% endfor %}
     </div>
     {% endif %}

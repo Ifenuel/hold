@@ -344,14 +344,12 @@ def test_web_pages_and_evidence(tmp_path):
     assert r.status_code == 303 and r.headers["location"].startswith("/case/H-")
     r2 = c.post("/check", data={"raw": "", "csrf_token": tok}, follow_redirects=False)
     assert r2.status_code == 303 and r2.headers["location"].startswith("/?error=") and r2.headers["location"].endswith("#check")
-    # suppliers
+    # suppliers are workspace-only; the public page never accepts or shows them
     pt = c.get("/suppliers")
-    tok2 = _re.search(r'name="csrf_token" value="([^"]+)"', pt.text).group(1)
-    r = c.post("/suppliers/add", data={"name": "Acme", "domain": "acme.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok2}, follow_redirects=False)
-    assert r.status_code == 303
-    assert "Acme" in c.get("/suppliers").text
-    r = c.post("/suppliers/1/delete", data={"csrf_token": tok2}, follow_redirects=False)
-    assert r.status_code == 303
+    assert "Sign in to your workspace" in pt.text and "/suppliers/add" not in pt.text
+    tok2 = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/message").text).group(1)
+    r = c.post("/suppliers/add", data={"name": "Acme", "domain": "acme.com", "email": "a@acme.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok2}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team")
     r = c.post("/check", data={"raw": eml}, follow_redirects=False)
     assert r.status_code == 403
 
@@ -772,17 +770,45 @@ def test_supplier_call_sheet_and_call_log(tmp_path):
     from hold.web import create_app
 
     app = create_app(str(tmp_path), online=False)
+    anon = TestClient(app)
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', anon.get("/message").text).group(1)
+    r = anon.post("/suppliers/add", data={
+        "name": "Anon Co", "domain": "anon.com", "email": "a@anon.com",
+        "bank": "Zenith Bank", "account": "0123456789", "phone": "0803 555 0199", "csrf_token": tok,
+    }, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team")
+
     c = TestClient(app)
-    page = c.get("/suppliers")
+    page = c.get("/team")
     tok = _re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+    r = c.post("/team/signup", data={"org_name": "Acme Org", "name": "Owner", "email": "owner@acme.org",
+                                      "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/suppliers")
+    assert "Anon Co" not in page.text
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', page.text).group(1)
+
+    # email is required
+    r = c.post("/suppliers/add", data={
+        "name": "Acme Supplies", "domain": "acme.com", "email": "",
+        "bank": "Zenith Bank", "account": "0123456789", "phone": "0803 555 0199", "csrf_token": tok,
+    }, follow_redirects=False)
+    assert r.status_code == 303 and "Contact+email+is+required" in r.headers["location"]
+    r = c.post("/suppliers/add", data={
+        "name": "Acme Supplies", "domain": "acme.com", "email": "not-an-email",
+        "bank": "Zenith Bank", "account": "0123456789", "phone": "0803 555 0199", "csrf_token": tok,
+    }, follow_redirects=False)
+    assert r.status_code == 303 and "valid+contact+email" in r.headers["location"]
+
     r = c.post("/suppliers/add", data={
         "name": "Acme Supplies", "domain": "acme.com", "email": "accounts@acme.com",
         "bank": "Zenith Bank", "account": "0123456789", "phone": "0803 555 0199", "csrf_token": tok,
     }, follow_redirects=False)
     assert r.status_code == 303 and "Supplier+saved" in r.headers["location"]
-    page = c.get("/suppliers?msg=Supplier+saved")
+    page = c.get(r.headers["location"])
     assert "Supplier saved" in page.text and "0803 555 0199" in page.text
-    assert "Log a call" in page.text
+    assert "Log a call" in page.text and "accounts@acme.com" in page.text
+    assert "/static/team.js" in page.text
     pdf = c.get("/suppliers/1/call-sheet.pdf")
     assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF" and len(pdf.content) > 1000
     assert pdf.headers["content-type"].startswith("application/pdf")
@@ -797,9 +823,24 @@ def test_supplier_call_sheet_and_call_log(tmp_path):
     r = c.post("/suppliers/1/call-log", data={"outcome": "bogus", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and "Choose+a+call+outcome" in r.headers["location"]
     assert c.get("/suppliers/99/call-sheet.pdf").status_code == 404
+
+    # another workspace cannot see or touch this supplier
+    other = TestClient(app)
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', other.get("/team").text).group(1)
+    r = other.post("/team/signup", data={"org_name": "Other Org", "name": "Other", "email": "other@other.org",
+                                          "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    other_page = other.get("/team/suppliers").text
+    assert "accounts@acme.com" not in other_page and "Spoke to Ada at 10:15" not in other_page
+    assert other.get("/suppliers/1/call-sheet.pdf").status_code == 404
+    tok_o = _re.search(r'name="csrf_token" value="([^"]+)"', other.get("/team/suppliers").text).group(1)
+    r = other.post("/suppliers/1/call-log", data={"outcome": "no_change", "csrf_token": tok_o}, follow_redirects=False)
+    assert r.status_code == 404
+
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/team/suppliers").text).group(1)
     r = c.post("/suppliers/1/delete", data={"csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303
-    assert "No suppliers saved" in c.get("/suppliers").text
+    assert "No suppliers saved" in c.get("/team/suppliers").text
 
 
 # --- stolen real mailbox and exact-copy checks ---
@@ -1004,13 +1045,15 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     assert dash.status_code == 200 and "Lagoon Clinic" in dash.text and "Checks today" in dash.text and "0 / 25" in dash.text
     tok = _csrf(dash.text)
 
-    # team supplier scoped to org, hidden from public suppliers page
-    r = c.post("/suppliers/add", data={"name": "Zeta Logistics Ltd", "domain": "zeta.com", "bank": "Zenith Bank", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
-    assert r.status_code == 303
-    sup = c.get("/suppliers")
+    # team supplier scoped to org, hidden from the public suppliers page and other workspaces
+    r = c.post("/suppliers/add", data={"name": "Zeta Logistics Ltd", "domain": "zeta.com", "email": "ap@zeta.com", "bank": "Zenith Bank", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
+    sup = c.get("/team/suppliers")
     assert "Zeta Logistics Ltd" in sup.text and "Team workspace" in sup.text
+    assert c.get("/suppliers", follow_redirects=False).headers["location"] == "/team/suppliers"
     other = TestClient(app)
     assert "Zeta Logistics Ltd" not in other.get("/suppliers").text
+    assert other.get("/team/suppliers", follow_redirects=False).headers["location"] == "/team"
 
     # team quick check counts usage, creates alert and protects the case
     up = c.post("/app/check", data={"csrf_token": tok}, files={"file": ("lure.eml", raw("real-payment-lure.eml"), "message/rfc822")}, follow_redirects=False)
@@ -1225,7 +1268,7 @@ def test_team_canonical_routes_and_mobile_menu(tmp_path):
     assert "mailto:awoyoemmanuel12@gmail.com" in c.get("/limits").text and "Email me" in c.get("/limits").text
     home = c.get("/")
     assert 'href="/pricing"' not in home.text and "Pricing" not in home.text and "Team plan" not in home.text
-    r = c.post("/suppliers/add", data={"name": "Route Supplier", "domain": "route.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    r = c.post("/suppliers/add", data={"name": "Route Supplier", "domain": "route.com", "email": "route@route.com", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/team/suppliers")
     page = c.get("/team/suppliers")
     assert page.status_code == 200 and "Route Supplier" in page.text and "Team workspace" in page.text
@@ -1929,12 +1972,15 @@ def test_web_security_attacks_xss_sqli_headers_and_traversal(tmp_path):
     tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/team").text).group(1)
     r = c.post("/team/login", data={"email": "' OR 1=1 --", "password": "x", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 401
-    # Stored XSS in a supplier name must be escaped on the page.
-    tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/suppliers").text).group(1)
-    payload = '<script>alert(1)</script>'
-    r = c.post("/suppliers/add", data={"name": payload, "domain": "acme.test", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    # Stored XSS in a supplier name must be escaped on the workspace page.
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/team").text).group(1)
+    r = c.post("/team/signup", data={"org_name": "XSS Co", "name": "Owner", "email": "xss@xss.test", "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303
-    page = c.get("/suppliers").text
+    tok = _re.search(r'name="csrf_token" value="([^"]+)"', c.get("/team/suppliers").text).group(1)
+    payload = '<script>alert(1)</script>'
+    r = c.post("/suppliers/add", data={"name": payload, "domain": "acme.test", "email": "x@acme.test", "bank": "Zenith", "account": "0123456789", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/suppliers").text
     assert payload not in page and "&lt;script&gt;alert(1)&lt;/script&gt;" in page
     # Missing CSRF token is rejected.
     r = c.post("/check", data={"raw": "From: a@b.c\r\n\r\nHello"}, follow_redirects=False)

@@ -10,7 +10,7 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Telephony
 
-// This receiver is compiled only in the optional sms flavor. The standard flavor has no SMS permissions.
+// The receiver asks for SMS permission only when the user turns on SMS checks.
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return

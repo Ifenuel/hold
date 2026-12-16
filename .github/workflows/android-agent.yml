@@ -37,7 +37,7 @@ jobs:
       - name: Test and build APKs
         working-directory: agents/android
         run: |
-          gradle --no-daemon :app:testStandardReleaseUnitTest :app:assembleStandardRelease :app:assembleSmsRelease
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
       - name: SHA-256 checksums
         working-directory: agents/android
         run: |

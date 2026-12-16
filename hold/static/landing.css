@@ -310,3 +310,6 @@ h2.display .blue{color:var(--blue)}
   .ticker-track{transform:none}
   .hero h1 .line > span,.prompt,.hero-ctas,.verdict-row{animation:none}
 }
+
+.final .final-link{display:inline-flex;align-items:center;padding:10px 4px;color:#EAF1FF;font-size:14.5px;font-weight:500;text-decoration:underline;text-underline-offset:4px;text-decoration-color:rgba(234,241,255,.5)}
+.final .final-link:hover{text-decoration-color:#fff}

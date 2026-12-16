@@ -11,25 +11,11 @@ android {
         applicationId = "online.eagleeye.holdagent"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildFeatures { buildConfig = true }
-
-    flavorDimensions += "edition"
-    productFlavors {
-        create("standard") {
-            dimension = "edition"
-            buildConfigField("boolean", "HAS_SMS_MODULE", "false")
-            applicationIdSuffix = ""
-        }
-        create("sms") {
-            dimension = "edition"
-            buildConfigField("boolean", "HAS_SMS_MODULE", "true")
-            applicationIdSuffix = ".sms"
-        }
-    }
 
     signingConfigs {
         create("release") {
@@ -46,7 +32,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Unsigned unless HOLD_ANDROID_KEYSTORE and password env vars are set.
             if (signingConfigs.getByName("release").storeFile != null) {
                 signingConfig = signingConfigs.getByName("release")
             }

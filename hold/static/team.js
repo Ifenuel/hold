@@ -37,6 +37,13 @@
   if (toast) {
     requestAnimationFrame(function () { toast.classList.add('show'); });
     setTimeout(function () { toast.classList.remove('show'); }, toast.classList.contains('toast-err') ? 6500 : 4200);
+    try {
+      var u = new URL(window.location.href);
+      if (u.searchParams.has('msg') || u.searchParams.has('err')) {
+        u.searchParams.delete('msg'); u.searchParams.delete('err');
+        window.history.replaceState({}, '', u.pathname + (u.searchParams.toString() ? '?' + u.searchParams.toString() : '') + u.hash);
+      }
+    } catch (e) {}
   }
   document.addEventListener('submit', function (e) {
     var f = e.target;

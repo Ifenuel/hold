@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import threading
 import time
@@ -546,37 +547,38 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                                           _team_ctx(request, actor, suppliers=rows, msg=msg, outcomes=OUTCOMES))
 
     @app.get("/suppliers", response_class=HTMLResponse)
-    def suppliers_page(request: Request, msg: str = ""):
+    def suppliers_page(request: Request):
         actor = _team_actor(request)
         if actor:
-            target = "/team/suppliers"
-            if msg:
-                target += "?msg=" + quote_plus(msg)
-            return RedirectResponse(target, status_code=303)
-        rows = hold.suppliers("")
-        for s in rows:
-            s["calls"] = hold.calls(int(s["id"]), 5)
-        return templates.TemplateResponse(request, "suppliers.html", _ctx(request, suppliers=rows, msg=msg, outcomes=OUTCOMES))
+            return RedirectResponse("/team/suppliers", status_code=303)
+        return templates.TemplateResponse(request, "suppliers.html", _ctx(request, signed_out=True))
 
     @app.post("/suppliers/add")
-    def supplier_add(request: Request, name: str = Form(...), domain: str = Form(""), email: str = Form(""), bank: str = Form(""), account: str = Form(""), phone: str = Form(""), csrf_token: str = Form("")):
+    def supplier_add(request: Request, name: str = Form(...), domain: str = Form(""), email: str = Form(""),
+                     bank: str = Form(""), account: str = Form(""), phone: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
         actor = _team_actor(request)
-        org_id = actor["org_id"] if actor else ""
-        if actor:
-            try:
-                team.require_write(actor)
-            except TeamError as exc:
-                return RedirectResponse("/suppliers?msg=" + str(exc).replace(" ", "+"), status_code=303)
-            if len(hold.suppliers(org_id)) >= team.usage(org_id)["suppliers_limit"]:
-                return RedirectResponse("/limits", status_code=303)
-        base = "/team/suppliers" if actor else "/suppliers"
-        if name.strip():
-            hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
-            return RedirectResponse(base + "?msg=Supplier+saved", status_code=303)
-        return RedirectResponse(base + "?msg=Type+a+supplier+name", status_code=303)
+        if not actor:
+            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to save suppliers."), status_code=303)
+        org_id = actor["org_id"]
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus(str(exc)), status_code=303)
+        name = name.strip()
+        email = email.strip()
+        if not name:
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus("Type the supplier name."), status_code=303)
+        if not email:
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus("Contact email is required. Hold checks emails against it."), status_code=303)
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus("Enter a valid contact email, like accounts@supplier.com."), status_code=303)
+        if len(hold.suppliers(org_id)) >= team.usage(org_id)["suppliers_limit"]:
+            return RedirectResponse("/limits", status_code=303)
+        hold.add_supplier(name, domain, email, bank, account, phone, org_id=org_id)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Supplier saved."), status_code=303)
 
     @app.post("/suppliers/{supplier_id}/delete")
     def supplier_delete(request: Request, supplier_id: int, csrf_token: str = Form("")):
@@ -584,20 +586,21 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if bad:
             return bad
         actor = _team_actor(request)
-        org_id = actor["org_id"] if actor else ""
-        if actor:
-            try:
-                team.require_write(actor)
-            except TeamError as exc:
-                return RedirectResponse("/suppliers?msg=Your+role+cannot+change+suppliers", status_code=303)
-        hold.delete_supplier(supplier_id, org_id=org_id)
-        return RedirectResponse(("/team/suppliers" if actor else "/suppliers") + "?msg=Supplier+removed", status_code=303)
+        if not actor:
+            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to remove suppliers."), status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus(str(exc)), status_code=303)
+        hold.delete_supplier(supplier_id, org_id=actor["org_id"])
+        return RedirectResponse("/team/suppliers?msg=Supplier+removed", status_code=303)
 
     @app.get("/suppliers/{supplier_id}/call-sheet.pdf")
     def supplier_call_sheet(request: Request, supplier_id: int, case_id: str = ""):
         actor = _team_actor(request)
-        org_id = actor["org_id"] if actor else ""
-        s = hold.supplier(supplier_id, org_id)
+        if not actor:
+            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to open call sheets."), status_code=303)
+        s = hold.supplier(supplier_id, actor["org_id"])
         if not s:
             raise HTTPException(404, "Supplier not found")
         pdf = build_call_sheet(s, hold.calls(supplier_id), case_id)
@@ -612,18 +615,18 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if bad:
             return bad
         actor = _team_actor(request)
-        org_id = actor["org_id"] if actor else ""
-        if actor:
-            try:
-                team.require_write(actor)
-            except TeamError as exc:
-                return RedirectResponse("/suppliers?msg=Your+role+cannot+log+calls", status_code=303)
-        if not hold.supplier(supplier_id, org_id):
+        if not actor:
+            return RedirectResponse("/team?msg=" + quote_plus("Sign in to your workspace to log calls."), status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus(str(exc)), status_code=303)
+        if not hold.supplier(supplier_id, actor["org_id"]):
             raise HTTPException(404, "Supplier not found")
         if outcome not in OUTCOMES:
-            return RedirectResponse("/suppliers?msg=Choose+a+call+outcome", status_code=303)
+            return RedirectResponse("/team/suppliers?msg=" + quote_plus("Choose a call outcome."), status_code=303)
         hold.log_call(supplier_id, outcome, notes, case_id)
-        return RedirectResponse(("/team/suppliers" if actor else "/suppliers") + "?msg=Call+logged#supplier-%s" % supplier_id, status_code=303)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Call logged.") + "#supplier-%s" % supplier_id, status_code=303)
 
     # ------------------------------------------------------------ team workspace
     TEAM_COOKIE = "hold_team_session"

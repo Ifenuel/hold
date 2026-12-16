@@ -1,16 +1,15 @@
 # Hold Agent for Android (Kotlin)
 
-Fresh Kotlin app for the Hold Platform. **Status: built and unit-tested locally; on-device UI untested.** Gradle 8.7 + Android SDK 34 + JDK 17 build succeeded; 9 JVM unit tests pass; `standard` and `sms` APKs signed with the Hold release key are in `agents/android/dist/` with SHA-256 checksums. Not run on a phone or emulator.
+Hold Agent for Android 1.1.0. **Status: built and unit-tested locally; on-device UI untested.** Gradle 8.7 + Android SDK 34 + JDK 17 build succeeded; 9 JVM unit tests pass; one signed APK, `HoldAgent-android-1.1.0.apk`, is in `agents/android/dist/` with SHA-256 checksums. Not run on a phone or emulator. Download from `/devices` as "Download here".
 
 ## Flavors
 
-- `standard`: no SMS permissions. Device posture, installed apps/permissions, risky combinations, patch level, developer mode, file hashing. Use for Google Play.
-- `sms`: adds `RECEIVE_SMS`, `READ_SMS` and the SMS receiver. **Sideloaded or MDM-only builds.** Google Play restricts SMS permissions. The app works fully without SMS access.
+- One app: device posture, installed apps/permissions, risky combinations, patch level, developer mode, file hashing, and an optional SMS inbox check. SMS permission is requested only when the user taps "Check SMS inbox (optional)".
 
 ## Permissions
 
 - `INTERNET`, `ACCESS_NETWORK_STATE`, `POST_NOTIFICATIONS` (all flavors)
-- `RECEIVE_SMS`, `READ_SMS` (`sms` flavor only)
+- `RECEIVE_SMS`, `READ_SMS` (for the optional SMS inbox check)
 
 Uses public `PackageManager`, `AppOpsManager`, `DevicePolicyManager` and Settings APIs; no hidden APIs.
 
@@ -18,10 +17,10 @@ Uses public `PackageManager`, `AppOpsManager`, `DevicePolicyManager` and Setting
 
 ```bash
 cd agents/android
-gradle :app:testStandardReleaseUnitTest :app:assembleStandardRelease :app:assembleSmsRelease
+gradle :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Unsigned APKs are under `app/build/outputs/apk/standard/release/` and `app/build/outputs/apk/sms/release/`. Release builds are unsigned by default; signing secrets are empty slots in `.github/workflows/android-agent.yml`.
+The APK is under `app/build/outputs/apk/release/`. Set `HOLD_ANDROID_KEYSTORE`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` to sign it.
 
 ## Configuration
 
@@ -30,7 +29,7 @@ Enter `https://...` platform URL and one-time enrollment token in the app, or se
 ## Features and test status
 
 - Risk rules (accessibility + overlay + SMS; accessibility + overlay; accessibility + SMS; device admin; sideloaded; developer mode; unknown sources; Android < 10; patch > 180 / > 365 days): **tested** with 5 passing JVM unit tests.
-- SMS rules: optional module; **tested** with 4 passing JVM unit tests. Incoming SMS shows a local notification; no message content is uploaded.
+- SMS rules: optional inbox check in the same app; **tested** with 4 passing JVM unit tests. Incoming SMS shows a local notification; no message content is uploaded.
 - File hashing: SHA-256 helper only; Android has no built-in ClamAV/YARA; no file byte upload.
 - UI uses a light theme by default and a dark palette when the phone is in dark mode; status messages appear under the button that was tapped. Built and compiled; not visually tested on a phone or emulator.
 - APK permission check with aapt: `standard` has INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS only; `sms` adds RECEIVE_SMS and READ_SMS.

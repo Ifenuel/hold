@@ -6,101 +6,40 @@
     <div>
       <div class="kicker">Trusted accounts</div>
       <h1 class="st-25">Suppliers you pay.</h1>
-      <p class="sub st-26">Save the domain, phone number and bank account you already trust for each supplier. If an email changes the account number, Hold holds the payment and prints a call sheet for you.</p>
+      <p class="sub st-26">Save the domain, contact email, phone number and bank account you already trust for each supplier. Hold checks every email against these saved details and holds the payment when an email changes the account number.</p>
+      <p class="sub st-26">Saved suppliers belong to your team workspace. Only your team sees them, and only your team can change them.</p>
+      <p class="mt-16"><a class="b-link" href="/team">Sign in to your workspace to manage suppliers →</a></p>
     </div>
   </div>
 
-  {% if team_org %}<div class="alert warnmsg">Team workspace: {{ team_org.name }} (<a href="/team">back to dashboard</a>). These suppliers are shared with your team only.</div>{% endif %}
-  {% if msg %}<div class="alert okmsg" role="status">{{ msg }}</div>{% endif %}
-
-  <section class="st-27">
-    <div class="sec-head"><span class="num">01</span><h2>Add a supplier</h2><span class="tail">Saved in your database</span></div>
-    <div class="panel">
-      <form method="post" action="/suppliers/add" class="stack">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="grid2">
-          <div><label for="sup_name">Name</label><input id="sup_name" type="text" name="name" placeholder="Acme Supplies" required></div>
-          <div><label for="sup_domain">Domain (without www)</label><input id="sup_domain" type="text" name="domain" placeholder="acmesupplies.com"></div>
-        </div>
-        <div class="grid2">
-          <div><label for="sup_phone">Phone number you already know</label><input id="sup_phone" type="tel" name="phone" placeholder="0803 555 0199"></div>
-          <div><label for="sup_email">Contact email (optional)</label><input id="sup_email" type="email" name="email" placeholder="accounts@acmesupplies.com"></div>
-        </div>
-        <div class="grid2">
-          <div><label for="sup_bank">Bank</label><input id="sup_bank" type="text" name="bank" placeholder="Zenith Bank"></div>
-          <div><label for="sup_account">Account number</label><input id="sup_account" type="text" name="account" placeholder="0123456789" inputmode="numeric"></div>
-        </div>
-        <div><button class="btn primary" type="submit">Save supplier</button></div>
-      </form>
-    </div>
-  </section>
-
   <section class="st-28">
-    <div class="sec-head"><span class="num">02</span><h2>Saved suppliers and call log</h2><span class="tail">{{ suppliers|length }} total</span></div>
-    {% if suppliers %}
-    <div class="findings">
-      {% for s in suppliers %}
-      <div class="panel st-29 sup-card" id="supplier-{{ s.id }}">
-        <div class="sup-head">
-          <h3>{{ s.name }}</h3>
-          <span class="chip">#{{ s.id }}</span>
-        </div>
-        <div class="rows">
-          <div class="row"><div class="rk">Domain</div><div class="rv mono">{{ s.domain or "—" }}</div></div>
-          <div class="row"><div class="rk">Phone on file</div><div class="rv">{{ s.phone or "— add the number you already know" }}</div></div>
-          <div class="row"><div class="rk">Bank</div><div class="rv">{{ s.bank or "—" }}</div></div>
-          <div class="row"><div class="rk">Account</div><div class="rv mono">{{ s.account or "—" }}</div></div>
-        </div>
-        <div class="sup-actions">
-          <a class="btn primary" href="/suppliers/{{ s.id }}/call-sheet.pdf">Call sheet PDF</a>
-          <details class="cl-add">
-            <summary class="btn">Log a call</summary>
-            <form method="post" action="/suppliers/{{ s.id }}/call-log" class="cl-form">
-              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-              <label for="outcome-{{ s.id }}">What happened on the call</label>
-              <select id="outcome-{{ s.id }}" name="outcome" required>
-                {% for key, label in outcomes.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
-              </select>
-              <label for="case-{{ s.id }}">Case ID (optional)</label>
-              <input id="case-{{ s.id }}" name="case_id" placeholder="H-20261215-ABC123">
-              <label for="notes-{{ s.id }}">Who you spoke to and what they said</label>
-              <textarea id="notes-{{ s.id }}" name="notes" rows="2" placeholder="Name, time, account confirmed"></textarea>
-              <button class="btn primary" type="submit">Save call record</button>
-            </form>
-          </details>
-          <form method="post" action="/suppliers/{{ s.id }}/delete" class="st-inline">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <button class="btn small danger" type="submit">Remove</button>
-          </form>
-        </div>
-        {% if s.calls %}
-        <div class="call-list">
-          <p class="kicker">Call history</p>
-          {% for c in s.calls %}
-          <p class="call-row"><span class="cl-date">{{ (c.created_at|string)[:16] }}</span> · {{ outcomes.get(c.outcome, c.outcome) }}{% if c.notes %} · {{ c.notes }}{% endif %}{% if c.case_id %} · case {{ c.case_id }}{% endif %}</p>
-          {% endfor %}
-        </div>
-        {% endif %}
-      </div>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="panel muted">No suppliers saved yet. Add the people you pay every month and save their phone number too.</div>
-    {% endif %}
-  </section>
-
-  <section class="st-28">
-    <div class="sec-head"><span class="num">03</span><h2>How the call check works</h2><span class="tail">Stop bank fraud</span></div>
+    <div class="sec-head"><span class="num">01</span><h2>How the supplier check works</h2><span class="tail">Stop bank fraud</span></div>
     <div class="two">
       <div class="card">
         <span class="tag">When an email changes bank details</span>
         <h3>Call the number on file</h3>
-        <p>Open the saved supplier, press Call sheet PDF and ring the phone number saved before this email. Never ring a number inside the email. Ask if they sent the change request.</p>
+        <p>Open the saved supplier in your workspace and press Call sheet PDF. Ring the phone number saved before this email. Never ring a number inside the email. Ask if they sent the change request.</p>
       </div>
       <div class="card">
         <span class="tag">After the call</span>
         <h3>Log what they said</h3>
         <p>Press Log a call and record the outcome. If they made no request, treat the email as fraud, save the case and call your bank. Do not pay a new account until the supplier confirms it in writing.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="st-28">
+    <div class="sec-head"><span class="num">02</span><h2>Where Hold uses saved suppliers</h2><span class="tail">Your workspace only</span></div>
+    <div class="two">
+      <div class="card">
+        <span class="tag">Email checks</span>
+        <h3>Workspace, API and mail gateway</h3>
+        <p>When you check an email in your workspace, through the API key or through the mail gateway, Hold compares the sender, the reply address and the bank account with the suppliers saved in that workspace.</p>
+      </div>
+      <div class="card">
+        <span class="tag">Your data stays yours</span>
+        <h3>One list per workspace</h3>
+        <p>Each workspace has its own supplier list. Another company that signs in sees only its own suppliers. Hold never mixes supplier lists between workspaces.</p>
       </div>
     </div>
   </section>

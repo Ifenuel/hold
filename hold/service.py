@@ -111,7 +111,7 @@ class Hold:
         cdir.mkdir(parents=True, exist_ok=True)
         (cdir / "original.eml").write_bytes(raw)
 
-        suppliers = self.suppliers(org_id) + list(extra_suppliers or [])
+        suppliers = (self.suppliers(org_id) if org_id else []) + list(extra_suppliers or [])
         report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename, password=password)
         report["case_id"] = case_id
         trusted = is_trusted_sender(self.db_path, org_id or "public",
