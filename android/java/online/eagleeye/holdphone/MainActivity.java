@@ -1059,9 +1059,10 @@ public class MainActivity extends Activity {
             switchPage("activity");
         });
         alertRoot.addView(safe, match(22));
+        LinearLayout secondary = new LinearLayout(this);
+        secondary.setOrientation(LinearLayout.HORIZONTAL);
         Button close = ghost("Close");
         close.setOnClickListener(v -> switchPage("activity"));
-        alertRoot.addView(close, match(10));
         Button del = ghost("Delete alert");
         del.setTextColor(RED);
         del.setOnClickListener(v -> {
@@ -1069,7 +1070,13 @@ public class MainActivity extends Activity {
             Toast.makeText(getApplicationContext(), "Alert deleted.", Toast.LENGTH_SHORT).show();
             switchPage("activity");
         });
-        alertRoot.addView(del, match(10));
+        LinearLayout.LayoutParams c1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        c1.topMargin = dp(10);
+        secondary.addView(close, c1);
+        LinearLayout.LayoutParams c2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        c2.topMargin = dp(10); c2.leftMargin = dp(10);
+        secondary.addView(del, c2);
+        alertRoot.addView(secondary);
         TextView foot = label("Hold checks the words only. A phone number can be faked.", 11.5f, FAINT);
         foot.setGravity(Gravity.CENTER);
         alertRoot.addView(foot, match(16));
@@ -1232,9 +1239,10 @@ public class MainActivity extends Activity {
             if (mailAlerts.size() > max) emailRoot.addView(label("Showing " + max + " of " + mailAlerts.size() + ". Open Activity to see all.", 11.5f, MUTED), match(8));
         }
 
+        LinearLayout emailActions = new LinearLayout(this);
+        emailActions.setOrientation(LinearLayout.HORIZONTAL);
         Button act = ghost("View all email alerts");
         act.setOnClickListener(v -> { activityFilter = 3; activityVerdict = ""; activityPage = 0; switchPage("activity"); });
-        emailRoot.addView(act, match(16));
         Button off = ghost("Disconnect mailbox");
         off.setTextColor(RED);
         off.setOnClickListener(v -> {
@@ -1253,7 +1261,13 @@ public class MainActivity extends Activity {
             AlertDialog d = b.show();
             d.getWindow().setBackgroundDrawable(box(PANEL, LINE2, 18));
         });
-        emailRoot.addView(off, match(8));
+        LinearLayout.LayoutParams e1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        e1.topMargin = dp(16);
+        emailActions.addView(act, e1);
+        LinearLayout.LayoutParams e2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        e2.topMargin = dp(16); e2.leftMargin = dp(10);
+        emailActions.addView(off, e2);
+        emailRoot.addView(emailActions);
     }
 
     private void runEmailCheck(String user, String pass, String host, boolean alreadyConnected) {
@@ -1655,7 +1669,7 @@ public class MainActivity extends Activity {
             body = "Hold Phone Guard is included with Hold. There is no plan to buy on this phone.\n\nFor business accounts, licences and more checks each day, use your Hold workspace.";
         } else {
             title = "About HOLD";
-            body = "Hold Phone Guard 1.3\n\nHold checks the words in SMS, chat messages, emails and call transcripts for scam signs. It uses the same rules as Hold's message checker.\n\nEmail Guard connects to your mailbox by IMAP over TLS. Your email password is stored only in this app's private data on this phone and is sent only to your mail server.\n\nLimits: Hold cannot hear the call line directly and cannot check who is calling. A phone number can be faked. Hold listens through the microphone when a call is on speaker.\n\nHold is a scam-word checker. It is not an antivirus app or a live call recorder.";
+            body = "Hold Phone Guard 1.4\n\nHold checks the words in SMS, chat messages, emails and call transcripts for scam signs. It uses the same rules as Hold's message checker.\n\nEmail Guard connects to your mailbox by IMAP over TLS. Your email password is stored only in this app's private data on this phone and is sent only to your mail server.\n\nLimits: Hold cannot hear the call line directly and cannot check who is calling. A phone number can be faked. Hold listens through the microphone when a call is on speaker.\n\nHold is a scam-word checker. It is not an antivirus app or a live call recorder.";
         }
         infoRoot.removeAllViews();
         infoRoot.addView(headerRow(title, "settings"));

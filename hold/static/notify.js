@@ -42,4 +42,16 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('[data-back]') : null;
+    if (!b) return;
+    var same = false;
+    try {
+      same = document.referrer && new URL(document.referrer).origin === window.location.origin;
+    } catch (err) {}
+    if (same && window.history.length > 1) {
+      e.preventDefault();
+      window.history.back();
+    }
+  });
 })();

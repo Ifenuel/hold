@@ -4,6 +4,50 @@
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(function () {});
     });
   }
+  var screens = Array.prototype.slice.call(document.querySelectorAll(".screen[data-screen]"));
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".bottom [data-tab]"));
+  var backBtn = document.getElementById("iosBack");
+  var currentTab = "gmail";
+  var tabHistory = [];
+  function tabFromHash() {
+    var h = (window.location.hash || "").replace("#", "");
+    if (h === "message" || h === "email" || h === "check") return "check";
+    if (h === "team" || h === "workspace") return "team";
+    return "gmail";
+  }
+  function showTab(name, push) {
+    if (!screens.some(function (s) { return s.getAttribute("data-screen") === name; })) name = "gmail";
+    if (push && name !== currentTab) {
+      tabHistory.push(currentTab);
+      try { window.history.pushState({ tab: name }, "", "#" + name); } catch (e) {}
+    }
+    currentTab = name;
+    screens.forEach(function (s) { s.hidden = s.getAttribute("data-screen") !== name; });
+    tabs.forEach(function (t) {
+      var on = t.getAttribute("data-tab") === name;
+      t.classList.toggle("on", on);
+      if (on) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
+    });
+    window.scrollTo(0, 0);
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener("click", function () { showTab(t.getAttribute("data-tab"), true); });
+  });
+  window.addEventListener("popstate", function () { showTab(tabFromHash(), false); });
+  if (backBtn) {
+    backBtn.addEventListener("click", function () {
+      if (tabHistory.length > 0) {
+        window.history.back();
+        return;
+      }
+      var same = false;
+      try { same = document.referrer && new URL(document.referrer).origin === window.location.origin; } catch (e) {}
+      if (same && window.history.length > 1) window.history.back();
+      else window.location.href = "/";
+    });
+  }
+  showTab(tabFromHash(), false);
+
   var toast = document.getElementById("iosToast");
   if (toast) {
     setTimeout(function () { toast.classList.remove("show"); }, 4500);

@@ -1,6 +1,6 @@
 # Hold Agent for desktop (Go)
 
-Cross-platform Go CLI agent for the Hold Platform. **Tested on Linux only.** Windows and macOS compile from the same source but their OS checks and packaging are untested.
+Cross-platform Go agent for the Hold Platform. **Tested on Linux only.** Windows and macOS compile from the same source but their OS checks and packaging are untested. On Linux, run it with no flags to open the Hold terminal dashboard.
 
 ## Build and test on Linux
 
@@ -16,6 +16,12 @@ Verified here: 8 Go tests pass; Linux amd64 build runs; a local end-to-end test 
 ## Use
 
 ```bash
+# Open the terminal dashboard (status, scan, enroll, device details)
+./dist/hold-agent-linux-amd64
+
+# Or open it explicitly
+./dist/hold-agent-linux-amd64 --ui
+
 # Enroll (token is one-time, from the platform dashboard)
 ./dist/hold-agent-linux-amd64 --server https://hold.example.com \
   --config ~/.config/hold-agent/config.json \

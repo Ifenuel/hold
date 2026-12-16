@@ -18,168 +18,187 @@
 </head>
 <body>
 <div class="top">
+  <button class="back-btn" id="iosBack" type="button" aria-label="Go back"><span aria-hidden="true">←</span></button>
   <div class="brand"><span class="mark">H</span><span>Hold</span></div>
   <span class="pill">iPhone app</span>
 </div>
 <main>
-  <section class="hero">
-    <div class="hero-badge">Ready to check</div>
-    <h1>Check before you pay or reply.</h1>
-    <p>Connect your Gmail once and Hold checks new mail for you. No email file to download. No copy and paste.</p>
-  </section>
+  <section class="screen" data-screen="gmail" id="screen-gmail">
+    <div class="hero">
+      <div class="hero-badge">Ready to check</div>
+      <h1>Check before you pay or reply.</h1>
+      <p>Connect your Gmail once and Hold checks new mail for you. No email file to download. No copy and paste.</p>
+    </div>
 
-  <div class="stats">
-    <div class="stat"><div class="n">Gmail</div><div class="l">Checks inbox</div></div>
-    <div class="stat"><div class="n">SMS</div><div class="l">Scam signs</div></div>
-    <div class="stat"><div class="n">Calls</div><div class="l">Transcript check</div></div>
-  </div>
+    <div class="stats">
+      <div class="stat"><div class="n">Gmail</div><div class="l">Checks inbox</div></div>
+      <div class="stat"><div class="n">SMS</div><div class="l">Scam signs</div></div>
+      <div class="stat"><div class="n">Calls</div><div class="l">Transcript check</div></div>
+    </div>
 
-  <div class="ios-help" id="installHelp">
-    <h3>Add Hold to your Home Screen</h3>
-    <p><b>1.</b> Tap the Share button in Safari.</p>
-    <p><b>2.</b> Scroll down and tap <b>Add to Home Screen</b>.</p>
-    <p><b>3.</b> Tap <b>Add</b>. Hold now opens like an app with an icon.</p>
-  </div>
-  <button class="btn ghost install-btn" id="installHelpBtn" type="button">How to install on iPhone</button>
+    <section class="card" id="gmail">
+      <h2>Gmail inbox guard</h2>
+      <p class="sub">Hold signs in to your Gmail with a Google app password. It checks new unread mail and shows HOLD or CHECK alerts here. You do not need to download <strong>.eml</strong> files.</p>
 
-  <section class="card" id="gmail">
-    <h2>Gmail inbox guard</h2>
-    <p class="sub">Hold signs in to your Gmail with a Google app password. It checks new unread mail and shows HOLD or CHECK alerts here. You do not need to download <strong>.eml</strong> files.</p>
-
-    {% if not actor %}
-      <form method="post" action="/team/login" class="auth-box">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <input type="hidden" name="next" value="/ios">
-        <label for="ios-email">Workspace email</label>
-        <input id="ios-email" type="email" name="email" autocomplete="username" placeholder="you@company.com" required>
-        <label for="ios-password">Workspace password</label>
-        <input id="ios-password" type="password" name="password" autocomplete="current-password" required>
-        <button class="btn" type="submit">Sign in to connect Gmail</button>
-      </form>
-      <p class="note">No workspace yet? <a class="small-link" href="/team">Create a free workspace</a> first. Your Gmail app password is stored encrypted and you can remove it here.</p>
-    {% elif not gmail %}
-      <form method="post" action="/ios/gmail/connect">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <label for="gmail-address">Gmail address</label>
-        <input id="gmail-address" type="email" name="email" autocomplete="username" placeholder="you@gmail.com" value="{{ actor.email if actor.email.endswith('@gmail.com') else '' }}" required>
-        <label for="gmail-pass">Google app password</label>
-        <input id="gmail-pass" type="password" name="app_password" autocomplete="off" inputmode="text" maxlength="30" placeholder="16 letters, like abcd efgh ijkl mnop" required>
-        <button class="btn" type="submit">Connect Gmail</button>
-        <p class="note">Hold checks new unread Gmail automatically every few minutes. The app password is encrypted. Hold never deletes or moves mail.</p>
-      </form>
-      <details class="auth-box">
-        <summary>How do I get a Google app password?</summary>
-        <div class="body">
-          <p><strong>1.</strong> Open Google Account settings and turn on <strong>2-Step Verification</strong>.</p>
-          <p><strong>2.</strong> Open <a class="small-link" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.</p>
-          <p><strong>3.</strong> Type the name <strong>Hold</strong> and tap <strong>Create</strong>.</p>
-          <p><strong>4.</strong> Copy the 16-letter password and paste it in the box above. You can delete it in Google Account settings any time.</p>
-        </div>
-      </details>
-    {% else %}
-      <div class="gmail-user">Connected: {{ gmail.username }}</div>
-      <div class="status-line">
-        <span class="dot {{ 'bad' if gmail.last_status == 'error' else ('warn' if gmail.last_status == 'limit' else '') }}"></span>
-        <span>{% if gmail.last_status == 'error' %}Last check failed{% elif gmail.last_status == 'ok' %}Inbox guard active{% else %}Waiting for first check{% endif %}</span>
-        {% if gmail.last_run %}<span>· {{ gmail.last_run[:16] }} UTC</span>{% endif %}
-      </div>
-      {% if gmail.last_message %}<p class="note">{{ gmail.last_message }}</p>{% endif %}
-      <div class="row-btns">
-        <form method="post" action="/ios/gmail/run">
+      {% if not actor %}
+        <form method="post" action="/team/login" class="auth-box">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="watch_id" value="{{ gmail.id }}">
-          <button class="btn" type="submit">Check now</button>
+          <input type="hidden" name="next" value="/ios">
+          <label for="ios-email">Workspace email</label>
+          <input id="ios-email" type="email" name="email" autocomplete="username" placeholder="you@company.com" required>
+          <label for="ios-password">Workspace password</label>
+          <input id="ios-password" type="password" name="password" autocomplete="current-password" required>
+          <button class="btn" type="submit">Sign in to connect Gmail</button>
         </form>
-        <form method="post" action="/ios/gmail/disconnect" data-confirm="Disconnect Gmail and delete the saved app password?">
+        <p class="note">No workspace yet? <a class="small-link" href="/team">Create a free workspace</a> first. Your Gmail app password is stored encrypted and you can remove it here.</p>
+      {% elif not gmail %}
+        <form method="post" action="/ios/gmail/connect">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <input type="hidden" name="watch_id" value="{{ gmail.id }}">
-          <button class="btn danger" type="submit">Disconnect</button>
+          <label for="gmail-address">Gmail address</label>
+          <input id="gmail-address" type="email" name="email" autocomplete="username" placeholder="you@gmail.com" value="{{ actor.email if actor.email.endswith('@gmail.com') else '' }}" required>
+          <label for="gmail-pass">Google app password</label>
+          <input id="gmail-pass" type="password" name="app_password" autocomplete="off" inputmode="text" maxlength="30" placeholder="16 letters, like abcd efgh ijkl mnop" required>
+          <button class="btn" type="submit">Connect Gmail</button>
+          <p class="note">Hold checks new unread Gmail automatically every few minutes. The app password is encrypted. Hold never deletes or moves mail.</p>
         </form>
-      </div>
-    {% endif %}
-    {% if actor %}
-      <div class="divider"></div>
-      <h2 class="subhead">Recent alerts</h2>
-      <div class="alert-list" id="gmailAlertList">
-        {% if ios_alerts %}
-          {% for a in ios_alerts %}
-          <div class="alert-item">
-            <span class="sev {{ 'hold' if a.severity == 'HOLD' else ('ok' if a.severity == 'OK' else '') }}">{{ a.severity }}</span>
-            <strong>{{ a.title }}</strong>
-            {% if a.body %}<p>{{ a.body }}</p>{% endif %}
-            <div class="alert-meta">
-              <span>{{ a.created_at[:16] }} UTC</span>
-              {% if a.case_id %}<a href="/case/{{ a.case_id }}">Open report</a>{% endif %}
-            </div>
+        <details class="auth-box">
+          <summary>How do I get a Google app password?</summary>
+          <div class="body">
+            <p><strong>1.</strong> Open Google Account settings and turn on <strong>2-Step Verification</strong>.</p>
+            <p><strong>2.</strong> Open <a class="small-link" href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.</p>
+            <p><strong>3.</strong> Type the name <strong>Hold</strong> and tap <strong>Create</strong>.</p>
+            <p><strong>4.</strong> Copy the 16-letter password and paste it in the box above. You can delete it in Google Account settings any time.</p>
           </div>
-          {% endfor %}
-        {% else %}
-          <p class="empty-note" id="noGmailAlerts">No alerts yet. New HOLD or CHECK results from Gmail will appear here.</p>
-        {% endif %}
+        </details>
+      {% else %}
+        <div class="gmail-user">Connected: {{ gmail.username }}</div>
+        <div class="status-line">
+          <span class="dot {{ 'bad' if gmail.last_status == 'error' else ('warn' if gmail.last_status == 'limit' else '') }}"></span>
+          <span>{% if gmail.last_status == 'error' %}Last check failed{% elif gmail.last_status == 'ok' %}Inbox guard active{% else %}Waiting for first check{% endif %}</span>
+          {% if gmail.last_run %}<span>· {{ gmail.last_run[:16] }} UTC</span>{% endif %}
+        </div>
+        {% if gmail.last_message %}<p class="note">{{ gmail.last_message }}</p>{% endif %}
+        <div class="row-btns">
+          <form method="post" action="/ios/gmail/run">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="watch_id" value="{{ gmail.id }}">
+            <button class="btn" type="submit">Check now</button>
+          </form>
+          <form method="post" action="/ios/gmail/disconnect" data-confirm="Disconnect Gmail and delete the saved app password?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="watch_id" value="{{ gmail.id }}">
+            <button class="btn danger" type="submit">Disconnect</button>
+          </form>
+        </div>
+      {% endif %}
+      {% if actor %}
+        <div class="divider"></div>
+        <h2 class="subhead">Recent alerts</h2>
+        <div class="alert-list" id="gmailAlertList">
+          {% if ios_alerts %}
+            {% for a in ios_alerts %}
+            <div class="alert-item">
+              <span class="sev {{ 'hold' if a.severity == 'HOLD' else ('ok' if a.severity == 'OK' else '') }}">{{ a.severity }}</span>
+              <strong>{{ a.title }}</strong>
+              {% if a.body %}<p>{{ a.body }}</p>{% endif %}
+              <div class="alert-meta">
+                <span>{{ a.created_at[:16] }} UTC</span>
+                {% if a.case_id %}<a href="/case/{{ a.case_id }}">Open report</a>{% endif %}
+              </div>
+            </div>
+            {% endfor %}
+          {% else %}
+            <p class="empty-note" id="noGmailAlerts">No alerts yet. New HOLD or CHECK results from Gmail will appear here.</p>
+          {% endif %}
+        </div>
+      {% endif %}
+    </section>
+
+    <details>
+      <summary>What can and can't the iPhone app do?</summary>
+      <div class="body">
+        <p><strong>Works on iPhone:</strong> Gmail inbox guard with automatic HOLD and CHECK alerts, checking one email from a file or pasted text, SMS and call transcript checks, report pages, and your team workspace.</p>
+        <p><strong>Gmail limit:</strong> Google does not let an iPhone app read the Gmail app screen. Hold connects to your Gmail inbox on the server with a Google app password. This works for personal Gmail. Google Workspace accounts may block app passwords; use the Hold Gmail add-on on desktop for those accounts.</p>
+        <p><strong>Apple limits:</strong> iPhone apps cannot read SMS messages, record calls, scan all installed apps, or deep-scan the file system. The native iOS agent in the repo is a limited device posture client. It needs a Mac with Xcode and an Apple Developer certificate to install on a real iPhone. This Home Screen app works now with no Mac.</p>
       </div>
-    {% endif %}
+    </details>
   </section>
 
-  <section class="card" id="email">
-    <h2>Check one email without Gmail connection</h2>
-    <p class="sub">Use this when you do not want to connect your inbox. Use the original <strong>.eml</strong> file when you can. In Gmail tap the three dots and choose Download message.</p>
-    <form id="emailForm" method="post" action="/check" enctype="multipart/form-data">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label for="eml">Email file (.eml or .txt)</label>
-      <input id="eml" type="file" name="file" accept=".eml,.txt,message/rfc822">
-      <label for="raw">Or paste the full email with headers</label>
-      <textarea id="raw" name="raw" maxlength="200000" placeholder="From: ...&#10;To: ...&#10;Subject: ...&#10;&#10;Message body"></textarea>
-      <label for="pw">Password for a locked PDF or Office file (optional)</label>
-      <input id="pw" type="password" name="password" autocomplete="off" placeholder="Used in memory only. Never saved.">
-      <button class="btn" type="submit">Check this email</button>
-      <p class="note">Hold never opens or runs an attachment. Files over 2 MB are refused.</p>
-    </form>
-  </section>
-
-  <section class="card" id="message">
-    <h2>Check a message or call words</h2>
-    <p class="sub">Paste an SMS, WhatsApp message, or words from a call or voicemail. Hold checks for scam signs, fake bank requests and pressure.</p>
-    <form id="msgForm" method="post" action="/message">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <label for="kind">Where did it come from?</label>
-      <select id="kind" name="kind">
-        <option value="sms">SMS or chat message</option>
-        <option value="call">Phone call or voicemail transcript</option>
-      </select>
-      <label for="phone">Sender or caller number (optional)</label>
-      <input id="phone" type="text" name="phone" maxlength="40" placeholder="Example: 0803 000 0000">
-      <label for="text">Message words</label>
-      <textarea id="text" name="text" maxlength="8000" placeholder="Paste the message here."></textarea>
-      <button class="btn" type="submit">Check this message</button>
-      <p class="note">Hold does not read your iPhone SMS inbox or listen to calls. Apple blocks apps from reading SMS and call audio. Paste or upload the text instead.</p>
-    </form>
-  </section>
-
-  <details>
-    <summary>What can and can't the iPhone app do?</summary>
-    <div class="body">
-      <p><strong>Works on iPhone:</strong> Gmail inbox guard with automatic HOLD and CHECK alerts, checking one email from a file or pasted text, SMS and call transcript checks, report pages, and your team workspace.</p>
-      <p><strong>Gmail limit:</strong> Google does not let an iPhone app read the Gmail app screen. Hold connects to your Gmail inbox on the server with a Google app password. This works for personal Gmail. Google Workspace accounts may block app passwords; use the Hold Gmail add-on on desktop for those accounts.</p>
-      <p><strong>Apple limits:</strong> iPhone apps cannot read SMS messages, record calls, scan all installed apps, or deep-scan the file system. The native iOS agent in the repo is a limited device posture client. It needs a Mac with Xcode and an Apple Developer certificate to install on a real iPhone. This Home Screen app works now with no Mac.</p>
+  <section class="screen" data-screen="check" id="screen-check" hidden>
+    <div class="hero">
+      <div class="hero-badge">Quick check</div>
+      <h1>Check one email or message.</h1>
+      <p>Paste the words or upload the original file. Hold checks for scam signs, fake bank requests and pressure.</p>
     </div>
-  </details>
 
-  <section class="card">
-    <h2>For your team</h2>
-    <p class="sub last">Sign in to your workspace to check supplier emails, see alerts, and keep evidence.</p>
-    <div class="row2 team-row">
-      <a class="btn ghost" href="/team">Open workspace</a>
-      <a class="btn ghost" href="/devices">Device setup</a>
+    <section class="card" id="email">
+      <h2>Check one email without Gmail connection</h2>
+      <p class="sub">Use this when you do not want to connect your inbox. Use the original <strong>.eml</strong> file when you can. In Gmail tap the three dots and choose Download message.</p>
+      <form id="emailForm" method="post" action="/check" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="eml">Email file (.eml or .txt)</label>
+        <input id="eml" type="file" name="file" accept=".eml,.txt,message/rfc822">
+        <label for="raw">Or paste the full email with headers</label>
+        <textarea id="raw" name="raw" maxlength="200000" placeholder="From: ...&#10;To: ...&#10;Subject: ...&#10;&#10;Message body"></textarea>
+        <label for="pw">Password for a locked PDF or Office file (optional)</label>
+        <input id="pw" type="password" name="password" autocomplete="off" placeholder="Used in memory only. Never saved.">
+        <button class="btn" type="submit">Check this email</button>
+        <p class="note">Hold never opens or runs an attachment. Files over 2 MB are refused.</p>
+      </form>
+    </section>
+
+    <section class="card" id="message">
+      <h2>Check a message or call words</h2>
+      <p class="sub">Paste an SMS, WhatsApp message, or words from a call or voicemail. Hold checks for scam signs, fake bank requests and pressure.</p>
+      <form id="msgForm" method="post" action="/message">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="kind">Where did it come from?</label>
+        <select id="kind" name="kind">
+          <option value="sms">SMS or chat message</option>
+          <option value="call">Phone call or voicemail transcript</option>
+        </select>
+        <label for="phone">Sender or caller number (optional)</label>
+        <input id="phone" type="text" name="phone" maxlength="40" placeholder="Example: 0803 000 0000">
+        <label for="text">Message words</label>
+        <textarea id="text" name="text" maxlength="8000" placeholder="Paste the message here."></textarea>
+        <button class="btn" type="submit">Check this message</button>
+        <p class="note">Hold does not read your iPhone SMS inbox or listen to calls. Apple blocks apps from reading SMS and call audio. Paste or upload the text instead.</p>
+      </form>
+    </section>
+  </section>
+
+  <section class="screen" data-screen="team" id="screen-team" hidden>
+    <div class="hero">
+      <div class="hero-badge">Your workspace</div>
+      <h1>Team tools and setup.</h1>
+      <p>Open your workspace, set up devices, or add Hold to your Home Screen.</p>
     </div>
+
+    <section class="card">
+      <h2>For your team</h2>
+      <p class="sub last">Sign in to your workspace to check supplier emails, see alerts, and keep evidence.</p>
+      <div class="row2 team-row">
+        <a class="btn ghost" href="/team">Open workspace</a>
+        <a class="btn ghost" href="/devices">Device setup</a>
+      </div>
+    </section>
+
+    <div class="ios-help" id="installHelp">
+      <h3>Add Hold to your Home Screen</h3>
+      <p><b>1.</b> Tap the Share button in Safari.</p>
+      <p><b>2.</b> Scroll down and tap <b>Add to Home Screen</b>.</p>
+      <p><b>3.</b> Tap <b>Add</b>. Hold now opens like an app with an icon.</p>
+    </div>
+    <button class="btn ghost install-btn" id="installHelpBtn" type="button">How to install on iPhone</button>
   </section>
 </main>
 
 {% if msg %}<div class="toast-ios show" id="iosToast" role="status">{{ msg }}</div>{% endif %}
 {% if err %}<div class="toast-ios bad show" id="iosToast" role="alert">{{ err }}</div>{% endif %}
 <nav class="bottom" aria-label="Hold app">
-  <a href="#gmail" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Gmail guard</a>
-  <a href="#message"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>Check message</a>
-  <a href="/team"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/></svg>Workspace</a>
+  <button type="button" data-tab="gmail" class="on" aria-current="page"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>Gmail guard</button>
+  <button type="button" data-tab="check"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>Check</button>
+  <button type="button" data-tab="team"><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/></svg>Workspace</button>
 </nav>
 </body>
 </html>

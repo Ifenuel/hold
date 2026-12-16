@@ -2614,7 +2614,7 @@ def test_vault_vitals_audit_paging_and_staff_login(tmp_path):
     r = c.post("/vault/login", data={"email": "admin@clinic.ng", "password": "strongpass1x", "csrf_token": tok}, headers=ip, follow_redirects=False)
     assert r.status_code == 303
     page = c.get("/vault/records")
-    assert "site-footer" not in page.text and "Open workspace" not in page.text
+    assert "site-footer" in page.text and "Open workspace" not in page.text
     assert "Sign out" in page.text and 'href="/vault/audit"' in page.text
     r = c.get("/vault/records/new")
     for field in ('name="height_cm"', 'name="weight_kg"', 'name="bp"', 'name="pulse"', 'name="temp_c"', 'name="spo2"', 'name="resp_rate"'):

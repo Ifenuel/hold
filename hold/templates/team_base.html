@@ -73,10 +73,15 @@
 
   <main class="ws-main" id="main">
     <div class="ws-main-inner">
+      {% set back_fallback = '/' if p in ('/team', '/app') else '/team' %}
+      <div class="backbar ws-backbar">
+        <a class="back-link" href="{{ back_fallback }}" data-back><span aria-hidden="true">←</span> Back</a>
+      </div>
       {% block team_body %}{% endblock %}
     </div>
   </main>
 </div>
+{% include "_footer.html" %}
 {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
 {% if err %}<div data-flash data-kind="err" data-text="{{ err }}" hidden></div>{% endif %}
 <script src="/static/notify.js" defer></script>

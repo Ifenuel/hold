@@ -1,4 +1,4 @@
-const CACHE = "hold-shell-v3";
+const CACHE = "hold-shell-v4";
 const SHELL = ["/ios", "/static/ios.css", "/static/ios.js", "/static/ios.webmanifest",
   "/static/icon-192.png", "/static/icon-512.png", "/static/apple-touch-icon.png", "/static/fonts.css"];
 self.addEventListener("install", (event) => {

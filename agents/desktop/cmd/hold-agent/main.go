@@ -32,6 +32,7 @@ func main() {
 		verifySig    = flag.String("signature", "", "detached Ed25519 signature file for --verify-update")
 		updatePubKey = flag.String("update-pubkey", "", "base64 Ed25519 public key for update verification")
 		showVersion  = flag.Bool("version", false, "print agent version")
+		uiMode       = flag.Bool("ui", false, "open the Hold terminal dashboard")
 	)
 	flag.Parse()
 	if *showVersion {
@@ -69,42 +70,36 @@ func main() {
 		return
 	}
 
+	dirs := agent.DefaultScanDirs()
+	if strings.TrimSpace(*scanDirs) != "" {
+		dirs = nil
+		for _, d := range strings.Split(*scanDirs, ",") {
+			if d = strings.TrimSpace(d); d != "" {
+				dirs = append(dirs, d)
+			}
+		}
+	}
+	if *uiMode || (flag.NArg() == 0 && !*once && !*loop && !*enrollFlag && *verifyMan == "" && !*showVersion) {
+		if isTerminal(os.Stdin) && isTerminal(os.Stdout) {
+			runUI(ctx, &cfg, *configPath, dirs, *yaraRules)
+			return
+		}
+		printHelp(isTerminal(os.Stdout))
+		return
+	}
 	if *once || *loop {
 		if cfg.DeviceToken == "" {
 			fmt.Fprintln(os.Stderr, agent.ErrNotEnrolled)
 			os.Exit(1)
 		}
-		dirs := agent.DefaultScanDirs()
-		if strings.TrimSpace(*scanDirs) != "" {
-			dirs = nil
-			for _, d := range strings.Split(*scanDirs, ",") {
-				if d = strings.TrimSpace(d); d != "" {
-					dirs = append(dirs, d)
-				}
-			}
-		}
-		run := func() time.Duration {
-			interval, err := runOnce(ctx, cfg, *configPath, dirs, *yaraRules)
-			if err != nil {
+		if *once {
+			if _, err := runOnce(ctx, cfg, *configPath, dirs, *yaraRules); err != nil {
 				fmt.Fprintln(os.Stderr, "run failed:", err)
 			}
-			if interval <= 0 {
-				interval = time.Duration(agent.DefaultPolicy().ReportIntervalMinutes) * time.Minute
-			}
-			return interval
-		}
-		if *once {
-			run()
 			return
 		}
-		for {
-			interval := run()
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(interval):
-			}
-		}
+		runLoop(ctx, cfg, *configPath, dirs, *yaraRules)
+		return
 	}
 	flag.Usage()
 }

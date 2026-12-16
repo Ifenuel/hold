@@ -8,12 +8,14 @@
     <h1>Alerts</h1>
     <p class="wph-sub">HOLD and CHECK results from watches, quick checks and API calls appear here.</p>
   </div>
+  {% if alerts %}
+  <div class="ws-head-actions">
+    <span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span>
+    <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="page" value="{{ page }}"><button class="btn small alert-readall" type="submit">Mark all read</button></form>
+  </div>
+  {% endif %}
 </div>
 {% if alerts %}
-<div class="alert-toolbar">
-  <span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span>
-  <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="page" value="{{ page }}"><button class="btn small alert-readall" type="submit">Mark all read</button></form>
-</div>
 <div class="team-list alert-list">
   {% for a in alerts %}
   <article class="team-row alert-card{% if not a.read %} unread{% endif %}">

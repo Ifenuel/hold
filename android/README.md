@@ -2,13 +2,13 @@
 
 I built this Android app so Hold can check SMS and call words on an Android phone. It reads incoming SMS with the user's permission and sends a HOLD or CHECK notification when the words match a scam pattern.
 
-Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.3.apk`.
+Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.4.apk`.
 
 ## What it does
 
 - Checks incoming SMS on the phone with the same rules as Hold's `/message` checker.
 - Sends a notification for HOLD and CHECK SMS. Normal OTP messages are not flagged.
-- Four tabs: Check, Calls, Scan and Settings.
+- Five tabs: Home, Activity, Scan, Reports and Settings.
 - **Check**: choose SMS or call transcript from a dropdown, paste the words, speak them, and check them.
 - **Calls**: turn on Call watch so Hold sees when a call starts and sends a heads-up. Tap the heads-up and Hold switches to live listening on speaker and flags scam words as they are spoken. Upload a text transcript (.txt) or an audio recording. A text file is read and checked. An audio file plays out loud while Hold listens with the microphone and flags the words.
 - **Scan**: scan the last 30 messages, the last 100 messages, the last 7 days or all inbox messages.
@@ -35,7 +35,7 @@ Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.3.apk`.
 
 ## Install on Android
 
-1. Download `HoldPhoneGuard-1.3.apk` on the Android phone.
+1. Download `HoldPhoneGuard-1.4.apk` on the Android phone.
 2. Open the file and allow install from this source when Android asks.
 3. Open **Hold Phone Guard** and allow SMS and notifications.
 4. Open **Scan**, choose how many messages, and tap **Scan now** to test old messages.
@@ -43,7 +43,7 @@ Download the signed APK from the Hold site: `/static/HoldPhoneGuard-1.3.apk`.
 
 ## UI
 
-The 1.2 app has five tabs: Home, Activity, Scan, Reports and Settings. Home shows your protection state, counts (Needs Review, High Risk, Clear), the SMS Guard, Call Guard, Email Guard and Web Guard cards, and recent activity. Protection has toggles and filters (All, Active, Setup). Scan shows a radar, the four scan steps and the flagged list; tap a card to see why Hold flagged it and to mark a normal message as safe. Reports shows the last scan, the clues found and scans run. Settings holds permissions, notifications, privacy and about.
+The 1.4 app has five tabs: Home, Activity, Scan, Reports and Settings. Home shows your protection state, counts (Needs Review, High Risk, Clear), the SMS Guard, Call Guard, Email Guard and Web Guard cards, and recent activity. Protection has toggles and filters (All, Active, Setup). Scan shows a radar, the four scan steps and the flagged list; tap a card to see why Hold flagged it and to mark a normal message as safe. Reports shows the last scan, the clues found and scans run. Settings holds permissions, notifications, privacy and about.
 
 ## Build from source
 
@@ -54,7 +54,7 @@ export JAVA_HOME=/path/to/jdk17
 export ANDROID_SDK_ROOT=/path/to/android-sdk
 cd android
 ./test.sh    # runs the 17 Java rule tests
-./build.sh   # builds and signs dist/HoldPhoneGuard-1.3.apk
+./build.sh   # builds and signs dist/HoldPhoneGuard-1.4.apk
 ```
 
 The APK is signed with a local key in `android/keys/`, which is ignored by Git. Keep that key to sign later updates with the same identity.
