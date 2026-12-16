@@ -1,4 +1,4 @@
-const CACHE = "hold-shell-v2";
+const CACHE = "hold-shell-v3";
 const SHELL = ["/ios", "/static/ios.css", "/static/ios.js", "/static/ios.webmanifest",
   "/static/icon-192.png", "/static/icon-512.png", "/static/apple-touch-icon.png", "/static/fonts.css"];
 self.addEventListener("install", (event) => {
@@ -14,9 +14,9 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin) return;
   if (/^\/(team|case|api|vault|suppliers|check|message|limits)/.test(url.pathname)) return;
   if (SHELL.includes(url.pathname)) {
-    event.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
+    event.respondWith(fetch(req).then((res) => {
       if (res && res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
-    })));
+    }).catch(() => caches.match(req)));
   }
 });
