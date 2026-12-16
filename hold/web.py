@@ -51,6 +51,18 @@ DEMO_CASES = [
 ]
 
 
+def _paginate(items: list, page: int = 1, size: int = 10):
+    total = len(items)
+    pages = max(1, (total + size - 1) // size)
+    try:
+        num = int(page or 1)
+    except (TypeError, ValueError):
+        num = 1
+    num = max(1, min(num, pages))
+    start = (num - 1) * size
+    return items[start:start + size], num, pages, total
+
+
 def create_app(data_dir: str | None = None, online: bool | None = None) -> FastAPI:
     app = FastAPI(title="Hold", docs_url=None, redoc_url=None)
     app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
@@ -540,15 +552,17 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/team/suppliers", response_class=HTMLResponse)
     @app.get("/app/suppliers", response_class=HTMLResponse)
-    def team_suppliers_page(request: Request, msg: str = ""):
+    def team_suppliers_page(request: Request, msg: str = "", err: str = "", page: int = 1):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
-        rows = hold.suppliers(actor["org_id"])
+        all_rows = hold.suppliers(actor["org_id"])
+        rows, page, pages, total_suppliers = _paginate(all_rows, page)
         for s in rows:
             s["calls"] = hold.calls(int(s["id"]), 5)
         return templates.TemplateResponse(request, "team_suppliers.html",
-                                          _team_ctx(request, actor, suppliers=rows, msg=msg, outcomes=OUTCOMES))
+                                          _team_ctx(request, actor, suppliers=rows, msg=msg, err=err,
+                                                    page=page, pages=pages, total_suppliers=total_suppliers, outcomes=OUTCOMES))
 
     @app.get("/suppliers", response_class=HTMLResponse)
     def suppliers_page(request: Request):
@@ -771,13 +785,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/team/watches", response_class=HTMLResponse)
     @app.get("/app/watches", response_class=HTMLResponse)
-    def team_watches_page(request: Request, msg: str = "", err: str = ""):
+    def team_watches_page(request: Request, msg: str = "", err: str = "", page: int = 1):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
-        watchers = team.watchers(actor["org_id"])
+        all_watchers = team.watchers(actor["org_id"])
+        watchers, page, pages, total_watches = _paginate(all_watchers, page)
         return templates.TemplateResponse(request, "team_watches.html",
-                                          _team_ctx(request, actor, watchers=watchers, msg=msg, err=err))
+                                          _team_ctx(request, actor, watchers=watchers, msg=msg, err=err,
+                                                    page=page, pages=pages, total_watches=total_watches))
 
     @app.post("/team/watches/domain")
     @app.post("/app/watches/domain")
@@ -889,12 +905,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/team/members", response_class=HTMLResponse)
     @app.get("/app/members", response_class=HTMLResponse)
-    def team_members_page(request: Request, msg: str = "", err: str = ""):
+    def team_members_page(request: Request, msg: str = "", err: str = "", page: int = 1):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        all_members = team.members(actor["org_id"])
+        members, page, pages, total_members = _paginate(all_members, page)
         return templates.TemplateResponse(request, "team_members.html",
-                                          _team_ctx(request, actor, members=team.members(actor["org_id"]), msg=msg, err=err))
+                                          _team_ctx(request, actor, members=members, msg=msg, err=err,
+                                                    page=page, pages=pages, total_members=total_members))
 
     @app.post("/team/members/add")
     @app.post("/app/members/add")
@@ -929,13 +948,15 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/team/keys", response_class=HTMLResponse)
     @app.get("/app/keys", response_class=HTMLResponse)
-    def team_keys_page(request: Request, msg: str = "", err: str = ""):
+    def team_keys_page(request: Request, msg: str = "", err: str = "", page: int = 1):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
-        keys = team.list_api_keys(actor["org_id"])
+        all_keys = team.list_api_keys(actor["org_id"])
+        keys, page, pages, total_keys = _paginate(all_keys, page)
         return templates.TemplateResponse(request, "team_keys.html",
-                                          _team_ctx(request, actor, keys=keys, new_key="", msg=msg, err=err))
+                                          _team_ctx(request, actor, keys=keys, new_key="", msg=msg, err=err,
+                                                    page=page, pages=pages, total_keys=total_keys))
 
     @app.post("/team/keys/create")
     @app.post("/app/keys/create")
@@ -950,10 +971,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             made = team.create_api_key(actor, name)
         except TeamError as exc:
             return RedirectResponse("/team/keys?err=" + quote_plus(str(exc)), status_code=303)
-        keys = team.list_api_keys(actor["org_id"])
+        all_keys = team.list_api_keys(actor["org_id"])
+        keys, page, pages, total_keys = _paginate(all_keys, 1)
         return templates.TemplateResponse(request, "team_keys.html",
                                           _team_ctx(request, actor, keys=keys, new_key=made["key"],
-                                                    msg="API key created. Copy it now.", err=""))
+                                                    msg="API key created. Copy it now.", err="",
+                                                    page=page, pages=pages, total_keys=total_keys))
 
     @app.post("/team/keys/{key_id}/revoke")
     @app.post("/app/keys/{key_id}/revoke")
@@ -1062,11 +1085,13 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         return actor, None
 
     @app.get("/vault/records", response_class=HTMLResponse)
-    def vault_records(request: Request, error: str = "", msg: str = ""):
+    def vault_records(request: Request, error: str = "", msg: str = "", page: int = 1):
         actor, redirect = _need_user(request)
         if redirect:
             return redirect
-        return templates.TemplateResponse(request, "vault_records.html", _ctx(request, actor=actor, patients=vault.list_patients(actor), error=error, msg=msg))
+        all_patients = vault.list_patients(actor)
+        patients, page, pages, total_patients = _paginate(all_patients, page)
+        return templates.TemplateResponse(request, "vault_records.html", _ctx(request, actor=actor, patients=patients, error=error, msg=msg, page=page, pages=pages, total_patients=total_patients))
 
     @app.get("/vault/records/new", response_class=HTMLResponse)
     def vault_new_page(request: Request, error: str = ""):

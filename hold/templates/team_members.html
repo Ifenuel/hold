@@ -1,4 +1,5 @@
 {% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Members — {{ org.name }}{% endblock %}
 {% block team_body %}
 <div class="ws-page-head">
@@ -44,6 +45,7 @@
   </div>
   {% endfor %}
 </div>
+{{ pager(page, pages, total_members, "/team/members") }}
 <div class="ws-panel mt-16">
   <p class="wp-note"><strong>Owner</strong> manages billing and admins. <strong>Admin</strong> manages people, API keys, settings and watches. <strong>Analyst</strong> runs checks, watches and suppliers. <strong>Viewer</strong> reads cases and alerts only.</p>
 </div>

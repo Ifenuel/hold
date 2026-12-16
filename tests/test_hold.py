@@ -1737,7 +1737,9 @@ def test_signed_licence_key_raises_limit(tmp_path, monkeypatch):
     assert _lic.daily_limit(tmp_path) == 1000
     assert _lic.licence_info(tmp_path)["id"] == "Clinic A"
     # tampered token falls back to 25
-    monkeypatch.setenv("HOLD_LICENSE_KEY", token[:-2] + "AA")
+    _body, _sig = token.split(".", 1)
+    _bad = _body + "." + ("B" if _sig[0] != "B" else "C") + _sig[1:]
+    monkeypatch.setenv("HOLD_LICENSE_KEY", _bad)
     assert _lic.daily_limit(tmp_path) == 25
     # expired token falls back to 25
     body2 = json.dumps({"v": 1, "id": "Old", "daily_limit": 1000, "expires": "2020-01-01"}, separators=(",", ":"), sort_keys=True).encode()

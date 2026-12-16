@@ -1,4 +1,5 @@
 {% extends "vault_base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Hold Vault — patients{% endblock %}
 {% block body %}
 <div class="wrap vp">
@@ -30,6 +31,7 @@
     </a>
     {% endfor %}
   </div>
+  {{ pager(page, pages, total_patients, "/vault/records") }}
   {% else %}
   <div class="vp-empty">
     <h2>No patient records yet</h2>
