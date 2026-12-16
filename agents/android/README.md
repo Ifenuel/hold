@@ -1,6 +1,6 @@
 # Hold Agent for Android (Kotlin)
 
-Fresh Kotlin app for the Hold Platform. **Status: built and unit-tested locally; on-device UI untested.** Gradle 8.7 + Android SDK 34 + JDK 17 build succeeded; 9 JVM unit tests pass; unsigned `standard` and `sms` APKs are in `agents/android/dist/` with SHA-256 checksums. Not run on a phone or emulator.
+Fresh Kotlin app for the Hold Platform. **Status: built and unit-tested locally; on-device UI untested.** Gradle 8.7 + Android SDK 34 + JDK 17 build succeeded; 9 JVM unit tests pass; `standard` and `sms` APKs signed with the Hold release key are in `agents/android/dist/` with SHA-256 checksums. Not run on a phone or emulator.
 
 ## Flavors
 
