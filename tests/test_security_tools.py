@@ -461,3 +461,78 @@ def test_kit_image_and_private_network_scan(tmp_path):
         raise AssertionError("public network scan should be refused")
     except ValueError as exc:
         assert "private" in str(exc)
+
+
+def _good_domain(monkeypatch):
+    from hold import domaincheck, dnsauth
+    monkeypatch.setattr(dnsauth, "spf_record", lambda d: "v=spf1 ip4:203.0.113.10 -all")
+    monkeypatch.setattr(dnsauth, "dmarc_record", lambda d: ("example.com", "v=DMARC1; p=reject; rua=mailto:dmarc@example.com"))
+    monkeypatch.setattr(domaincheck, "_txt", lambda name: ["v=DKIM1; k=rsa; p=ABC123"] if name.startswith("default.") else [])
+    monkeypatch.setattr(domaincheck, "_mx", lambda d: ["mx.example.com"])
+    monkeypatch.setattr(domaincheck, "_host_ips", lambda d: ["93.184.216.34"])
+    monkeypatch.setattr(domaincheck, "check_tls", lambda d: {
+        "ok": True, "error": "", "issuer": "Let Us Encrypt", "subject": "example.com", "not_before": "Dec 1 2026",
+        "not_after": "Mar 1 2027", "days_left": 80, "protocol": "TLSv1.3"})
+    monkeypatch.setattr(domaincheck, "check_headers", lambda d: {
+        "ok": True, "error": "", "url": "https://example.com/", "status": 200, "redirects": 0,
+        "headers": {
+            "strict-transport-security": "max-age=31536000; includeSubDomains",
+            "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
+            "x-frame-options": "DENY",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "strict-origin-when-cross-origin",
+        }})
+
+
+def test_domain_check_passes_good_domain_and_rejects_bad_input(monkeypatch):
+    from hold import domaincheck
+    _good_domain(monkeypatch)
+    assert domaincheck.clean_domain("https://Example.com/path?q=1") == "example.com"
+    assert domaincheck.clean_domain("localhost") == ""
+    assert domaincheck.clean_domain("127.0.0.1") == ""
+    r = domaincheck.check_domain("example.com")
+    assert r["ok"] and r["verdict"] == "OK", r["findings"]
+    assert r["findings"] == [] and r["score"] == 0
+    assert all(c["status"] == "pass" for c in r["checks"]), [(c["key"], c["status"]) for c in r["checks"]]
+    bad = domaincheck.check_domain("not a domain")
+    assert bad["ok"] is False and bad["error"]
+
+
+def test_domain_check_flags_spoofing_risks_and_private_address(monkeypatch):
+    from hold import domaincheck, dnsauth
+    monkeypatch.setattr(dnsauth, "spf_record", lambda d: "")
+    monkeypatch.setattr(dnsauth, "dmarc_record", lambda d: ("", ""))
+    monkeypatch.setattr(domaincheck, "_txt", lambda name: [])
+    monkeypatch.setattr(domaincheck, "_mx", lambda d: [])
+    monkeypatch.setattr(domaincheck, "_host_ips", lambda d: ["93.184.216.34"])
+    monkeypatch.setattr(domaincheck, "check_tls", lambda d: {"ok": False, "error": "The certificate is not valid for this domain."})
+    r = domaincheck.check_domain("weak.example")
+    codes = {f["code"] for f in r["findings"]}
+    assert r["verdict"] == "HOLD"
+    assert {"dmarc_missing", "spf_missing", "tls_invalid", "mx_missing"} <= codes
+
+    monkeypatch.setattr(domaincheck, "_host_ips", lambda d: ["127.0.0.1"])
+    def boom(*a, **k):
+        raise AssertionError("must not connect to a private address")
+    monkeypatch.setattr(domaincheck, "check_tls", boom)
+    r2 = domaincheck.check_domain("private.example")
+    assert "dns_private" in {f["code"] for f in r2["findings"]}
+    assert r2["verdict"] == "HOLD"
+
+
+def test_domain_page_and_pdf_work(tmp_path, monkeypatch):
+    from hold import domaincheck
+    from starlette.testclient import TestClient
+    _good_domain(monkeypatch)
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/domain")
+    assert r.status_code == 200 and "Domain security check" in r.text and "Domain name" in r.text
+    tok = _csrf(r.text)
+    r = c.post("/domain", data={"domain": "example.com", "selector": "", "csrf_token": tok})
+    assert r.status_code == 200 and "example.com passed the main domain checks." in r.text
+    assert "Download report (PDF)" in r.text
+    assert c.post("/domain", data={"domain": "example.com", "csrf_token": "bad"}).status_code == 403
+    r = c.get("/domain/report.pdf?domain=example.com")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/pdf")
+    assert r.content.startswith(b"%PDF-")

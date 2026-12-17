@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Hold — domain security check{% endblock %}
+{% block description %}Check a domain for SPF, DMARC, DKIM, TLS certificate and browser security headers. Free, no sign-up.{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/domain.css">{% endblock %}
+{% block body %}
+<div class="wrap dom-wrap">
+  <div class="hero st-24 dom-hero">
+    <div>
+      <div class="kicker">Domain security check</div>
+      <h1 class="st-25">See what your domain is missing.</h1>
+      <p class="sub st-26">Hold checks email DNS records, the HTTPS certificate and browser security headers. No sign-up. It reads public records only and does not scan ports.</p>
+    </div>
+  </div>
+
+  <div class="panel dom-form-panel">
+    <div class="dom-form-top"><span>DOMAIN CHECK</span><b>PUBLIC RECORDS ONLY</b></div>
+    {% if result and result.error %}<div data-flash data-kind="err" data-text="{{ result.error }}" hidden></div>{% endif %}
+    {% if result and result.ok %}<div data-flash data-kind="ok" data-text="Domain check finished." hidden></div>{% endif %}
+    <form method="post" action="/domain" class="dom-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="field">
+        <label for="domain">Domain name</label>
+        <input id="domain" type="text" name="domain" value="{{ domain }}" placeholder="example.com" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="253" required>
+        <div class="hint">Enter the domain only. Hold reads public DNS and one public HTTPS page.</div>
+      </div>
+      <details class="dom-extra">
+        <summary>Add a DKIM selector (optional)</summary>
+        <div class="field">
+          <label for="selector">DKIM selector</label>
+          <input id="selector" type="text" name="selector" value="{{ selector }}" placeholder="selector1" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="80">
+          <div class="hint">Get the selector from your mail provider. Hold checks common selectors even when you leave this empty.</div>
+        </div>
+      </details>
+      <div class="form-actions">
+        <button class="btn primary" type="submit">Check domain <span class="arrow" aria-hidden="true">→</span></button>
+        <span class="small">free · no sign-up · report by PDF</span>
+      </div>
+    </form>
+  </div>
+
+  {% if result and result.ok %}
+  <section class="dom-result" aria-label="Domain check result">
+    <div class="verdict {{ result.verdict }} dom-verdict">
+      <div class="vtop">
+        <div>
+          <div class="vlabel">{{ result.verdict }}</div>
+          <div class="big">{{ result.headline }}</div>
+          {% for line in result.summary %}<p class="st-4">{{ line }}</p>{% endfor %}
+        </div>
+        <div class="score">Risk score {{ result.score }} / 100</div>
+      </div>
+      <div class="chips">
+        <span class="chip">{{ result.domain }}</span>
+        <span class="chip">Checked {{ result.checked_at }}</span>
+        {% if result.selector %}<span class="chip">DKIM selector {{ result.selector }}</span>{% endif %}
+      </div>
+      <div class="verdict-actions">
+        <div class="main-row">
+          <a class="btn primary" href="/domain/report.pdf?domain={{ result.domain }}{% if result.selector %}&amp;selector={{ result.selector }}{% endif %}">Download report (PDF)</a>
+          <a class="btn" href="/domain">Check another domain</a>
+        </div>
+      </div>
+    </div>
+
+    <section class="st-5" id="domain-findings">
+      <div class="sec-head"><span class="num">01</span><h2>What Hold found</h2><span class="tail">{{ result.findings|length }} findings</span></div>
+      {% if result.findings %}
+      <div class="findings">
+        {% for f in result.findings %}
+        <div class="finding {{ f.severity }}">
+          <div class="ft"><span class="sev">{{ f.severity|upper }}</span>{{ f.title }}</div>
+          <div class="fd">{{ f.detail }}</div>
+          {% if f.advice %}<div class="fa"><b>What to do</b>{{ f.advice }}</div>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="panel muted">No security gaps were found in the checks that ran.</div>
+      {% endif %}
+      <p class="report-glossary"><strong>Plain words:</strong> SPF says which servers may send mail for your domain. DKIM signs your mail so receivers can check it was not changed. DMARC tells receivers what to do when mail fails those checks. TLS is the certificate that proves your site is really yours. Security headers tell the browser what the page may load.</p>
+    </section>
+
+    <section class="st-5" id="domain-checks">
+      <div class="sec-head"><span class="num">02</span><h2>Domain checks</h2><span class="tail">{{ result.checks|selectattr('status', 'equalto', 'pass')|list|length }} passed</span></div>
+      <div class="dom-checks">
+        {% for c in result.checks %}
+        <article class="dom-check">
+          <div class="dom-check-top">
+            <strong>{{ c.label }}</strong>
+            <span class="pill {% if c.status == 'pass' %}pass{% elif c.status in ('fail','warn') %}warn{% else %}none{% endif %}">{{ c.status }}</span>
+          </div>
+          <div class="dom-check-head">{{ c.headline }}</div>
+          <p class="dom-check-detail">{{ c.detail }}</p>
+          {% if c.record %}<div class="dom-record">{{ c.record }}</div>{% endif %}
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <details class="tech-detail">
+      <summary><span class="num">A</span><span class="dh">Technical details</span><span class="tail">Certificate and records</span></summary>
+      <div class="detail-body">
+        <div class="panel">
+          <div class="rows">
+            <div class="row"><div class="rk">SPF record</div><div class="rv mono">{{ result.records.spf or "—" }}</div></div>
+            <div class="row"><div class="rk">MX records</div><div class="rv mono">{{ result.records.mx|join(", ") if result.records.mx else "—" }}</div></div>
+            <div class="row"><div class="rk">TLS certificate</div><div class="rv">{% if result.tls.ok %}Issuer: {{ result.tls.issuer or "unknown" }}<br>Valid until: {{ result.tls.not_after }} ({{ result.tls.days_left }} days)<br>Protocol: {{ result.tls.protocol }}{% else %}{{ result.tls.error or "Not checked" }}{% endif %}</div></div>
+            <div class="row"><div class="rk">Web response</div><div class="rv">{% if result.headers.ok %}{{ result.headers.url }}<br>HTTP {{ result.headers.status }}{% else %}{{ result.headers.error or "Not checked" }}{% endif %}</div></div>
+          </div>
+        </div>
+      </div>
+    </details>
+    <p class="dom-foot">Hold checks public records only. A pass here does not prove the site is safe. It shows the main gaps that are easy to fix.</p>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

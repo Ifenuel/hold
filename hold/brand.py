@@ -125,7 +125,8 @@ def _tracked(c: canvas.Canvas, x: float, y: float, text: str, font: str, size: f
     c.drawText(t)
 
 
-def draw_header(c: canvas.Canvas, doc, doc_type: str = "EVIDENCE PACK", ref: str = "") -> None:
+def draw_header(c: canvas.Canvas, doc, doc_type: str = "EVIDENCE PACK", ref: str = "",
+                subtitle: str = "EMAIL FRAUD EVIDENCE") -> None:
     register_fonts()
     w, h = A4
     band = 30 * mm
@@ -145,7 +146,7 @@ def draw_header(c: canvas.Canvas, doc, doc_type: str = "EVIDENCE PACK", ref: str
 
     tx = mx + mark + 4.2 * mm
     _tracked(c, tx, h - 15.3 * mm, "HOLD", SANS_BOLD, 15.5, WHITE, 2.6)
-    _tracked(c, tx + 0.4, h - 20.8 * mm, "EMAIL FRAUD EVIDENCE", MONO, 5.9, colors.HexColor("#AEB8C6"), 1.0)
+    _tracked(c, tx + 0.4, h - 20.8 * mm, subtitle, MONO, 5.9, colors.HexColor("#AEB8C6"), 1.0)
 
     rx = w - 18 * mm
     _tracked(c, rx, h - 14.4 * mm, doc_type.upper(), SANS_SEMI, 8.0, WHITE, 1.1, align="right")

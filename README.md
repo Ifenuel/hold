@@ -70,6 +70,7 @@ Hold reads the full message headers and checks the real sender, not only the dis
 - **Watches:** a mailbox watch checks all mail on a schedule with the same engine and records an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and records the registration date and registrar.
 - **Alerts:** each alert is kept in the workspace, sent to the workspace webhook when set and emailed to the saved alert address through Brevo when email is configured. Hold also sends a welcome email when a workspace is created. The alerts page has All, Unread, Archived and Deleted tabs, 10 alerts per page and compact actions. Tap an unread card to mark it read, use Archive or Delete to clear the main list, and Restore from the archived or deleted tab. Archive and delete are soft actions: the record stays in the database and the audit log.
 - **Lookalike radar:** `python -m hold.cli radar yourdomain.com` builds common imitations of a domain, including added or removed letters, hyphens, `verify-` prefixes and other endings like `.ng`, `.com.ng`, `.co` and `.xyz`, then checks which ones are registered.
+- **Domain security check:** the `/domain` page checks any domain for SPF, DMARC, common DKIM selectors, MX records, TLS certificate expiry and browser security headers (HSTS, CSP, clickjacking protection, MIME sniffing and Referrer-Policy). It gives a HOLD, CHECK or OK verdict with a risk score, a plain report and a PDF download. It reads public DNS and one public HTTPS page only, blocks private addresses and never scans ports.
 
 ### Evidence and response
 
@@ -112,7 +113,7 @@ The public API also supports:
 - `GET /healthz`: health check.
 - `GET /` and `POST /check`: check page and form check.
 - `GET /case/{id}`, `/case/{id}/evidence.pdf`, `/case/{id}/recall-letter.pdf`, `/case/{id}/report.json`: case report and files.
-- `GET /hospitals`, `/message`.
+- `GET /hospitals`, `/message`, `/domain`, `/domain/report.pdf`.
 - `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`, `GET /suppliers/{id}/call-sheet.pdf`, `POST /suppliers/{id}/call-log`.
 
 Every form carries a one-time token in a cookie and a hidden field. A post without it gets a 403.

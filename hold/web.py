@@ -25,7 +25,8 @@ from .recall import build_recall_letter
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 
-from . import config, mailer
+from . import config, mailer, domaincheck
+from .domainpdf import build_domain_pdf
 from .service import Hold, DailyLimitError
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
@@ -262,7 +263,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.head("/sitemap.xml", include_in_schema=False)
     def sitemap_xml(request: Request):
         base = str(request.base_url).rstrip("/")
-        paths = ["/", "/cases", "/devices", "/limits", "/hospitals", "/message", "/suppliers", "/privacy"]
+        paths = ["/", "/cases", "/devices", "/domain", "/limits", "/hospitals", "/message", "/suppliers", "/privacy"]
         body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         for p in paths:
             body += "  <url><loc>%s%s</loc></url>\n" % (base, p)
@@ -1017,6 +1018,32 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return bad
         result = analyze_message(text, kind=kind, phone=phone)
         return templates.TemplateResponse(request, "message.html", _ctx(request, result=result, text=text[:8000], kind=kind, phone=phone[:40]))
+
+    @app.get("/domain", response_class=HTMLResponse)
+    @app.head("/domain", response_class=HTMLResponse)
+    def domain_page(request: Request, domain: str = ""):
+        return templates.TemplateResponse(request, "domain.html",
+                                          _ctx(request, result=None, domain=(domain or "")[:253], selector=""))
+
+    @app.post("/domain", response_class=HTMLResponse)
+    def domain_check_page(request: Request, domain: str = Form(""), selector: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        result = domaincheck.check_domain(domain, selector)
+        return templates.TemplateResponse(request, "domain.html",
+                                          _ctx(request, result=result, domain=(domain or "")[:253], selector=(selector or "")[:80]))
+
+    @app.get("/domain/report.pdf")
+    def domain_report_pdf(request: Request, domain: str = "", selector: str = ""):
+        result = domaincheck.check_domain(domain, selector)
+        if not result.get("ok"):
+            raise HTTPException(400, result.get("error") or "Enter a domain name.")
+        buf = BytesIO()
+        build_domain_pdf(result, buf)
+        name = "hold-domain-%s.pdf" % result["domain"].replace(".", "-")
+        return Response(content=buf.getvalue(), media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="%s"' % name})
 
     @app.get("/limits", response_class=HTMLResponse)
     @app.head("/limits", response_class=HTMLResponse)
