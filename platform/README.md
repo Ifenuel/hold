@@ -146,7 +146,7 @@ The main Hold app is already online at `https://hold-woad.vercel.app`. Hold Plat
 2. **Any Docker host or VPS:** run `docker compose -f platform/docker-compose.yml --env-file platform/.env up -d --build` behind HTTPS and a reverse proxy. Set `HOLD_PLATFORM_BASE_URL=https://your-domain`, `HOLD_PLATFORM_COOKIE_SECURE=1`, `HOLD_PLATFORM_TRUST_PROXY=1`.
 3. **Render/Railway/Fly with the included Dockerfile:** point the build at `platform/Dockerfile` and set `HOLD_PLATFORM_DB_URL` to a managed PostgreSQL URL.
 
-I have not deployed a live public platform instance because that needs a server or database account and a generated owner password. The blueprint and container are ready for that step. The desktop and mobile agents connect to the HTTPS URL you deploy and enroll with a one-time dashboard token.
+The live platform is at https://hold-platform.onrender.com. It runs on Render on the free plan with a free Postgres database. The free web service sleeps after 15 minutes of no traffic, so the first visit can take about 50 seconds to wake. The free Postgres database expires on 16 January 2027. Upgrade both before then to keep the service always on and keep the data. The desktop and mobile agents connect to the HTTPS URL and enroll with a one-time dashboard token.
 
 ## Backup and limits
 
