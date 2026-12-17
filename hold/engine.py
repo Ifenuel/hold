@@ -74,6 +74,7 @@ _BENIGN_LINK_DOMAINS = (
     "github.com", "githubusercontent.com", "zoom.us", "dropbox.com", "box.com",
     "adobe.com", "paypal.com", "stripe.com", "paystack.com", "flutterwave.com",
     "mailchimp.com", "brevo.com", "brevo.net", "tsp1-brevo.net", "tsp2-brevo.net",
+    "sendibt.com", "sendibt2.com", "sendibt3.com", "sendibtr.com", "sibmail.com",
     "sendinblue.com", "mailinblue.com", "sibforms.com", "mailin.fr", "sender-sib.com", "sendgrid.net", "w3.org",
     "docusign.com", "docusign.net", "adobesign.com", "hellosign.com", "hubspot.com",
     "sharepoint.com", "icloud.com", "egnyte.com", "sharefile.com", "salesforce.com",
@@ -672,7 +673,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     # A Hold notice has a link to Hold, a different Reply-To address and a
     # login page on Hold. Once the sender address is Hold's own and the mail
     # passed authentication, these are expected.
-    own_mail = _is_own_mail(doc, auth_all_pass, online)
+    own_mail = _is_own_mail(doc, auth_all_pass, online, auth.get("server_seen") or {})
     if own_mail:
         findings = []
     return _report(doc, findings, auth, {"domain": domain_info, "payments": payments, "links": links_out,
@@ -683,15 +684,22 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                    filename=filename, online=online)
 
 
-def _is_own_mail(doc, auth_all_pass: bool, online: bool) -> bool:
+def _is_own_mail(doc, auth_all_pass: bool, online: bool, server_seen: dict | None = None) -> bool:
     """True for a signed Hold notice sent from a configured Hold address.
 
     SPF, DKIM and DMARC must pass. A copied From address alone is not enough.
+    When a live DNS check fails, the receiving mail server's recorded
+    Authentication-Results header can confirm the same three checks.
     """
-    if not online or not auth_all_pass:
+    if not online:
         return False
     addr = (doc.from_addr or "").strip().lower()
-    return addr in config.OWN_SENDERS
+    if addr not in config.OWN_SENDERS:
+        return False
+    if auth_all_pass:
+        return True
+    seen = server_seen or {}
+    return seen.get("dmarc") == "pass" or (seen.get("spf") == "pass" and seen.get("dkim") == "pass")
 
 
 def _report(doc, findings, auth, extra, filename="", online=True) -> dict:

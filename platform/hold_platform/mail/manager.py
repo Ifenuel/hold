@@ -110,7 +110,7 @@ class MailManager:
 
     def list_connections(self, org_id: str) -> list[dict]:
         with self.service.Session() as s:
-            rows = s.scalars(select(MailConnection).where(MailConnection.org_id == org_id)
+            rows = s.scalars(select(MailConnection).where(MailConnection.org_id == org_id, MailConnection.active == True)  # noqa: E712
                              .order_by(MailConnection.created_at.desc())).all()
             return [self._conn_dict(r) for r in rows]
 

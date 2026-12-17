@@ -84,10 +84,32 @@ class PlatformService:
                         password_salt=salt, password_hash=digest)
             s.add(user)
             s.flush()
-            self.audit(s, org_id, "user", actor_id, "user.created", user.id, {"role": role})
+            self.audit(s, org_id, "user", actor_id, "user.created", user.id, {"role": role, "email": user.email})
             s.commit()
             return {"id": user.id, "org_id": org_id, "email": user.email, "name": user.name,
                     "role": user.role, "created_at": user.created_at}
+
+    def remove_user(self, org_id: str, actor_id: str, user_id: str) -> dict | None:
+        """Soft-remove a team member. The account keeps its history and cannot sign in."""
+        with self.Session() as s:
+            user = s.scalar(select(User).where(User.org_id == org_id, User.id == user_id))
+            if not user:
+                return None
+            if user.id == actor_id:
+                raise ServiceError("You cannot remove your own account.", 400)
+            if not user.active:
+                return {"id": user.id, "email": user.email, "name": user.name, "role": user.role, "active": False}
+            actor = s.get(User, actor_id)
+            if user.role == "owner":
+                if not actor or actor.role != "owner":
+                    raise ServiceError("Only an owner can remove another owner.", 403)
+                others = [u for u in s.scalars(select(User).where(User.org_id == org_id, User.role == "owner", User.active == True)).all() if u.id != user.id]  # noqa: E712
+                if not others:
+                    raise ServiceError("Keep at least one owner in the workspace.", 400)
+            user.active = False
+            self.audit(s, org_id, "user", actor_id, "user.removed", user.id, {"email": user.email, "role": user.role})
+            s.commit()
+            return {"id": user.id, "email": user.email, "name": user.name, "role": user.role, "active": False}
 
     def authenticate(self, email: str, password: str) -> dict | None:
         from .security import verify_password
@@ -107,7 +129,7 @@ class PlatformService:
 
     def list_users(self, org_id: str) -> list[dict]:
         with self.Session() as s:
-            rows = s.scalars(select(User).where(User.org_id == org_id).order_by(User.created_at)).all()
+            rows = s.scalars(select(User).where(User.org_id == org_id).order_by(User.created_at.desc(), User.email)).all()
             return [{"id": u.id, "email": u.email, "name": u.name, "role": u.role,
                      "active": u.active, "created_at": u.created_at} for u in rows]
 
@@ -225,13 +247,25 @@ class PlatformService:
 
     def list_devices(self, org_id: str, platform: str = "", min_risk: int = 0) -> list[dict]:
         with self.Session() as s:
-            q = select(Device).where(Device.org_id == org_id)
+            q = select(Device).where(Device.org_id == org_id, Device.status == "active")
             if platform:
                 q = q.where(Device.platform == platform)
             if min_risk:
                 q = q.where(Device.risk_score >= int(min_risk))
             rows = s.scalars(q.order_by(Device.risk_score.desc(), Device.created_at.desc())).all()
             return [self._device_dict(d) for d in rows]
+
+    def remove_device(self, org_id: str, actor_id: str, device_id: str) -> dict | None:
+        """Remove a device and stop its token. Past reports and alerts stay in the record."""
+        with self.Session() as s:
+            dev = s.scalar(select(Device).where(Device.org_id == org_id, Device.device_id == device_id))
+            if not dev:
+                return None
+            dev.status = "removed"
+            self.audit(s, org_id, "user", actor_id, "device.removed", dev.device_id,
+                       {"name": dev.name, "platform": dev.platform})
+            s.commit()
+            return self._device_dict(dev)
 
     def _device_dict(self, d: Device) -> dict:
         return {"device_id": d.device_id, "org_id": d.org_id, "name": d.name, "platform": d.platform,
@@ -323,9 +357,22 @@ class PlatformService:
                 return None
             a.status = "resolved"
             a.resolved_at = now_iso()
-            self.audit(s, org_id, "user", actor_id, "alert.resolved", a.id)
+            self.audit(s, org_id, "user", actor_id, "alert.resolved", a.id, {"title": a.title, "severity": a.severity})
             s.commit()
             return self._alert_dict(a)
+
+    def delete_alert(self, org_id: str, alert_id: str, actor_id: str) -> dict | None:
+        """Delete an alert from the active list. The audit log keeps a record of the delete."""
+        with self.Session() as s:
+            a = s.scalar(select(Alert).where(Alert.org_id == org_id, Alert.id == alert_id))
+            if not a:
+                return None
+            out = self._alert_dict(a)
+            self.audit(s, org_id, "user", actor_id, "alert.deleted", a.id,
+                       {"title": a.title, "severity": a.severity, "status": a.status})
+            s.delete(a)
+            s.commit()
+            return out
 
     def _alert_dict(self, a: Alert) -> dict:
         return {"id": a.id, "org_id": a.org_id, "device_id": a.device_id, "report_id": a.report_id,
@@ -333,13 +380,19 @@ class PlatformService:
                 "created_at": a.created_at, "resolved_at": a.resolved_at}
 
     # --- audit log ---
-    def list_audit(self, org_id: str, limit: int = 200) -> list[dict]:
+    def list_audit(self, org_id: str, limit: int = 200, offset: int = 0) -> list[dict]:
         with self.Session() as s:
             rows = s.scalars(select(AuditLog).where(AuditLog.org_id == org_id)
-                             .order_by(AuditLog.created_at.desc()).limit(min(limit, 500))).all()
+                             .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+                             .limit(min(max(limit, 1), 500)).offset(max(offset, 0))).all()
             return [{"id": a.id, "org_id": a.org_id, "actor_type": a.actor_type, "actor_id": a.actor_id,
                      "action": a.action, "target": a.target, "detail": a.detail, "ip": a.ip,
                      "created_at": a.created_at} for a in rows]
+
+    def count_audit(self, org_id: str) -> int:
+        from sqlalchemy import func
+        with self.Session() as s:
+            return int(s.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.org_id == org_id)) or 0)
 
     # --- integrations (Wazuh, Velociraptor, Suricata, Zeek, OpenSearch, webhook) ---
     def _int_dict(self, row: Integration) -> dict:
@@ -482,7 +535,7 @@ class PlatformService:
 
     def summary(self, org_id: str) -> dict:
         with self.Session() as s:
-            devices = s.scalars(select(Device).where(Device.org_id == org_id)).all()
+            devices = s.scalars(select(Device).where(Device.org_id == org_id, Device.status == "active")).all()
             alerts = s.scalars(select(Alert).where(Alert.org_id == org_id, Alert.status == "open")).all()
             return {"org_id": org_id, "devices": len(devices),
                     "high_risk": sum(1 for d in devices if d.risk_score >= 50),

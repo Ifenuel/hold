@@ -363,3 +363,64 @@ def test_platform_backup_export_owner_only(platform):
     svc.create_user(platform["a"]["org_id"], platform["a"]["user_id"], "admin@alpha.test", "Admin", "admin", "AdminPass#1234")
     h = c.post("/api/v1/auth/login", json={"email": "admin@alpha.test", "password": "AdminPass#1234"}).json()["token"]
     assert c.get("/api/v1/backup", headers={"Authorization": "Bearer " + h}).status_code == 403
+
+
+def test_dashboard_management_deletes_and_audit_pagination(platform):
+    c, ha, hb = platform["client"], platform["ha"], platform["hb"]
+    # A device, a report, an alert, a teammate and an integration.
+    tok = c.post("/api/v1/enrollment-tokens", headers=ha, json={"label": "Delete me"}).json()["token"]
+    enr = c.post("/api/v1/devices/enroll", json={"token": tok, "device_id": "delete-dev", "name": "Delete device", "platform": "linux"}).json()
+    c.post("/api/v1/devices/me/reports", headers={"Authorization": "Bearer " + enr["device_token"]},
+           json={"findings": [{"severity": "critical", "title": "Critical finding for delete"}]})
+    alert = c.get("/api/v1/alerts", headers=ha).json()["alerts"][0]
+    user = c.post("/api/v1/users", headers=ha, json={"email": "temp@alpha.test", "name": "Temp User", "role": "viewer", "password": "TempPass#12345"}).json()["user"]
+    it = c.post("/api/v1/integrations", headers=ha, json={"name": "Delete hook", "kind": "webhook"}).json()["integration"]
+    # Another org cannot delete these objects.
+    assert c.delete("/api/v1/devices/delete-dev", headers=hb).status_code == 404
+    assert c.delete(f"/api/v1/alerts/{alert['id']}", headers=hb).status_code == 404
+    assert c.delete(f"/api/v1/users/{user['id']}", headers=hb).status_code == 404
+    assert c.delete(f"/api/v1/integrations/{it['id']}", headers=hb).status_code == 404
+    # Delete alert: gone from list, delete is audited.
+    r = c.delete(f"/api/v1/alerts/{alert['id']}", headers=ha)
+    assert r.status_code == 200 and r.json()["alert"]["id"] == alert["id"]
+    assert c.get("/api/v1/alerts", headers=ha).json()["alerts"] == []
+    # Remove device: gone from active list and its device token no longer works.
+    assert c.delete("/api/v1/devices/delete-dev", headers=ha).status_code == 200
+    assert c.get("/api/v1/devices", headers=ha).json()["devices"] == []
+    assert c.get("/api/v1/devices/me/policy", headers={"Authorization": "Bearer " + enr["device_token"]}).status_code == 401
+    # Remove teammate: cannot sign in, record stays visible as inactive; owner cannot remove self.
+    assert c.delete(f"/api/v1/users/{user['id']}", headers=ha).status_code == 200
+    assert c.post("/api/v1/auth/login", json={"email": "temp@alpha.test", "password": "TempPass#12345"}).status_code == 401
+    users = c.get("/api/v1/users", headers=ha).json()["users"]
+    assert any(u["id"] == user["id"] and u["active"] is False for u in users)
+    assert c.delete(f"/api/v1/users/{platform['a']['user_id']}", headers=ha).status_code == 400
+    # Delete integration: gone from active list and token stops ingesting.
+    assert c.delete(f"/api/v1/integrations/{it['id']}", headers=ha).status_code == 200
+    assert c.get("/api/v1/integrations", headers=ha).json()["integrations"] == []
+    assert c.post(f"/api/v1/integrations/{it['id']}/ingest", headers={"Authorization": "Bearer " + it["token"]}, json={"title": "late"}).status_code == 401
+    # Audit log is paginated newest first with a stable total and no overlap.
+    page1 = c.get("/api/v1/audit?limit=4&offset=0", headers=ha).json()
+    page2 = c.get("/api/v1/audit?limit=4&offset=4", headers=ha).json()
+    assert page1["limit"] == 4 and page1["offset"] == 0 and page1["total"] == page2["total"]
+    assert page1["total"] >= 12 and len(page1["audit"]) == 4 and len(page2["audit"]) == 4
+    ids1 = [x["id"] for x in page1["audit"]]
+    ids2 = [x["id"] for x in page2["audit"]]
+    assert not set(ids1) & set(ids2)
+    times = [x["created_at"] for x in page1["audit"]]
+    assert times == sorted(times, reverse=True)
+    actions = {x["action"] for x in c.get("/api/v1/audit?limit=100", headers=ha).json()["audit"]}
+    assert {"alert.deleted", "device.removed", "user.removed", "integration.disabled"} <= actions
+
+
+def test_dashboard_fonts_and_copy(platform):
+    c = platform["client"]
+    r = c.get("/")
+    html = r.text
+    assert "Audit log" in html and "pager-btns" in html and "modal-root" in html
+    assert "Generic webhook" in html and "Page " in html
+    assert "alert.details" not in html
+    font = c.get("/platform-assets/Inter-400.woff2")
+    assert font.status_code == 200 and font.headers.get("content-type") == "font/woff2"
+    assert font.content[:4] == b"wOF2"
+    assert c.get("/platform-assets/../api.py").status_code == 404
+    assert c.get("/platform-assets/not-a-font.txt").status_code == 404

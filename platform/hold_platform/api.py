@@ -137,6 +137,13 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     def list_users(user: dict = Depends(require_role("admin"))):
         return {"users": service.list_users(user["org_id"])}
 
+    @app.delete("/api/v1/users/{user_id}")
+    def remove_user(user_id: str, user: dict = Depends(require_role("admin"))):
+        out = service.remove_user(user["org_id"], user["id"], user_id)
+        if not out:
+            raise HTTPException(404, "User not found.")
+        return {"user": out}
+
     # ---- enrollment ----
     @app.post("/api/v1/enrollment-tokens", status_code=201)
     def create_enrollment_token(body: dict, user: dict = Depends(require_role("admin"))):
@@ -173,6 +180,13 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
     def list_devices(platform: str = "", min_risk: int = 0, user: dict = Depends(current_user)):
         return {"devices": service.list_devices(user["org_id"], platform, min_risk)}
 
+    @app.delete("/api/v1/devices/{device_id}")
+    def remove_device(device_id: str, user: dict = Depends(require_role("admin"))):
+        out = service.remove_device(user["org_id"], user["id"], device_id)
+        if not out:
+            raise HTTPException(404, "Device not found.")
+        return {"device": out}
+
     @app.get("/api/v1/devices/{device_id}")
     def get_device(device_id: str, user: dict = Depends(current_user)):
         dev = service.get_device(user["org_id"], device_id)
@@ -204,6 +218,13 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
             raise HTTPException(404, "Alert not found.")
         return {"alert": alert}
 
+    @app.delete("/api/v1/alerts/{alert_id}")
+    def delete_alert(alert_id: str, user: dict = Depends(require_role("analyst"))):
+        alert = service.delete_alert(user["org_id"], alert_id, user["id"])
+        if not alert:
+            raise HTTPException(404, "Alert not found.")
+        return {"alert": alert}
+
     @app.get("/api/v1/policy")
     def get_policy(user: dict = Depends(current_user)):
         return {"policy": service.get_policy(user["org_id"])}
@@ -215,8 +236,10 @@ def create_app(settings: Settings | None = None, session_factory=None) -> FastAP
         return {"policy": out}
 
     @app.get("/api/v1/audit")
-    def audit_log(limit: int = Query(200, ge=1, le=500), user: dict = Depends(require_role("admin"))):
-        return {"audit": service.list_audit(user["org_id"], limit)}
+    def audit_log(limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                  user: dict = Depends(require_role("admin"))):
+        return {"audit": service.list_audit(user["org_id"], limit, offset),
+                "total": service.count_audit(user["org_id"]), "limit": limit, "offset": offset}
 
     # ---- mail protection (Microsoft 365 and Google Workspace) ----
     @app.post("/api/v1/mail/connections", status_code=201)

@@ -14,24 +14,35 @@ I kept FastAPI for the backend because the existing Hold code and tests are alre
 - Device report upload, server-side risk scoring, alerts for critical/high findings.
 - Audit log for sign-in, policy, enrollment, device and mail actions.
 - Microsoft 365 (Graph) and Google Workspace (Gmail API) connectors. Credentials are encrypted at rest with a key derived from `HOLD_PLATFORM_SECRET`.
-- Dashboard served at `/` and `/dashboard` by the same FastAPI process, using the same light/dark visual system as the Hold site: 6 tabs (Overview, Devices, Alerts, Policy, Setup, Audit), status messages under the action, and device/audit tables that become cards on phones.
+- Dashboard served at `/` and `/dashboard` by the same FastAPI process, using the Hold navy and electric-blue design: 8 tabs (Overview, Devices, Alerts, Policy, Setup, Integrations, Team, Audit), a sidebar on desktop and a menu under the button on phones. Lists have pagination and search where useful. Devices, alerts, mailboxes, integrations and team members have a delete action with a confirmation popup and a success popup. The Audit tab uses server-side pagination and shows plain action names.
 - Docker Compose, Dockerfile and a Helm chart for self-hosting.
 
 ## Status labels
 
 | Area | Status | Notes |
 |---|---|---|
-| Multi-tenant API, roles, enrollment, reports, alerts, audit | **tested** | 11 platform tests, including cross-tenant reads/writes refused on every endpoint. |
-| Dashboard served | **tested in a real browser** | Hold navy/blue visual system with 7 tabs (Overview, Devices, Alerts, Policy, Setup, Integrations, Audit). All tabs fit at desktop and phone widths, buttons are 44px or taller, and actions show a popup message. Not tested on a physical phone. |
+| Multi-tenant API, roles, enrollment, reports, alerts, audit | **tested** | 13 platform tests, including cross-tenant reads/writes refused on every endpoint, delete actions and audit pagination. |
+| Dashboard served | **tested in a real browser** | Hold navy/blue design with 8 tabs (Overview, Devices, Alerts, Policy, Setup, Integrations, Team, Audit). Tested in Chromium at 390px and 1440px: all tabs load, lists paginate, delete confirmations work, popups close with Escape or a backdrop click, and no page scrolls sideways. Not tested on a physical phone. |
 | Integrations: Wazuh, Velociraptor, Suricata, Zeek, OpenSearch, webhook | **tested with real event samples; OpenSearch pull mock-tested** | Each source gets its own token. JSON and NDJSON ingest, severity mapping, alert creation, disable, audit and tenant isolation are tested. OpenSearch HTTPS query is tested with a mocked response; no live OpenSearch cluster was used. |
 | Platform owner backup export | **tested** | `GET /api/v1/backup` returns organisation, users without password hashes, devices, reports, alerts, integrations and audit as JSON. Owner only. Full database backup still needs `pg_dump`. |
 | Graph connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Microsoft 365 tenant. |
 | Gmail connector | **mock-tested** | Tested with an httpx mock transport; never run against a live Google Workspace tenant. |
 | Mail scan using `hold.engine` | **mock-tested** | Local mock connector path tested. Live provider paths are untested. |
-| Docker Compose / Dockerfile | **untested** | Written and reviewed; Docker is not available in my workspace. |
+| Docker Compose / Dockerfile | **tested on GitHub Actions** | Compose with PostgreSQL starts and passes the health check on a GitHub runner. Not run on a local Docker daemon in my workspace. |
 | Helm chart | **untested** | Written; Helm is not available in my workspace. |
 | OIDC/SAML SSO, signed licence keys on the platform | **not implemented** | Documented gap. Sign-in is email + password; scrypt hashing and HMAC session tokens. SIEM and log source ingest is available through the Integrations tab and `/api/v1/integrations`. |
 | File upload from agents | **not implemented** | Policy has `file_upload` (default false). Agents hash locally and run local ClamAV/YARA; when the flag is on, the Go agent reports `file_upload: not_implemented` and keeps files local. |
+
+## Using the dashboard
+
+1. **Overview** shows device count, open alerts, high-risk devices, mail scans and the three setup steps.
+2. **Setup** creates a one-time device enrollment token and connects Google Workspace or Microsoft 365. Each form has a short guide under it.
+3. **Devices** lists enrolled devices with risk score and last check-in. **Reports** shows the latest reports. **Remove** stops the device token and keeps past reports.
+4. **Alerts** filters open, resolved or all alerts. **Mark resolved** closes an alert. **Delete** removes it from the list and writes the delete to the audit log.
+5. **Policy** sets what agents scan and how often they report. Saving creates a new policy version.
+6. **Integrations** gives each tool its own token and ingest address. A generic webhook is a private JSON address: any script can POST an event to it, and Hold creates an alert and an audit record. The tab includes a copyable curl example and setup notes for Wazuh, Suricata, Zeek, Velociraptor and OpenSearch.
+7. **Team** adds or removes workspace members and sets their role. Removed members cannot sign in, and their past actions stay in the audit log.
+8. **Audit** shows every recorded action newest first, 10 per page, with a detail popup for each record.
 
 ## Run with Docker Compose
 

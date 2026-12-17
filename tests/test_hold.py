@@ -2900,6 +2900,50 @@ Contact us: https://www.sendinblue.com/contact/
     assert engine_mod._benign_link_domain("img.mailinblue.com")
 
 
+def test_brevo_api_key_alert_with_tracking_links_is_legitimate(monkeypatch):
+    from hold import engine as engine_mod
+    _pass_auth(monkeypatch, engine_mod)
+    msg = (
+        b"From: Brevo <account-alerts@t.brevo.com>\r\n"
+        b"Reply-To: contact@brevo.com\r\n"
+        b"Return-Path: <bounces-338770@gb.d.sender-sib.com>\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: [Brevo] A new API key has been created in your account\r\n"
+        b"Date: Thu, 17 Dec 2026 04:23:04 GMT\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>A new API key has been created in your account.</p>"
+        b"<p>If this wasn't you, reset your password now: "
+        b'<a href="https://bcbiefcj.r.af.d.sendibt2.com/tr/cl/abc">Reset password</a></p>'
+        b'<p><a href="https://app.brevo.com/security">Open Brevo settings</a></p>'
+    )
+    r = engine_mod.analyze(msg, suppliers=[], own_domains=[], online=True)
+    codes = [f["code"] for f in r["findings"]]
+    assert r["verdict"] == "OK", r["findings"]
+    assert "credential_lure" not in codes
+    assert engine_mod._benign_link_domain("bcbiefcj.r.af.d.sendibt2.com")
+    assert engine_mod._benign_link_domain("img.mailin.fr")
+
+
+def test_hold_own_alert_uses_receiver_auth_when_local_check_fails(monkeypatch):
+    from hold import engine
+    _pass_auth(monkeypatch, engine)
+    monkeypatch.setattr(engine, "check_spf", lambda *a, **k: {"result": "none", "domain": "", "record": "", "detail": "", "checked_ip": ""})
+    monkeypatch.setattr(engine, "check_dkim", lambda *a, **k: {"status": "fail", "domain": "", "selector": "", "detail": "", "signatures": 1})
+    monkeypatch.setattr(engine, "check_dmarc", lambda *a, **k: {"found": False, "policy": "", "pass": False, "detail": "", "aligned_spf": False, "aligned_dkim": False, "record": "", "domain": "", "rua": ""})
+    msg = (
+        b"From: Hold <odunayoawoyo@12184529.brevosend.com>\r\n"
+        b"Reply-To: Hold <odunayoawoyo@gmail.com>\r\n"
+        b"Authentication-Results: mx.google.com; dkim=pass header.i=@12184529.k1.brevosend.com; spf=pass smtp.mailfrom=bounces@hb.d.sender-sib.com; dmarc=pass header.from=brevosend.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: [Hold] HOLD email: [Brevo] A new API key has been created in your account\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b'<p><a href="https://bcbiefcj.r.af.d.sendibt3.com/tr/cl/xyz">Open in Hold</a></p>'
+    )
+    r = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
+    assert r["own_mail"] is True
+    assert r["verdict"] == "OK" and r["score"] == 0 and r["findings"] == []
+
+
 def test_mailbox_picker_paginates_and_searches(monkeypatch):
     from hold import watches as watches_mod
 
