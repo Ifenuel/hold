@@ -84,6 +84,19 @@ jobs:
         run: |
           $hash = (Get-FileHash -Algorithm SHA256 "HoldAgent-1.0.0-unsigned.msi").Hash.ToLower()
           "$hash  HoldAgent-1.0.0-unsigned.msi" | Set-Content -Encoding ascii "HoldAgent-1.0.0-unsigned.msi.sha256"
+      - name: Smoke test MSI install and uninstall
+        working-directory: agents/desktop/dist
+        run: |
+          $msi = (Resolve-Path "HoldAgent-1.0.0-unsigned.msi").Path
+          $log = Join-Path $env:RUNNER_TEMP "hold-msi.log"
+          $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content $log -Tail 80; exit $p.ExitCode }
+          & "C:\Program Files\Hold Agent\hold-agent.exe" --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "C:\Program Files\Hold Agent\hold-agent.exe" --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $u = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { exit $u.ExitCode }
       - uses: actions/upload-artifact@v4
         with:
           name: hold-agent-windows-msi-unsigned
@@ -138,6 +151,12 @@ jobs:
       - name: Checksum
         working-directory: agents/desktop/dist
         run: shasum -a 256 HoldAgent-1.0.0-unsigned.pkg | tee HoldAgent-1.0.0-unsigned.pkg.sha256
+      - name: Smoke test PKG install and remove
+        run: |
+          sudo installer -pkg "$GITHUB_WORKSPACE/agents/desktop/dist/HoldAgent-1.0.0-unsigned.pkg" -target /
+          /usr/local/libexec/hold-agent --version
+          /usr/local/libexec/hold-agent --help > /dev/null
+          sudo rm -f /usr/local/libexec/hold-agent
       - uses: actions/upload-artifact@v4
         with:
           name: hold-agent-macos-pkg-unsigned
