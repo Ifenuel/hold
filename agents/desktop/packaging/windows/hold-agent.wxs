@@ -9,7 +9,7 @@
       <Directory Id="ProgramFiles64Folder">
         <Directory Id="INSTALLFOLDER" Name="Hold Agent">
           <Component Id="MainExecutable" Guid="b7d3d6a4-8d6e-4f1d-a4b2-7b0e9b0e3c51" Win64="yes">
-            <File Id="HoldAgentExe" Source="..\..\dist\hold-agent-windows-amd64.exe" KeyPath="yes" />
+            <File Id="HoldAgentExe" Source="..\..\dist\hold-agent-windows-amd64.exe" Name="hold-agent.exe" KeyPath="yes" />
           </Component>
         </Directory>
       </Directory>
