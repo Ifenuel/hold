@@ -493,17 +493,21 @@ class Team:
             raise TeamError("Type a valid domain, such as clinic.com.")
         return self._add_watch(actor, "domain", label or domain, {"domain": domain})
 
-    def add_mailbox_watch(self, actor: dict, label: str, host: str, port: int, username: str, password: str) -> dict:
+    def add_mailbox_watch(self, actor: dict, label: str, host: str, port: int, username: str, password: str,
+                          scope: str = "unread") -> dict:
         self.require_write(actor)
         host = (host or "").strip().lower()
         username = (username or "").strip()
         password = (password or "").strip()
+        scope = (scope or "unread").strip().lower()
+        if scope not in ("unread", "all"):
+            raise TeamError("Choose new unread mail or all mail.")
         if not host or not username or not password:
             raise TeamError("Type the mail server, username and app password.")
         if int(port or 993) not in (143, 993):
             raise TeamError("Use port 993 for secure IMAP, or 143.")
         return self._add_watch(actor, "mailbox", label or username, {
-            "host": host, "port": int(port or 993), "username": username, "password": password,
+            "host": host, "port": int(port or 993), "username": username, "password": password, "scope": scope,
         })
 
     def _add_watch(self, actor: dict, kind: str, label: str, cfg: dict) -> dict:

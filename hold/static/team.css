@@ -207,3 +207,13 @@
 .call-date{flex:0 0 auto;color:var(--muted,#93A7C9);font-variant-numeric:tabular-nums}
 .call-body{color:var(--text,#F4F8FF);overflow-wrap:anywhere}
 @media(max-width:520px){.sup-grid{grid-template-columns:1fr}.sup-remove{margin-left:0}}
+
+/* inbox connect help and mail picker */
+.ws-help{margin:0 0 14px;padding:10px 12px;border:1px solid var(--ws-line);border-radius:8px;background:rgba(255,255,255,.02);font-size:13px;line-height:1.55;color:var(--muted)}
+.ws-help summary{cursor:pointer;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--amber);min-height:24px}
+.ws-help ol{margin:10px 0 8px;padding-left:20px}
+.ws-help li{margin:0 0 6px}
+.ws-help p{margin:0}
+.ws-help code{font-family:var(--mono);color:var(--text);font-size:12px}
+.ws-help a{color:var(--amber);text-decoration:underline;overflow-wrap:anywhere}
+.mail-row .tr-title{font-size:15px}

@@ -4,6 +4,7 @@ from __future__ import annotations
 import email
 import imaplib
 import json
+from email.header import decode_header, make_header
 
 from .radar import radar
 from .team import TeamError
@@ -22,6 +23,14 @@ def _header(raw: bytes, name: str) -> str:
         return str(msg.get(name, "") or "")
     except Exception:
         return ""
+
+
+def _read_header(msg, name: str) -> str:
+    raw = str(msg.get(name, "") or "")
+    try:
+        return str(make_header(decode_header(raw))) if raw else ""
+    except Exception:
+        return raw
 
 
 def _connect_imap(cfg: dict):
@@ -43,8 +52,8 @@ def _connect_imap(cfg: dict):
     return conn
 
 
-def _unseen_uids(conn) -> list[int]:
-    typ, data = conn.uid("search", None, "UNSEEN")
+def _search_uids(conn, criterion: str = "UNSEEN") -> list[int]:
+    typ, data = conn.uid("search", None, criterion)
     ids = []
     if typ == "OK" and data:
         for chunk in data:
@@ -57,13 +66,33 @@ def _unseen_uids(conn) -> list[int]:
     return sorted(set(ids))
 
 
+def _unseen_uids(conn) -> list[int]:
+    return _search_uids(conn, "UNSEEN")
+
+
+def _fetch_raw(conn, uid: int) -> bytes:
+    typ, data = conn.uid("fetch", str(uid), "(RFC822)")
+    return _extract_rfc822(data) if typ == "OK" else b""
+
+
+def _mail_result(hold, team, org, raw: bytes, uid: int, source: str = "mailbox") -> dict:
+    report = hold.check(raw, "mailbox-uid-%s.eml" % uid, org_id=org["id"])
+    if report["verdict"] in ("HOLD", "CHECK"):
+        subject = report.get("email", {}).get("subject", "") or "(no subject)"
+        sender = report.get("email", {}).get("from_addr", "") or "unknown sender"
+        body = "%s — from %s. Score %s. Case %s." % (subject, sender, report.get("score"), report.get("case_id"))
+        team.add_alert(org["id"], report["case_id"], source, report["verdict"],
+                       "%s email: %s" % (report["verdict"], subject[:180]), body)
+    return report
+
+
 def _run_mailbox(hold, team, org, watch, imap_factory=None) -> dict:
     cfg = watch.get("config_data") or {}
+    scope = (cfg.get("scope") or "unread").lower()
     try:
         state = json.loads(watch.get("state") or "{}")
     except Exception:
         state = {}
-    last_uid = int(state.get("last_uid") or 0)
     conn = None
     try:
         conn = imap_factory(cfg) if imap_factory else _connect_imap(cfg)
@@ -71,6 +100,9 @@ def _run_mailbox(hold, team, org, watch, imap_factory=None) -> dict:
             conn.select("INBOX")
         except Exception:
             pass
+        if scope == "all":
+            return _run_mailbox_all(hold, team, org, watch, conn, state)
+        last_uid = int(state.get("last_uid") or 0)
         uids = sorted([u for u in _unseen_uids(conn) if u > last_uid], reverse=True)[:20]
         if not uids:
             team.update_watch(watch["id"], "ok", "No new unread mail.", state={"last_uid": last_uid})
@@ -80,8 +112,7 @@ def _run_mailbox(hold, team, org, watch, imap_factory=None) -> dict:
         alerts = 0
         limited = False
         for uid in uids:
-            typ, data = conn.uid("fetch", str(uid), "(RFC822)")
-            raw = _extract_rfc822(data) if typ == "OK" else b""
+            raw = _fetch_raw(conn, uid)
             if not raw:
                 last_uid = max(last_uid, uid)
                 continue
@@ -91,15 +122,10 @@ def _run_mailbox(hold, team, org, watch, imap_factory=None) -> dict:
                 limited = True
                 team.update_watch(watch["id"], "limit", str(exc), state={"last_uid": last_uid})
                 break
-            report = hold.check(raw, "mailbox-uid-%s.eml" % uid, org_id=org["id"])
+            report = _mail_result(hold, team, org, raw, uid)
             checked += 1
             last_uid = max(last_uid, uid)
             if report["verdict"] in ("HOLD", "CHECK"):
-                subject = report.get("email", {}).get("subject", "") or "(no subject)"
-                sender = report.get("email", {}).get("from_addr", "") or "unknown sender"
-                body = "%s — from %s. Score %s. Case %s." % (subject, sender, report.get("score"), report.get("case_id"))
-                team.add_alert(org["id"], report["case_id"], "mailbox", report["verdict"],
-                               "%s email: %s" % (report["verdict"], subject[:180]), body)
                 alerts += 1
         if not limited:
             team.update_watch(watch["id"], "ok", "Checked %d new mail, %d alert%s." % (checked, alerts, "" if alerts == 1 else "s"),
@@ -111,6 +137,119 @@ def _run_mailbox(hold, team, org, watch, imap_factory=None) -> dict:
                 conn.logout()
             except Exception:
                 pass
+
+
+def _run_mailbox_all(hold, team, org, watch, conn, state: dict) -> dict:
+    uids = _search_uids(conn, "ALL")
+    if not uids:
+        team.update_watch(watch["id"], "ok", "No mail found in the inbox.", state=state)
+        return {"checked": 0, "alerts": 0, "limited": False, "older_left": 0}
+    last_uid = int(state.get("last_uid") or 0)
+    old_cursor = state.get("old_cursor")
+    if last_uid <= 0:
+        last_uid = max(uids)
+    if old_cursor is None:
+        old_cursor = max(uids) + 1
+    old_cursor = int(old_cursor)
+    new_uids = sorted([u for u in uids if u > last_uid])
+    old_uids = sorted([u for u in uids if u < old_cursor], reverse=True)
+    queue = [("new", u) for u in new_uids] + [("old", u) for u in old_uids][:20]
+    queue = queue[:20]
+    cur_state = {"last_uid": last_uid, "old_cursor": old_cursor}
+    checked = 0
+    alerts = 0
+    limited = False
+    for kind, uid in queue:
+        raw = _fetch_raw(conn, uid)
+        if not raw:
+            if kind == "new":
+                cur_state["last_uid"] = max(int(cur_state["last_uid"]), uid)
+            else:
+                cur_state["old_cursor"] = min(int(cur_state["old_cursor"]), uid)
+            continue
+        try:
+            team.consume_check(org["id"])
+        except TeamError as exc:
+            limited = True
+            team.update_watch(watch["id"], "limit", str(exc), state=cur_state)
+            break
+        report = _mail_result(hold, team, org, raw, uid)
+        checked += 1
+        if report["verdict"] in ("HOLD", "CHECK"):
+            alerts += 1
+        if kind == "new":
+            cur_state["last_uid"] = max(int(cur_state["last_uid"]), uid)
+        else:
+            cur_state["old_cursor"] = min(int(cur_state["old_cursor"]), uid)
+    older_left = sum(1 for u in uids if u < int(cur_state["old_cursor"]))
+    new_left = sum(1 for u in uids if u > int(cur_state["last_uid"]))
+    if not limited:
+        msg = "Checked %d mail, %d alert%s." % (checked, alerts, "" if alerts == 1 else "s")
+        if older_left:
+            msg += " %d older mail left." % older_left
+        elif new_left:
+            msg += " %d new mail waits for the next run." % new_left
+        else:
+            msg += " All mail checked."
+        team.update_watch(watch["id"], "ok", msg, state=cur_state)
+    return {"checked": checked, "alerts": alerts, "limited": limited, "older_left": older_left, "new_left": new_left}
+
+
+def list_mailbox(conn, limit: int = 15) -> list[dict]:
+    uids = sorted(_search_uids(conn, "ALL"), reverse=True)[:max(1, min(int(limit or 15), 30))]
+    out = []
+    for uid in uids:
+        raw = b""
+        try:
+            typ, data = conn.uid("fetch", str(uid), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
+            if typ == "OK":
+                raw = _extract_rfc822(data)
+        except Exception:
+            raw = b""
+        msg = email.message_from_bytes(raw)
+        out.append({
+            "uid": uid,
+            "from": _read_header(msg, "From") or "Unknown sender",
+            "subject": _read_header(msg, "Subject") or "(no subject)",
+            "date": _read_header(msg, "Date"),
+        })
+    return out
+
+
+def browse_mailbox(watch: dict, imap_factory=None, limit: int = 15) -> list[dict]:
+    cfg = watch.get("config_data") or {}
+    conn = imap_factory(cfg) if imap_factory else _connect_imap(cfg)
+    try:
+        try:
+            conn.select("INBOX")
+        except Exception:
+            pass
+        return list_mailbox(conn, limit)
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+
+
+def check_mailbox_uid(hold, team, org, watch: dict, uid: int, imap_factory=None) -> dict:
+    cfg = watch.get("config_data") or {}
+    conn = imap_factory(cfg) if imap_factory else _connect_imap(cfg)
+    try:
+        try:
+            conn.select("INBOX")
+        except Exception:
+            pass
+        raw = _fetch_raw(conn, int(uid))
+        if not raw:
+            raise TeamError("This mail could not be read from the inbox. It may have been moved or deleted.")
+        team.consume_check(org["id"])
+        return _mail_result(hold, team, org, raw, int(uid))
+    finally:
+        try:
+            conn.logout()
+        except Exception:
+            pass
 
 
 def _run_domain(team, org, watch, lookup=None) -> dict:

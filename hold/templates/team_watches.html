@@ -24,16 +24,36 @@
   </div>
   <div class="ws-panel">
     <h2>Connect an inbox</h2>
-    <p class="wp-sub">Hold signs in with IMAP, reads only unread mail and never changes or deletes mail. Use an app password.</p>
+    <p class="wp-sub">Hold signs in with IMAP (the mail reading protocol Gmail uses), checks mail for risks and never changes or deletes mail. You need a Google app password.</p>
+
+    <details class="ws-help">
+      <summary>Gmail settings and app password</summary>
+      <ol>
+        <li>Open your Google Account and turn on <strong>2-Step Verification</strong>.</li>
+        <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>.</li>
+        <li>Type the name <strong>Hold</strong> and press <strong>Create</strong>.</li>
+        <li>Copy the 16-letter password Google shows you. Paste it in <strong>App password</strong> below.</li>
+      </ol>
+      <p><strong>Gmail values:</strong> IMAP server <code>imap.gmail.com</code>, port <code>993</code>, username is your full Gmail address. Use the app password, never your normal Gmail password.</p>
+    </details>
+
     <form method="post" action="/team/watches/mailbox" class="ws-stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <div><label for="mlabel">Label</label><input id="mlabel" type="text" name="label" placeholder="Finance inbox"></div>
-      <div><label for="mhost">IMAP server</label><input id="mhost" type="text" name="host" placeholder="imap.gmail.com" required></div>
+      <div><label for="mhost">IMAP server</label><input id="mhost" type="text" name="host" value="imap.gmail.com" placeholder="imap.gmail.com" required></div>
       <div class="ws-grid2">
         <div><label for="mport">Port</label><input id="mport" type="text" name="port" value="993" inputmode="numeric"></div>
-        <div><label for="muser">Username</label><input id="muser" type="email" name="username" placeholder="finance@company.com" required></div>
+        <div><label for="muser">Username</label><input id="muser" type="email" name="username" placeholder="you@gmail.com" required></div>
       </div>
-      <div><label for="mpass">App password</label><input id="mpass" type="password" name="password" autocomplete="off" required></div>
+      <div><label for="mpass">App password (16 letters from Google)</label><input id="mpass" type="password" name="password" autocomplete="off" placeholder="16-letter Google app password" required></div>
+      <div>
+        <label for="mscope">Mail to check</label>
+        <select id="mscope" name="scope">
+          <option value="all" selected>All mail, including old and read mail</option>
+          <option value="unread">New unread mail only</option>
+        </select>
+      </div>
+      <p class="wp-note">Old mail is checked in batches of 20. Each check uses one daily check from your free plan.</p>
       <div><button class="btn primary" type="submit">Add mailbox watch</button></div>
     </form>
   </div>
@@ -48,12 +68,13 @@
       <div class="tr-main">
         <div class="tr-title">{{ w.label }} <span class="chip">{{ w.kind }}</span>{% if w.last_status %}<span class="chip {{ 'OK' if w.last_status == 'ok' else ('CHECK' if w.last_status == 'limit' else 'HOLD') }}">{{ w.last_status }}</span>{% endif %}</div>
         <div class="tr-sub">
-          {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }}{% endif %}
+          {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "Unread mail" }}{% endif %}
           {% if w.last_run %} · Last run {{ (w.last_run|string)[:16] }} UTC{% else %} · Not run yet{% endif %}
           {% if w.last_message %} · {{ w.last_message }}{% endif %}
         </div>
       </div>
       <div class="tr-actions">
+        {% if w.kind == "mailbox" %}<a class="btn small" href="/team/watches/{{ w.id }}/mail">Check any mail</a>{% endif %}
         <form method="post" action="/team/watches/{{ w.id }}/run"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small" type="submit">Run now</button></form>
         <form method="post" action="/team/watches/{{ w.id }}/delete" data-confirm="Remove this watch?"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn small danger" type="submit">Remove</button></form>
       </div>

@@ -30,6 +30,7 @@ from .service import Hold, DailyLimitError
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import Team, TeamError, PLANS
+from .watches import browse_mailbox, check_mailbox_uid
 
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = HERE.parent / "demo"
@@ -979,7 +980,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.post("/team/watches/mailbox")
     @app.post("/app/watches/mailbox")
     def team_watch_mailbox(request: Request, label: str = Form(""), host: str = Form(""), port: str = Form("993"),
-                           username: str = Form(""), password: str = Form(""), csrf_token: str = Form("")):
+                           username: str = Form(""), password: str = Form(""), scope: str = Form("all"),
+                           csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -987,7 +989,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         try:
-            made = team.add_mailbox_watch(actor, label, host, int(port or 993), username, password)
+            made = team.add_mailbox_watch(actor, label, host, int(port or 993), username, password, scope=scope)
         except ValueError:
             return RedirectResponse("/team/watches?err=" + quote_plus("Use port 993 for secure IMAP, or 143."), status_code=303)
         except TeamError as exc:
@@ -1018,10 +1020,74 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if r.get("kind") == "domain":
             msg = "Watch ran: %d variants checked, %d new lookalike(s)." % (r.get("checked", 0), r.get("new_domains", 0))
         else:
-            msg = "Watch ran: %d new mail checked, %d alert(s)." % (r.get("checked", 0), r.get("alerts", 0))
+            msg = "Watch ran: %d mail checked, %d alert(s)." % (r.get("checked", 0), r.get("alerts", 0))
+            if r.get("older_left"):
+                msg += " %d older mail left." % r["older_left"]
             if r.get("limited"):
-                msg += " Monthly check limit reached; remaining mail waits."
+                msg += " Daily check limit reached; remaining mail waits."
         return RedirectResponse("/team/watches?msg=" + quote_plus(msg), status_code=303)
+
+
+    @app.get("/team/watches/{watch_id}/mail", response_class=HTMLResponse)
+    @app.get("/app/watches/{watch_id}/mail", response_class=HTMLResponse)
+    def team_watch_mail_page(request: Request, watch_id: int, msg: str = "", err: str = "", case: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        watch = team.watch_raw(watch_id, actor["org_id"])
+        if not watch or watch.get("kind") != "mailbox":
+            return RedirectResponse("/team/watches?err=" + quote_plus("Mailbox watch not found."), status_code=303)
+        cfg = {k: v for k, v in (watch.get("config_data") or {}).items() if k != "password"}
+        safe_watch = {"id": int(watch["id"]), "label": watch.get("label", ""), "config": cfg}
+        messages = []
+        if not err:
+            try:
+                messages = browse_mailbox(watch)
+            except TeamError as exc:
+                err = "Could not open the inbox: " + str(exc)
+            except Exception as exc:
+                err = "Could not open the inbox. Check the server, username and app password. " + str(exc)[:140]
+        return templates.TemplateResponse(request, "team_watch_mail.html",
+                                          _team_ctx(request, actor, watch=safe_watch, messages=messages,
+                                                    msg=msg, err=err, case=case))
+
+    @app.post("/team/watches/{watch_id}/mail/check")
+    @app.post("/app/watches/{watch_id}/mail/check")
+    def team_watch_mail_check(request: Request, watch_id: int, uid: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        back = "/team/watches/%s/mail" % watch_id
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse(back + "?err=" + quote_plus(str(exc)), status_code=303)
+        watch = team.watch_raw(watch_id, actor["org_id"])
+        if not watch or watch.get("kind") != "mailbox":
+            return RedirectResponse("/team/watches?err=" + quote_plus("Mailbox watch not found."), status_code=303)
+        try:
+            target_uid = int(uid)
+        except (TypeError, ValueError):
+            return RedirectResponse(back + "?err=" + quote_plus("Choose a mail from the list."), status_code=303)
+        org = team.get_org(actor["org_id"])
+        try:
+            report = check_mailbox_uid(hold, team, org, watch, target_uid)
+        except TeamError as exc:
+            return RedirectResponse(back + "?err=" + quote_plus(str(exc)), status_code=303)
+        except Exception as exc:
+            return RedirectResponse(back + "?err=" + quote_plus("Check failed: " + str(exc)[:140]), status_code=303)
+        _audit(actor, "watch.mail_check", "watch #%s" % watch_id,
+               {"uid": target_uid, "verdict": report.get("verdict", ""), "case_id": report.get("case_id", "")}, request)
+        verdict = report.get("verdict", "")
+        subject = (report.get("email", {}) or {}).get("subject", "") or "(no subject)"
+        msg = "%s: %s. Score %s." % (verdict, subject[:120], report.get("score"))
+        loc = back + "?msg=" + quote_plus(msg)
+        if report.get("case_id"):
+            loc += "&case=" + quote_plus(str(report["case_id"]))
+        return RedirectResponse(loc, status_code=303)
 
     @app.post("/team/watches/{watch_id}/delete")
     @app.post("/app/watches/{watch_id}/delete")

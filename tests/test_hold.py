@@ -1346,6 +1346,7 @@ def test_mailer_posts_to_brevo(monkeypatch):
     assert seen["headers"]["api-key"] == "test-key"
     assert seen["json"]["sender"]["email"] == "sender@example.com"
     assert seen["json"]["to"] == [{"email": "a@example.com"}]
+    assert seen["json"]["replyTo"]["email"] == "sender@example.com"
     assert seen["json"]["tags"] == ["hold-test"]
 
 
@@ -2759,3 +2760,112 @@ def test_privacy_page_is_public(tmp_path):
     assert r.status_code == 200 and "privacy notice" in r.text.lower() and "Check with Hold" in r.text
     assert c.head("/privacy").status_code == 200
     assert "/privacy" in c.get("/sitemap.xml").text
+
+
+def test_mailbox_watch_all_scope_checks_old_mail_in_batches(tmp_path):
+    from hold.team import Team
+    from hold.watches import run_watch
+
+    class FakeIMAP:
+        def __init__(self, mails):
+            self.mails = mails
+            self.searches = []
+        def select(self, box):
+            return ("OK", [b"1"])
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                self.searches.append(args[-1])
+                return ("OK", [b" ".join(str(k).encode() for k in sorted(self.mails))])
+            if cmd == "fetch":
+                uid = int(args[0])
+                if uid in self.mails:
+                    return ("OK", [(b"1 (RFC822)", self.mails[uid])])
+            return ("OK", [b""])
+        def logout(self):
+            return ("BYE", [b""])
+
+    team = Team(tmp_path / "mailall", b"a" * 32)
+    org, owner = team.create_org("All Mail Co", "Owner", "owner@allmail.co", "strongpass1")
+    hold = Hold(tmp_path / "mailall", online=False)
+    team.add_mailbox_watch(owner, "Old inbox", "imap.gmail.com", 993, "owner@gmail.com", "app-password", scope="all")
+    w = team.watch_raw(team.watchers(org["id"])[0]["id"])
+    assert w["config_data"]["scope"] == "all"
+    raw_mail = raw("real-payment-lure.eml")
+    mails = {i: raw_mail for i in range(1, 23)}
+    fake = FakeIMAP(mails)
+    res = run_watch(hold, team, org, w, imap_factory=lambda cfg: fake)
+    assert fake.searches == ["ALL"]
+    assert res["checked"] == 20 and res["older_left"] == 2
+    assert team.usage(org["id"])["checks_used"] == 20
+    assert "older mail left" in team.watchers(org["id"])[0]["last_message"]
+    w2 = team.watch_raw(w["id"])
+    res2 = run_watch(hold, team, org, w2, imap_factory=lambda cfg: fake)
+    assert res2["checked"] == 2 and res2["older_left"] == 0
+    assert "All mail checked." in team.watchers(org["id"])[0]["last_message"]
+    res3 = run_watch(hold, team, org, team.watch_raw(w["id"]), imap_factory=lambda cfg: fake)
+    assert res3["checked"] == 0
+
+
+def test_watch_mail_page_lists_mail_and_checks_one(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from hold.web import create_app
+    from hold import watches as watches_mod
+
+    class FakeIMAP:
+        def __init__(self, mails):
+            self.mails = mails
+        def select(self, box):
+            return ("OK", [b"1"])
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                return ("OK", [b" ".join(str(k).encode() for k in sorted(self.mails))])
+            if cmd == "fetch":
+                uid = int(args[0])
+                if uid in self.mails:
+                    return ("OK", [(b"1 (RFC822)", self.mails[uid])])
+            return ("OK", [b""])
+        def logout(self):
+            return ("BYE", [b""])
+
+    raw_mail = open("demo/real-payment-lure.eml", "rb").read()
+    mails = {4: raw_mail, 5: raw_mail}
+    monkeypatch.setattr(watches_mod, "_connect_imap", lambda cfg: FakeIMAP(mails))
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    tok = _csrf(c.get("/team").text)
+    r = c.post("/team/signup", data={"org_name": "Picker Co", "name": "Owner", "email": "owner@picker.co",
+                                    "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/watches")
+    assert "myaccount.google.com/apppasswords" in page.text
+    assert 'value="imap.gmail.com"' in page.text and 'value="993"' in page.text
+    tok = _csrf(page.text)
+    r = c.post("/team/watches/mailbox", data={"label": "Gmail", "host": "imap.gmail.com", "port": "993",
+                                             "username": "owner@gmail.com", "password": "abcdefghijklmnop",
+                                             "scope": "all", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/watches")
+    assert "Check any mail" in page.text and "All mail" in page.text
+    import re as _re
+    wid = _re.search(r"/team/watches/(\d+)/mail", page.text).group(1)
+    mail_page = c.get("/team/watches/%s/mail" % wid)
+    assert mail_page.status_code == 200
+    assert "Check with Hold" in mail_page.text
+    assert "Status Update" in mail_page.text or "Invoice" in mail_page.text
+    tok = _csrf(mail_page.text)
+    r = c.post("/team/watches/%s/mail/check" % wid, data={"csrf_token": tok, "uid": "5"}, follow_redirects=False)
+    assert r.status_code == 303 and "msg=" in r.headers["location"] and "case=" in r.headers["location"]
+    alerts = c.get("/team/alerts")
+    assert alerts.status_code == 200 and ("HOLD" in alerts.text or "CHECK" in alerts.text)
+    # a bad uid is refused cleanly
+    r = c.post("/team/watches/%s/mail/check" % wid, data={"csrf_token": tok, "uid": "999"}, follow_redirects=False)
+    assert r.status_code == 303 and "err=" in r.headers["location"]
+
+
+def test_signup_notice_is_off_without_env(monkeypatch):
+    from hold import mailer
+    monkeypatch.delenv("HOLD_SIGNUP_NOTICE_EMAIL", raising=False)
+    called = []
+    monkeypatch.setattr(mailer, "send_email", lambda *a, **k: called.append(1) or {"sent": True})
+    out = mailer.send_signup_notice({"name": "X", "id": "ORG-1"}, {"email": "a@b.co"})
+    assert out["sent"] is False and not called
