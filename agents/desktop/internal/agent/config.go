@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 type Config struct {
@@ -57,6 +58,10 @@ func ConfigPermWarning(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return false, err
+	}
+	if runtime.GOOS == "windows" {
+		// Windows uses ACLs, not POSIX mode bits, for file access.
+		return false, nil
 	}
 	return info.Mode().Perm()&0o077 != 0, nil
 }
