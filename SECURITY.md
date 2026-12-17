@@ -13,7 +13,8 @@ Include the affected page or command, the steps to reproduce the issue, the impa
 - **Local install:** cases, suppliers, the vault database, the vault key and evidence packs stay in the Hold data folder on that machine.
 - **Hosted or server install:** set `HOLD_DB_URL` to a Postgres connection string so cases, suppliers, original emails and the custody log survive restarts. Without it, a serverless host can lose local files between requests.
 - **No malware upload service:** Hold reads email attachments itself and does not upload them to VirusTotal or another outside checker.
-- **External links:** for up to three external links in an email, Hold fetches the destination as data, up to 2 MB per link and up to four redirects. It never runs page scripts or files, and it blocks private network addresses and odd ports.
+- **External links:** for up to three external links in an email, Hold fetches the destination as data, up to 2 MB per link and up to four redirects. It never runs page scripts or files, and it blocks private network addresses and odd ports. Known tracking links such as Bento are unwrapped so Hold can check the real target domain.
+- **Domain check:** the `/domain` page and its PDF report read public DNS records and one public HTTPS page for the domain entered. Hold keeps no copy of the report. It blocks private addresses and non-standard ports before any HTTPS request and never scans ports.
 - **Remote images:** when a check runs online, Hold fetches up to three remote images, each up to 1.5 MB, to read QR codes. Images behind a private address or blocked port are skipped.
 - **DNS and registry lookups:** Hold sends the sender and link domain names to public DNS resolvers, RDAP and WHOIS services to read authentication records, domain age and registrar.
 - **Sender location:** when the sender IP is public, Hold sends it to ipwho.is for an approximate city, region, country and provider. The result is labelled an estimate.
@@ -65,7 +66,7 @@ Include the affected page or command, the steps to reproduce the issue, the impa
 
 ## Security testing
 
-The repository includes automated tests for email checks, DMARC and DKIM verification, lookalike and brand domains, forwarded invites, bank account changes, stolen mailbox signs, file and archive checks, hidden Office macros, image and disk image checks, PE ransomware markers, zip bombs, locked files, QR decoding, SMS and call text rules, endpoint audit, the vault, server guard and the platform API.
+The repository includes automated tests for email checks, DMARC and DKIM verification, lookalike and brand domains, forwarded invites, bank account changes, stolen mailbox signs, tracking-link unwrapping, file and archive checks, hidden Office macros, image and disk image checks, PE ransomware markers, zip bombs, locked files, QR decoding, SMS and call text rules, domain checks, TLS and header checks, endpoint audit, the vault, server guard and the platform API.
 
 - `python3 -m pytest -q tests/test_hold.py` runs the main test suite.
 - `PYTHONPATH=platform:. python3 -m pytest -q tests platform/tests/test_platform.py` runs the main and platform suites together.
@@ -80,6 +81,8 @@ The repository includes automated tests for email checks, DMARC and DKIM verific
 - Hold does not have built-in multi-factor authentication or a high-volume login lockout. Use a strong reverse proxy and hosting protections for internet-facing deployments.
 - The public website accepts email uploads up to 2 MB because of the host request limit. The local CLI scans large files in a stream.
 - Old `.doc`, `.xls` and `.ppt` locked files may need their own tools. Unknown document passwords are not guessed.
+- Hold cannot guarantee zero false positives or zero misses. It separates sender authentication from content checks, resolves known tracking wrappers to the real target and keeps high-risk checks active for trusted senders, but a careful fraud email can still pass and a harmless email can still need review.
+- The domain check reads public DNS and one public HTTPS page. It checks common DKIM selectors unless a selector is entered. It does not scan ports, test forms or prove that a site is safe.
 - No independent human penetration test has been completed. Automated tests and scans are not a substitute for one.
 - Android SMS checking works only after the user grants permission and does not work on an iPhone. Results depend on the on-device rules; live permission prompts and SMS delivery need a test on the target Android device.
 - Docker Compose and Helm files are provided for self-hosting; run their tests and check the dashboard on your own infrastructure before blocking live mail.
