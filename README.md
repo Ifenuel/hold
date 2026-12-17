@@ -64,10 +64,11 @@ Hold reads the full message headers and checks the real sender, not only the dis
 
 ### Mail gateway, mailbox watch and domain radar
 
-- **Mail gateway:** an SMTP gateway checks each message before the real mail server sees it. A HOLD message gets a 550 rejection; clean mail is forwarded. With `--block-check`, CHECK mail is blocked too.
-- **Mailbox watcher:** over IMAP, Hold checks unread mail and moves risky messages into `Hold/Hold` and `Hold/Review` folders. This happens after delivery; it does not block at the gateway.
-- **Watches:** a mailbox watch checks unread mail on a schedule with the same engine and records an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and records the registration date and registrar.
-- **Alerts:** each alert is kept in the workspace, sent to the workspace webhook when set and emailed to the saved alert address through Brevo when email is configured. Hold also sends a welcome email when a workspace is created and a new-workspace notice to the owner address. The alerts page has All, Unread, Archived and Deleted tabs, 10 alerts per page and compact actions. Tap an unread card to mark it read, use Archive or Delete to clear the main list, and Restore from the archived or deleted tab. Archive and delete are soft actions: the record stays in the database and the audit log.
+- **Mail gateway:** an SMTP gateway checks each message before the real mail server sees it. A HOLD message gets a 550 rejection; clean mail is forwarded. With `--block-check`, CHECK mail is blocked too. It supports STARTTLS with `--tls-cert`, `--tls-key` and `--require-tls`.
+- **Mailbox watcher:** over IMAP, Hold checks all mail in batches of 20, including old and read mail. It records HOLD or CHECK alerts and does not move or delete mail. This happens after delivery; it does not block at the gateway.
+- **Check any mail:** open a mailbox watch and press Check any mail to see every message in the inbox. Search by sender or subject, open any page, 20 messages per page, and press Check with Hold on any mail. The result popup explains why Hold gave OK, CHECK or HOLD and links to the full report and PDF evidence.
+- **Watches:** a mailbox watch checks all mail on a schedule with the same engine and records an alert for HOLD or CHECK. A domain watch checks live registry data for new lookalike domains and records the registration date and registrar.
+- **Alerts:** each alert is kept in the workspace, sent to the workspace webhook when set and emailed to the saved alert address through Brevo when email is configured. Hold also sends a welcome email when a workspace is created. The alerts page has All, Unread, Archived and Deleted tabs, 10 alerts per page and compact actions. Tap an unread card to mark it read, use Archive or Delete to clear the main list, and Restore from the archived or deleted tab. Archive and delete are soft actions: the record stays in the database and the audit log.
 - **Lookalike radar:** `python -m hold.cli radar yourdomain.com` builds common imitations of a domain, including added or removed letters, hyphens, `verify-` prefixes and other endings like `.ng`, `.com.ng`, `.co` and `.xyz`, then checks which ones are registered.
 
 ### Evidence and response
@@ -102,7 +103,7 @@ Open `/team` to create a workspace or sign in. A team gets one workspace with:
 - Members and roles: owner, admin, analyst and viewer.
 - Shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and domain watches.
 - **Settings, audit log and backup:** `/team/settings` explains the optional webhook add-on (where to get a Slack, Teams or Discord webhook URL, or your own receiver) and has a Send test alert button. Owners and admins get an Audit & backup page at `/team/audit` with filters, CSV export, encrypted workspace snapshots and restore. Hold saves a safety snapshot before a supplier removal, member removal, watch removal or settings change. The audit trail is hash-chained and also feeds the Sigma insider rules.
-- A workspace ID badge on the settings page for support and licence upgrades.
+- A workspace ID badge on the settings page for support.
 - A team API at `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the deployment owner's master key also works for the public API. Optional fields `expected_account`, `expected_bank` and `expected_domain` compare payment details with what the caller expects. The response includes the verdict, score, findings, case ID, report JSON URL, evidence PDF URL and checks left.
 
 The public API also supports:
@@ -111,7 +112,7 @@ The public API also supports:
 - `GET /healthz`: health check.
 - `GET /` and `POST /check`: check page and form check.
 - `GET /case/{id}`, `/case/{id}/evidence.pdf`, `/case/{id}/recall-letter.pdf`, `/case/{id}/report.json`: case report and files.
-- `GET /hospitals`, `/message`, `/limits`.
+- `GET /hospitals`, `/message`.
 - `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`, `GET /suppliers/{id}/call-sheet.pdf`, `POST /suppliers/{id}/call-log`.
 
 Every form carries a one-time token in a cookie and a hidden field. A post without it gets a 403.
@@ -130,12 +131,6 @@ Hold Platform is a self-hosted backend and fleet console for businesses that wan
 
 Run steps and connector requirements are in [platform/README.md](platform/README.md) and [agents/README.md](agents/README.md). The published Android APKs are signed. Windows MSI, macOS PKG and native iOS builds are unsigned until their signing secrets are added; treat those as testing builds and do not deploy them to staff devices. The iPhone Home Screen app at `/ios` needs no signing.
 
-## Free test and higher limits
-
-Each visitor, workspace or installed copy gets 25 checks a day. The count resets the next day. When the limit is reached, wait until tomorrow or use the Email me link on the site.
-
-For a team that needs more, use the Email me link on `/limits` or in Settings and state how many checks a day you need. I send an invoice by email. After payment is confirmed, I raise the daily limit for the workspace or issue a signed licence key for an installed copy. No card is charged from the site. A self-installed copy accepts a key in `HOLD_LICENSE_KEY` or in `data/hold-license.key`; an expired, edited or fake key is ignored and the limit stays at 25 checks a day.
-
 ## Real results
 
 I ran Hold on **118 real phishing emails** from the public PhishingPot dataset with live DNS and RDAP checks on. **86 came back HOLD, 29 came back CHECK and 3 came back OK.** The three OK messages had only a weak or missing DKIM result and no failed sender check, link mismatch or payment demand. Two real legitimate emails, a LinkedIn new-device notice and a Polaris Bank security newsletter, came back **OK with 0 flags**.
@@ -150,7 +145,7 @@ Full test coverage, tool versions and known limits are in [docs/security-tests.m
 
 Open [hold-woad.vercel.app](https://hold-woad.vercel.app). On the check page, upload the original `.eml` file or paste the full email with headers. In Gmail on a computer, open the message, click the three dots and choose **Download message**. In Outlook, choose **More actions** then **Save as file**. Then upload that file.
 
-Short start guides are in [docs/install.md](docs/install.md) and [docs/gmail-addon.md](docs/gmail-addon.md).
+Short start guides are in [docs/install.md](docs/install.md).
 
 ### Run locally or on a server
 
