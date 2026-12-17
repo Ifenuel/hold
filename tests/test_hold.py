@@ -3054,11 +3054,33 @@ def test_paystack_bento_marketing_email_is_ok(monkeypatch):
         b'<p><a href="https://metrics.sentbybento.com/proxy/tracking/emails/abc/click?signature=def&url=https%3A%2F%2Fpaystack.com%2Fblog">Read the Paystack app update</a></p>'
         b'<p><a href="https://app.bentonow.com/sites/site/visitors/unsubscribe">Unsubscribe</a></p>'
     )
+    monkeypatch.setattr(engine, "inspect_link", lambda url, **kw: {
+        "url": url, "final_url": "", "checked": True, "findings": [], "filename": "",
+        "content_type": "text/html", "note": ""})
     report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
     codes = {f["code"] for f in report["findings"]}
     assert report["verdict"] == "OK", report["findings"]
     assert "credential_lure" not in codes
     assert "link_mismatch" not in codes
     assert "qr_payment" not in codes
-    assert engine._benign_link_domain("metrics.sentbybento.com")
-    assert engine._benign_link_domain("app.bentonow.com")
+    assert not engine._benign_link_domain("metrics.sentbybento.com")
+    assert not engine._benign_link_domain("app.bentonow.com")
+    assert all(not l["mismatch"] for l in report["links"])
+    assert any(l["target_domain"] == "paystack.com" for l in report["links"])
+
+
+def test_bento_tracking_link_to_unknown_domain_is_flagged():
+    from hold import engine
+    msg = (
+        b"From: Acme Billing <billing@acme.com>\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: Confirm your payment\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>Please sign in to confirm your payment.</p>"
+        b'<p><a href="https://metrics.sentbybento.com/proxy/tracking/emails/abc/click?signature=def&url=https%3A%2F%2Fevil.example%2Flogin">Sign in</a></p>'
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=False)
+    codes = {f["code"] for f in report["findings"]}
+    assert "link_mismatch" in codes, report["findings"]
+    assert "credential_lure" in codes, report["findings"]
+    assert any(l["mismatch"] and l["target_domain"] == "evil.example" for l in report["links"])

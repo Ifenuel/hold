@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import config
 from .dnsauth import auth_results_summary, check_dkim, check_dmarc, check_spf
@@ -76,7 +77,6 @@ _BENIGN_LINK_DOMAINS = (
     "mailchimp.com", "brevo.com", "brevo.net", "tsp1-brevo.net", "tsp2-brevo.net",
     "sendibt.com", "sendibt2.com", "sendibt3.com", "sendibtr.com", "sibmail.com",
     "sendinblue.com", "mailinblue.com", "sibforms.com", "mailin.fr", "sender-sib.com", "sendgrid.net", "w3.org",
-    "bentonow.com", "sentbybento.com",
     "docusign.com", "docusign.net", "adobesign.com", "hellosign.com", "hubspot.com",
     "sharepoint.com", "icloud.com", "egnyte.com", "sharefile.com", "salesforce.com",
     "calendly.com", "notion.so", "slack.com", "slackhq.com", "amazon.com",
@@ -86,6 +86,46 @@ _BENIGN_LINK_DOMAINS = (
 def _benign_link_domain(domain: str) -> bool:
     d = (domain or "").lower().strip(".")
     return any(d == b or d.endswith("." + b) for b in _BENIGN_LINK_DOMAINS)
+
+
+_TRACKING_LINK_HOSTS = ("bentonow.com", "sentbybento.com")
+
+
+def _is_tracking_host(domain: str) -> bool:
+    d = (domain or "").lower().strip(".")
+    return any(d == b or d.endswith("." + b) for b in _TRACKING_LINK_HOSTS)
+
+
+def _redirect_target(url: str) -> str:
+    """Return the target host behind a known tracking wrapper, if present."""
+    try:
+        query = parse_qs(urlsplit(url or "").query)
+    except Exception:
+        return ""
+    for key in ("url", "u", "redirect", "redirect_url", "target", "dest", "destination", "link"):
+        for value in query.get(key, []):
+            value = unquote(value or "").strip()
+            if not value.startswith(("http://", "https://")):
+                continue
+            try:
+                host = (urlsplit(value).hostname or "").lower().strip(".")
+            except Exception:
+                host = ""
+            if host:
+                return host
+    return ""
+
+
+def _is_unsubscribe_link(url: str, text: str) -> bool:
+    try:
+        parts = urlsplit(url or "")
+        path = (parts.path or "").lower()
+        query = (parts.query or "").lower()
+    except Exception:
+        path = ""
+        query = ""
+    low_text = (text or "").lower()
+    return any(w in low_text for w in ("unsubscribe", "email preferences", "manage subscription")) or "unsubscribe" in path or "unsubscribe" in query
 
 
 
@@ -391,8 +431,11 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
     link_brand_hits = []
     for ln in doc.urls[:30]:
         dom = ln.domain
-        mismatch = bool(dom and claim_domain and not same_org(dom, claim_domain) and not _benign_link_domain(dom))
-        links_out.append({"url": ln.url[:300], "domain": dom, "text": ln.text[:120], "mismatch": mismatch,
+        target_dom = _redirect_target(ln.url) if _is_tracking_host(dom) else ""
+        check_dom = target_dom or dom
+        is_unsubscribe = _is_unsubscribe_link(ln.url, ln.text)
+        mismatch = bool(check_dom and claim_domain and not same_org(check_dom, claim_domain) and not _benign_link_domain(check_dom) and not is_unsubscribe)
+        links_out.append({"url": ln.url[:300], "domain": dom, "target_domain": target_dom, "text": ln.text[:120], "mismatch": mismatch,
                           "source": "email", "url_ext": _url_file_ext(ln.url), "text_ext": _text_file_ext(ln.text),
                           "file_host": _is_file_host(dom)})
         bm = link_brand_mismatch(ln.text, dom)
