@@ -1,3 +1,4 @@
 # Extra dependencies for the self-hosted Hold Platform backend.
 # The Docker image also installs the repo root requirements.txt for the shared email analysis engine.
 SQLAlchemy>=2.0,<3
+psycopg2-binary==2.9.10

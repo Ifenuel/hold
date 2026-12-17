@@ -1,6 +1,6 @@
 # Hold Agent for desktop (Go)
 
-Cross-platform Go agent for the Hold Platform. **Tested on Linux only.** Windows and macOS compile from the same source but their OS checks and packaging are untested. On Linux, run it with no flags to open the Hold terminal dashboard.
+Cross-platform Go agent for the Hold Platform. The test suite runs on Linux, Windows and macOS in GitHub Actions, and the Linux, Windows MSI and macOS PKG builds pass. Run it with no flags to open the Hold terminal dashboard.
 
 ## Build and test on Linux
 
@@ -11,7 +11,7 @@ go build -trimpath -o dist/hold-agent-linux-amd64 ./cmd/hold-agent
 sha256sum -c dist/SHA256SUMS
 ```
 
-Verified here: 8 Go tests pass; Linux amd64 build runs; a local end-to-end test enrolled the agent, fetched policy, hashed a file, uploaded a report and created an alert on a local platform server.
+Verified here: 8 Go tests pass on Linux, Windows and macOS; the Linux amd64 build runs; a local end-to-end test enrolled the agent, fetched policy, hashed a file, uploaded a report and created an alert on a local platform server. The macOS package contains one universal binary for Intel and Apple Silicon.
 
 ## Use
 
@@ -37,11 +37,11 @@ Verified here: 8 Go tests pass; Linux amd64 build runs; a local end-to-end test 
 
 `HOLD_ENROLLMENT_TOKEN` and `HOLD_SERVER_URL` environment variables are also accepted. Config is saved with `0600` permissions, plain JSON at rest (documented threat).
 
-## What it checks on Linux
+## What it checks on each platform
 
-- OS/distribution from `/etc/os-release`, kernel release from `/proc/sys/kernel/osrelease`.
-- Linux has no single OS patch date; the agent reports distro + kernel as `patch_level` with source `distro-version-and-kernel-release` instead of inventing a date.
-- Package inventory with `dpkg-query` or `rpm`; package count goes in `apps_scanned`.
+- Linux: OS/distribution from `/etc/os-release`, kernel release from `/proc/sys/kernel/osrelease`, package inventory with `dpkg-query` or `rpm`. Linux has no single OS patch date; the agent reports distro + kernel as `patch_level` with source `distro-version-and-kernel-release` instead of inventing a date.
+- Windows: OS version from `ver`, package inventory from the Windows uninstall registry through PowerShell. Windows ACLs control config access, so the POSIX permission warning is not used.
+- macOS: OS name, version and build from `sw_vers`, kernel from `uname -r`, installed applications from the Applications folders (fallback to `pkgutil`).
 - Running as root → high finding; loose config permissions → medium finding.
 - Files in scan directories: SHA-256 hash only by default.
 - Optional local ClamAV (`clamscan`) and YARA (`yara` with rules file from policy `yara_rules_path` or `--yara-rules`). File bytes stay local. Missing engines are reported as `not_installed` / `no_rules`; no fake findings.

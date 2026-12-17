@@ -17,8 +17,8 @@
       <div class="dl-row">
         <div class="dl-info">
           <h3>Hold Phone Guard 1.5</h3>
-          <p class="wp-note">Reads incoming SMS with your permission and sends a HOLD or CHECK alert. Scans old SMS (last 30, last 100, last 7 days or all), watches for calls, listens on speaker to flag scam words, and checks an uploaded text transcript or audio recording. Email Guard connects your mailbox by IMAP over TLS and checks recent emails on the phone. Alerts can be deleted one by one and the lists have pages. It does not record the call line, send SMS or upload messages.</p>
-          <p class="wp-note mt-8">SHA-256: <span class="mono">dbba864213624d7d037ab9e9aac4bbf473acbe3f9e94487120234b0dc28d673d</span></p>
+          <p class="wp-note">Reads incoming SMS with your permission and sends a HOLD or CHECK alert. Scans old SMS (last 30, last 100, last 7 days or all), watches for calls, listens on speaker to flag scam words, and checks an uploaded text transcript or audio recording. Email Guard connects your mailbox by IMAP over TLS and checks recent emails on the phone. Reports has a Download PDF report button that builds a PDF on the phone and opens Android's save picker. Alerts can be deleted one by one and the lists have pages. It does not record the call line, send SMS or upload messages.</p>
+          <p class="wp-note mt-8">SHA-256: <span class="mono">153e275832340f7447957acf315a5f5c712bc70e76790d5b4e64a76198335e16</span></p>
           <p class="wp-note mt-8">Signed build. Google Play Protect may warn about apps installed from a website. Tap More details, then Install anyway, and turn protection back on after install. An iPhone cannot install an Android APK. Open the <a href="/ios" class="accent">Hold iPhone app</a> to check email and messages from your Home Screen.</p>
         </div>
         <a class="dl-link" href="/static/HoldPhoneGuard-1.5.apk" download>Download here</a>
@@ -33,7 +33,7 @@
         <div class="dl-info">
           <h3>Hold for iPhone (Home Screen web app)</h3>
           <p class="wp-note">Open Hold on your iPhone, tap Share, then Add to Home Screen. Sign in to your workspace and connect personal Gmail once with a Google app password. Hold then checks new unread mail for you and shows HOLD or CHECK alerts in the app. No .eml download or paste is needed. You can also check a single email, an SMS or a call transcript. It works on iOS 16 or newer with no Mac or Apple certificate.</p>
-          <p class="wp-note mt-8">Apple blocks apps from reading the SMS inbox, recording calls, scanning installed apps, or deep-scanning the phone. A native limited agent is in the repo and needs a Mac with Xcode plus an Apple Developer certificate to install on a real phone.</p>
+          <p class="wp-note mt-8">Apple blocks apps from reading the SMS inbox, recording calls, scanning installed apps, or deep-scanning the phone. The native limited agent compiles as an unsigned Xcode build on GitHub Actions macOS 15. It still needs an Apple Developer certificate to install on a real phone. <a href="/static/agents/HoldAgent-ios-1.0.0-unsigned.zip" download class="text-link">Unsigned test build</a> (testing only, cannot install without signing).</p>
         </div>
         <a class="dl-link" href="/ios">Open iPhone app</a>
       </div>
@@ -62,7 +62,7 @@
         <div class="dl-row">
           <div class="dl-info">
             <h4>Windows, macOS and native iOS</h4>
-            <p class="wp-note">The Go desktop agent is tested on Linux. Windows MSI and macOS PKG build workflows exist but are not signed yet. The native iOS agent needs a Mac with Xcode and an Apple Developer certificate. For iPhone today, use the Home Screen app above. Only signed builds should go on staff devices.</p>
+            <p class="wp-note">The Go desktop agent is tested on Linux, Windows and macOS. The Windows MSI and macOS PKG are built unsigned. The native iOS agent compiles as an unsigned Xcode build and needs an Apple Developer certificate to install. For iPhone today, use the Home Screen app above. Only signed builds should go on staff devices.</p>
           </div>
           <a class="dl-link" href="https://github.com/Ifenuel/hold/tree/master/agents" rel="noopener">View source</a>
         </div>
