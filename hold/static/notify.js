@@ -40,6 +40,7 @@
         '<div class="hold-modal-mark" aria-hidden="true"><span></span></div>' +
         '<div class="hold-modal-title" id="hold-modal-title"></div>' +
         '<p class="hold-modal-text" id="hold-modal-text"></p>' +
+        '<div class="hold-modal-links"></div>' +
         '<div class="hold-modal-actions">' +
           (isConfirm ? '<button type="button" class="btn hold-modal-cancel" data-modal-close></button>' : '') +
           '<button type="button" class="btn primary hold-modal-ok"></button>' +
@@ -51,6 +52,21 @@
     wrap.querySelector('.hold-modal-ok').textContent = confirmText;
     var cancelBtn = wrap.querySelector('.hold-modal-cancel');
     if (cancelBtn) cancelBtn.textContent = cancelText || 'Cancel';
+    var linksBox = wrap.querySelector('.hold-modal-links');
+    var links = opts.links || [];
+    if (links.length) {
+      links.forEach(function (item) {
+        if (!item || !item.href) return;
+        var a = document.createElement('a');
+        a.className = 'btn small primary hold-modal-link';
+        a.href = item.href;
+        a.textContent = item.label || 'Open';
+        if (item.newTab) { a.target = '_blank'; a.rel = 'noopener'; }
+        linksBox.appendChild(a);
+      });
+    } else {
+      linksBox.remove();
+    }
 
     var modal = { wrap: wrap, kind: kind, resolve: null, restore: restore, _closed: false, _timer: null };
     if (isConfirm) {
@@ -109,9 +125,12 @@
     });
   }
 
-  function show(text, kind) {
+  function show(text, kind, opts) {
     if (!text) return null;
-    return openModal({ kind: kind || 'ok', text: text });
+    opts = opts || {};
+    opts.kind = kind || opts.kind || 'ok';
+    opts.text = text;
+    return openModal(opts);
   }
 
   window.holdToast = show;
@@ -121,8 +140,19 @@
     document.querySelectorAll('[data-flash]').forEach(function (el) {
       var text = el.getAttribute('data-text') || el.textContent.trim();
       var kind = el.getAttribute('data-kind') || 'ok';
+      var links = [];
+      if (el.getAttribute('data-report-url')) {
+        links.push({ href: el.getAttribute('data-report-url'), label: 'Open full report' });
+      }
+      if (el.getAttribute('data-pdf-url')) {
+        links.push({ href: el.getAttribute('data-pdf-url'), label: 'Open PDF', newTab: true });
+      }
+      var opts = {};
+      if (el.getAttribute('data-title')) opts.title = el.getAttribute('data-title');
+      if (links.length) opts.links = links;
+      if (el.getAttribute('data-autoclose') === 'false') opts.autoClose = false;
       el.remove();
-      if (text) show(text, kind === 'err' ? 'err' : kind);
+      if (text) show(text, kind === 'err' ? 'err' : kind, opts);
     });
     try {
       var u = new URL(window.location.href);

@@ -87,7 +87,7 @@
   </main>
 </div>
 {% include "_footer.html" %}
-{% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
+{% if msg %}<div data-flash data-kind="{{ flash_kind or 'ok' }}" data-text="{{ msg }}"{% if flash_title %} data-title="{{ flash_title }}"{% endif %}{% if flash_report_url %} data-report-url="{{ flash_report_url }}"{% endif %}{% if flash_pdf_url %} data-pdf-url="{{ flash_pdf_url }}"{% endif %}{% if flash_autoclose %} data-autoclose="false"{% endif %} hidden></div>{% endif %}
 {% if err %}<div data-flash data-kind="err" data-text="{{ err }}" hidden></div>{% endif %}
 <script src="/static/notify.js" defer></script>
 <script src="/static/team.js" defer></script>

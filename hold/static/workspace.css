@@ -322,6 +322,8 @@ body.modal-open{overflow:hidden}
 .hold-modal-warn .hold-modal-mark span{background:linear-gradient(145deg,#FFC96B,#D98A18);color:#201300}
 .hold-modal-title{font-size:23px;font-weight:600;letter-spacing:-.03em;line-height:1.12;color:#F3F6FF;margin:0 0 8px;padding-right:24px}
 .hold-modal-text{font-family:'Inter',sans-serif;font-size:14.5px;line-height:1.6;color:#B6C4DB;margin:0 0 20px;overflow-wrap:anywhere}
+.hold-modal-links{display:flex;gap:9px;flex-wrap:wrap;margin:0 0 12px}
+.hold-modal-links .btn{min-height:48px;border-radius:13px;font-size:14px;flex:1 1 130px;width:100%;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .hold-modal-actions{display:flex;gap:9px;flex-wrap:wrap}
 .hold-modal-actions .btn{min-height:48px;border-radius:13px;font-size:14px;flex:1 1 130px;width:100%}
 .hold-modal-cancel{background:rgba(132,166,255,.06)!important;border-color:rgba(132,166,255,.26)!important;color:#DCE5F5!important}

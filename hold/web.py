@@ -195,6 +195,29 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         base.update(kw)
         return _ctx(request, **base)
 
+    def _check_result_text(report: dict) -> str:
+        verdict = report.get("verdict", "")
+        subject = (report.get("email") or {}).get("subject", "") or "(no subject)"
+        parts = ["%s: %s. Score %s." % (verdict, subject[:120], report.get("score", 0))]
+        headline = report.get("headline") or ""
+        if headline:
+            parts.append(headline)
+        for line in report.get("summary") or []:
+            if line:
+                parts.append(str(line))
+        findings = report.get("findings") or []
+        if findings:
+            titles = [str(f.get("title", "")) for f in findings if f.get("title")]
+            if titles:
+                parts.append("Findings: " + "; ".join(titles[:4]) + ".")
+        if not report.get("own_mail"):
+            auth = report.get("auth") or {}
+            spf = (auth.get("spf") or {}).get("result") or "unknown"
+            dkim = (auth.get("dkim") or {}).get("status") or "unknown"
+            dmarc = "pass" if (auth.get("dmarc") or {}).get("pass") else "fail"
+            parts.append("Sender checks: SPF %s, DKIM %s, DMARC %s." % (spf, dkim, dmarc))
+        return " ".join(parts)
+
     def _case_allowed(request: Request, case_id: str) -> bool:
         org_id = hold.case_org(case_id)
         if not org_id:
@@ -1111,14 +1134,30 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                 err = "Could not open the inbox. " + str(exc)
             except Exception as exc:
                 err = "Could not open the inbox. " + friendly_imap_error(exc, (watch.get("config_data") or {}).get("host", ""))
+        flash_title = flash_kind = flash_report_url = flash_pdf_url = ""
+        flash_autoclose = False
+        if case:
+            report = hold.case(case)
+            if report and hold.case_org(case) == actor["org_id"]:
+                verdict = report.get("verdict", "")
+                flash_title = "Hold result: " + (verdict or "OK")
+                flash_kind = "ok" if verdict == "OK" else ("warn" if verdict == "CHECK" else "err")
+                flash_report_url = "/case/" + case
+                flash_pdf_url = "/case/" + case + "/evidence.pdf"
+                flash_autoclose = True
+                msg = _check_result_text(report)
         return templates.TemplateResponse(request, "team_watch_mail.html",
                                           _team_ctx(request, actor, watch=safe_watch, messages=messages,
                                                     total_messages=total_messages, page=page, pages=pages, q=q,
-                                                    msg=msg, err=err, case=case))
+                                                    msg=msg, err=err, case=case,
+                                                    flash_title=flash_title, flash_kind=flash_kind,
+                                                    flash_report_url=flash_report_url, flash_pdf_url=flash_pdf_url,
+                                                    flash_autoclose=flash_autoclose))
 
     @app.post("/team/watches/{watch_id}/mail/check")
     @app.post("/app/watches/{watch_id}/mail/check")
-    def team_watch_mail_check(request: Request, watch_id: int, uid: str = Form(""), csrf_token: str = Form("")):
+    def team_watch_mail_check(request: Request, watch_id: int, uid: str = Form(""), page: int = Form(1),
+                              q: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -1126,30 +1165,38 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         back = "/team/watches/%s/mail" % watch_id
+        back_params = []
+        if int(page or 1) > 1:
+            back_params.append("page=%d" % int(page))
+        if (q or "").strip():
+            back_params.append("q=" + quote_plus((q or "").strip()[:100]))
+        if back_params:
+            back += "?" + "&".join(back_params)
+        back_sep = "&" if "?" in back else "?"
         try:
             team.require_write(actor)
         except TeamError as exc:
-            return RedirectResponse(back + "?err=" + quote_plus(str(exc)), status_code=303)
+            return RedirectResponse(back + back_sep + "err=" + quote_plus(str(exc)), status_code=303)
         watch = team.watch_raw(watch_id, actor["org_id"])
         if not watch or watch.get("kind") != "mailbox":
             return RedirectResponse("/team/watches?err=" + quote_plus("Mailbox watch not found."), status_code=303)
         try:
             target_uid = int(uid)
         except (TypeError, ValueError):
-            return RedirectResponse(back + "?err=" + quote_plus("Choose a mail from the list."), status_code=303)
+            return RedirectResponse(back + back_sep + "err=" + quote_plus("Choose a mail from the list."), status_code=303)
         org = team.get_org(actor["org_id"])
         try:
             report = check_mailbox_uid(hold, team, org, watch, target_uid)
         except TeamError as exc:
-            return RedirectResponse(back + "?err=" + quote_plus(str(exc)), status_code=303)
+            return RedirectResponse(back + back_sep + "err=" + quote_plus(str(exc)), status_code=303)
         except Exception as exc:
-            return RedirectResponse(back + "?err=" + quote_plus("Check failed: " + str(exc)[:140]), status_code=303)
+            return RedirectResponse(back + back_sep + "err=" + quote_plus("Check failed: " + str(exc)[:140]), status_code=303)
         _audit(actor, "watch.mail_check", "watch #%s" % watch_id,
                {"uid": target_uid, "verdict": report.get("verdict", ""), "case_id": report.get("case_id", "")}, request)
         verdict = report.get("verdict", "")
         subject = (report.get("email", {}) or {}).get("subject", "") or "(no subject)"
         msg = "%s: %s. Score %s." % (verdict, subject[:120], report.get("score"))
-        loc = back + "?msg=" + quote_plus(msg)
+        loc = back + back_sep + "msg=" + quote_plus(msg)
         if report.get("case_id"):
             loc += "&case=" + quote_plus(str(report["case_id"]))
         return RedirectResponse(loc, status_code=303)

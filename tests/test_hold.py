@@ -2830,7 +2830,7 @@ def test_watch_mail_page_lists_mail_and_checks_one(tmp_path, monkeypatch):
             return ("BYE", [b""])
 
     raw_mail = open("demo/real-payment-lure.eml", "rb").read()
-    mails = {4: raw_mail, 5: raw_mail}
+    mails = {i: raw_mail for i in range(1, 71)}
     monkeypatch.setattr(watches_mod, "_connect_imap", lambda cfg: FakeIMAP(mails))
     app = create_app(str(tmp_path), online=False)
     c = TestClient(app)
@@ -2850,18 +2850,29 @@ def test_watch_mail_page_lists_mail_and_checks_one(tmp_path, monkeypatch):
     assert "Check any mail" in page.text and "All mail" in page.text
     import re as _re
     wid = _re.search(r"/team/watches/(\d+)/mail", page.text).group(1)
-    mail_page = c.get("/team/watches/%s/mail" % wid)
+    mail_page = c.get("/team/watches/%s/mail?page=4&q=Invoice" % wid)
     assert mail_page.status_code == 200
     assert "Check with Hold" in mail_page.text
+    assert "Page 4 of 4" in mail_page.text
     assert "Status Update" in mail_page.text or "Invoice" in mail_page.text
     tok = _csrf(mail_page.text)
-    r = c.post("/team/watches/%s/mail/check" % wid, data={"csrf_token": tok, "uid": "5"}, follow_redirects=False)
+    r = c.post("/team/watches/%s/mail/check" % wid,
+               data={"csrf_token": tok, "uid": "65", "page": "4", "q": "Invoice"}, follow_redirects=False)
     assert r.status_code == 303 and "msg=" in r.headers["location"] and "case=" in r.headers["location"]
+    assert "page=4" in r.headers["location"] and "q=Invoice" in r.headers["location"]
+    result_page = c.get(r.headers["location"])
+    assert result_page.status_code == 200
+    assert "Page 4 of 4" in result_page.text
+    assert 'data-title="Hold result:' in result_page.text
+    assert 'data-report-url="/case/' in result_page.text
+    assert 'data-pdf-url="/case/' in result_page.text
+    assert 'data-autoclose="false"' in result_page.text
     alerts = c.get("/team/alerts")
     assert alerts.status_code == 200 and ("HOLD" in alerts.text or "CHECK" in alerts.text)
-    # a bad uid is refused cleanly
-    r = c.post("/team/watches/%s/mail/check" % wid, data={"csrf_token": tok, "uid": "999"}, follow_redirects=False)
-    assert r.status_code == 303 and "err=" in r.headers["location"]
+    # a bad uid is refused cleanly and keeps the page
+    r = c.post("/team/watches/%s/mail/check" % wid,
+               data={"csrf_token": tok, "uid": "999", "page": "4", "q": "Invoice"}, follow_redirects=False)
+    assert r.status_code == 303 and "err=" in r.headers["location"] and "page=4" in r.headers["location"]
 
 
 def test_signup_notice_is_off_without_env(monkeypatch):
