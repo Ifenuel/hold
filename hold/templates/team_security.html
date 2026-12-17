@@ -6,97 +6,112 @@
   <div>
     <div class="wph-eyebrow">Insider threat guard</div>
     <h1>Security</h1>
-    <p class="wph-sub">YARA-X scans files for hidden malware. Sigma watches workspace actions for insider risk and account misuse.</p>
+    <p class="wph-sub">Hold watches the actions that can weaken a workspace. Only high-risk actions create an alert. Routine actions stay in the activity log so nothing gets lost and nothing noisy hides the real risks.</p>
   </div>
   <div class="ws-meta">
     <span class="chip {% if yara_info.available and sigma_info.rule_count %}OK{% else %}CHECK{% endif %}">{% if yara_info.available and sigma_info.rule_count %}Active{% else %}Check setup{% endif %}</span>
   </div>
 </div>
 
-<div class="usage-grid sec-tiles">
-  <div class="usage-card">
-    <div class="un">{{ yara_info.rules|length }}</div>
-    <div class="ul">YARA-X rules</div>
+<div class="sec-brief">
+  <div class="sec-brief-item">
+    <span class="sec-brief-mark">1</span>
+    <div><strong>Who can change access</strong><span>Adding a new admin creates a HOLD alert.</span></div>
   </div>
-  <div class="usage-card">
-    <div class="un">{{ sigma_info.rule_count }}</div>
-    <div class="ul">Sigma rules</div>
+  <div class="sec-brief-item">
+    <span class="sec-brief-mark">2</span>
+    <div><strong>Where alerts go</strong><span>Changing the alert email or webhook creates a HOLD alert.</span></div>
   </div>
-  <div class="usage-card">
-    <div class="un">{{ total_events }}</div>
-    <div class="ul">Events logged</div>
-  </div>
-  <div class="usage-card">
-    <div class="un">{{ yara_info.version or "Off" }}</div>
-    <div class="ul">YARA-X version</div>
-  </div>
-</div>
-
-<div class="ws-grid-2 ws-section">
-  <div class="ws-panel">
-    <h2>YARA-X file scanner</h2>
-    <p class="wp-sub">Reads attachment bytes and files inside zip or Office packages. It never opens or runs a file.</p>
-    {% if yara_info.available %}
-    <div class="sec-engine-line"><span class="chip OK">Running</span><span>YARA-X {{ yara_info.version }} · {{ yara_info.rules|length }} rules loaded</span></div>
-    <div class="sec-rule-list">
-      {% for r in yara_info.rules %}
-      <div class="sec-rule">
-        <div class="sec-rule-top"><strong>{{ r.id|replace('Hold_', '')|replace('_', ' ') }}</strong><span class="chip {% if r.severity == 'high' %}HOLD{% else %}CHECK{% endif %}">{{ r.severity|upper }}</span></div>
-        <div class="sec-rule-desc">{{ r.description }}</div>
-      </div>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="ws-panel-inline"><span class="chip CHECK">Not active</span><p class="wp-sub m-0">{{ yara_info.error or "YARA-X is not installed on this server." }}</p></div>
-    {% endif %}
-  </div>
-
-  <div class="ws-panel">
-    <h2>Sigma detection engine</h2>
-    <p class="wp-sub">Sigma rules are checked against every workspace action. High matches create a HOLD alert. Medium matches create a CHECK alert.</p>
-    {% if sigma_info.rule_count %}
-    <div class="sec-engine-line"><span class="chip OK">Running</span><span>pySigma {{ sigma_info.version }} · {{ sigma_info.rule_count }} rules loaded{% if sigma_info.validated_by_pysigma %} · rule format checked{% endif %}</span></div>
-    <div class="sec-rule-list">
-      {% for r in sigma_rules %}
-      <div class="sec-rule">
-        <div class="sec-rule-top"><strong>{{ r.title }}</strong><span class="chip {% if r.level in ('critical', 'high') %}HOLD{% else %}CHECK{% endif %}">{% if r.level in ('critical', 'high') %}HOLD{% else %}CHECK{% endif %}</span></div>
-        <div class="sec-rule-desc">{{ r.description }}</div>
-      </div>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="ws-panel-inline"><span class="chip CHECK">Not active</span><p class="wp-sub m-0">No Sigma rules loaded.</p></div>
-    {% endif %}
+  <div class="sec-brief-item">
+    <span class="sec-brief-mark">3</span>
+    <div><strong>What is only logged</strong><span>Sign-ins, supplier changes, watch changes and reading alerts stay in the activity log. They do not alert you.</span></div>
   </div>
 </div>
 
 <div class="ws-section">
   <div class="ws-section-head">
-    <h2>Recent security events</h2>
-    <span class="wsh-more">{{ total_events }} total</span>
+    <h2>Security alerts</h2>
+    <span class="wsh-more">{{ sigma_alerts|length }} open</span>
   </div>
-  {% if events %}
-  <div class="team-list sec-events">
-    {% for e in events %}
-    <article class="team-row sec-event">
+  {% if sigma_alerts %}
+  <div class="team-list">
+    {% for a in sigma_alerts %}
+    <article class="team-row sec-alert-row">
       <div class="tr-main">
-        <div class="tr-title sec-event-title">{{ e.action_label }}</div>
-        <div class="tr-sub">{{ e.actor_name or "Unknown" }} &lt;{{ e.actor_email or "unknown" }}&gt;{% if e.actor_role %} · {{ e.actor_role }}{% endif %}{% if e.target %} · {{ e.target }}{% endif %}</div>
-        {% if e.meta_data %}
-        <div class="sec-meta">
-          {% for k, v in e.meta_data.items() if k not in ('supplier_id', 'member_id', 'watch_id', 'key_id', 'prefix', 'case_id') %}
-          <span>{{ k|replace('_', ' ') }}: {{ v }}</span>
-          {% endfor %}
-        </div>
-        {% endif %}
+        <div class="tr-title">{{ a.title|replace('Insider risk: ', '') }} <span class="chip {{ a.severity }}">{{ a.severity }}</span></div>
+        <div class="tr-sub">{{ a.body }}</div>
+        <div class="tr-meta">{{ (a.created_at|string)[:16]|replace('T', ' ') }} UTC</div>
       </div>
-      <time class="sec-time">{{ (e.created_at|string)[:16]|replace('T', ' ') }} UTC</time>
+      <div class="tr-actions"><a class="btn small" href="/team/alerts">Open alerts</a></div>
     </article>
     {% endfor %}
   </div>
-  {{ pager(page, pages, total_events, "/team/security") }}
   {% else %}
-  <div class="ws-panel"><p class="wp-sub m-0">No security events yet. Sign-ins, supplier changes, watch changes, exports and settings changes appear here.</p></div>
+  <div class="ws-panel sec-empty">
+    <p class="wp-sub m-0"><strong>No insider risk alerts.</strong> No one has added an admin or changed where alerts go since the guard started watching.</p>
+  </div>
   {% endif %}
+</div>
+
+<div class="ws-section">
+  <details class="sec-details">
+    <summary><span>Workspace activity log</span><span class="wsh-more">{{ total_events }} events</span></summary>
+    <div class="sec-details-body">
+      {% if events %}
+      <div class="team-list sec-events">
+        {% for e in events %}
+        <article class="team-row sec-event">
+          <div class="tr-main">
+            <div class="tr-title sec-event-title">{{ e.action_label }}</div>
+            <div class="tr-sub">{{ e.actor_name or "Unknown" }}{% if e.actor_role %} · {{ e.actor_role }}{% endif %}{% if e.target %} · {{ e.target }}{% endif %}</div>
+          </div>
+          <time class="sec-time">{{ (e.created_at|string)[:16]|replace('T', ' ') }} UTC</time>
+        </article>
+        {% endfor %}
+      </div>
+      {{ pager(page, pages, total_events, "/team/security") }}
+      {% else %}
+      <p class="wp-sub m-0">No activity yet. Sign-ins and workspace changes appear here.</p>
+      {% endif %}
+    </div>
+  </details>
+</div>
+
+<div class="ws-section">
+  <details class="sec-details">
+    <summary><span>Security tools and rules</span><span class="wsh-more">{{ yara_info.rules|length }} YARA-X · {{ sigma_info.rule_count }} Sigma</span></summary>
+    <div class="sec-details-body">
+      <div class="ws-grid-2">
+        <div class="ws-panel">
+          <h2>YARA-X file scanner</h2>
+          <p class="wp-sub">Reads attachment bytes and files inside zip or Office packages. It never opens or runs a file.</p>
+          {% if yara_info.available %}
+          <div class="sec-engine-line"><span class="chip OK">Running</span><span>YARA-X {{ yara_info.version }} · {{ yara_info.rules|length }} rules loaded</span></div>
+          {% else %}
+          <div class="ws-panel-inline"><span class="chip CHECK">Not active</span><p class="wp-sub m-0">{{ yara_info.error or "YARA-X is not installed on this server." }}</p></div>
+          {% endif %}
+        </div>
+        <div class="ws-panel">
+          <h2>Sigma detection engine</h2>
+          <p class="wp-sub">Checks workspace actions against the insider risk rules. Only high-risk rules create HOLD alerts.</p>
+          {% if sigma_info.rule_count %}
+          <div class="sec-engine-line"><span class="chip OK">Running</span><span>pySigma {{ sigma_info.version }} · {{ sigma_info.rule_count }} rules loaded</span></div>
+          {% else %}
+          <div class="ws-panel-inline"><span class="chip CHECK">Not active</span><p class="wp-sub m-0">No Sigma rules loaded.</p></div>
+          {% endif %}
+        </div>
+      </div>
+      {% if sigma_rules %}
+      <div class="sec-rule-list mt-16">
+        {% for r in sigma_rules %}
+        <div class="sec-rule">
+          <div class="sec-rule-top"><strong>{{ r.title }}</strong><span class="chip {% if r.level in ('critical', 'high') %}HOLD{% else %}OK{% endif %}">{% if r.level in ('critical', 'high') %}ALERT{% else %}LOG ONLY{% endif %}</span></div>
+          <div class="sec-rule-desc">{{ r.description }}</div>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </details>
 </div>
 {% endblock %}

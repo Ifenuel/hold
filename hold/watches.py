@@ -244,10 +244,48 @@ def _run_mailbox_all(hold, team, org, watch, conn, state: dict) -> dict:
     return {"checked": checked, "alerts": alerts, "limited": limited, "older_left": older_left, "new_left": new_left}
 
 
-def list_mailbox(conn, limit: int = 15) -> list[dict]:
-    uids = sorted(_search_uids(conn, "ALL"), reverse=True)[:max(1, min(int(limit or 15), 30))]
+def _parse_uid_data(data) -> list[int]:
+    ids = []
+    if not data:
+        return ids
+    for chunk in data:
+        if isinstance(chunk, bytes):
+            for bit in chunk.split():
+                try:
+                    ids.append(int(bit))
+                except ValueError:
+                    pass
+    return ids
+
+
+def _search_uids_text(conn, q: str = "") -> list[int]:
+    """Return UIDs matching a sender or subject search, newest first for callers."""
+    q = (q or "").strip()
+    if not q:
+        return _search_uids(conn, "ALL")
+    safe = q.replace("\\", "\\\\").replace('"', '\\"')
+    try:
+        typ, data = conn.uid("search", None, "OR", "FROM", '"%s"' % safe, "SUBJECT", '"%s"' % safe)
+    except Exception:
+        typ, data = "NO", []
+    if typ != "OK":
+        return _search_uids(conn, "ALL")
+    return _parse_uid_data(data)
+
+
+def _mailbox_page(conn, page: int = 1, per_page: int = 20, q: str = "") -> dict:
+    per_page = max(1, min(int(per_page or 20), 50))
+    uids = sorted(set(_search_uids_text(conn, q)), reverse=True)
+    total = len(uids)
+    pages = max(1, (total + per_page - 1) // per_page) if total else 1
+    try:
+        page = int(page or 1)
+    except (TypeError, ValueError):
+        page = 1
+    page = max(1, min(page, pages))
+    start = (page - 1) * per_page
     out = []
-    for uid in uids:
+    for uid in uids[start:start + per_page]:
         raw = b""
         try:
             typ, data = conn.uid("fetch", str(uid), "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])")
@@ -262,10 +300,16 @@ def list_mailbox(conn, limit: int = 15) -> list[dict]:
             "subject": _read_header(msg, "Subject") or "(no subject)",
             "date": _read_header(msg, "Date"),
         })
-    return out
+    return {"messages": out, "total": total, "page": page, "pages": pages,
+            "per_page": per_page, "q": (q or "").strip()}
 
 
-def browse_mailbox(watch: dict, imap_factory=None, limit: int = 15) -> list[dict]:
+def list_mailbox(conn, limit: int = 15, page: int = 1, q: str = "") -> dict:
+    return _mailbox_page(conn, page, limit, q)
+
+
+def browse_mailbox_page(watch: dict, page: int = 1, per_page: int = 20, q: str = "",
+                        imap_factory=None) -> dict:
     cfg = watch.get("config_data") or {}
     conn = imap_factory(cfg) if imap_factory else _connect_imap(cfg)
     try:
@@ -273,12 +317,16 @@ def browse_mailbox(watch: dict, imap_factory=None, limit: int = 15) -> list[dict
             conn.select("INBOX")
         except Exception:
             pass
-        return list_mailbox(conn, limit)
+        return _mailbox_page(conn, page, per_page, q)
     finally:
         try:
             conn.logout()
         except Exception:
             pass
+
+
+def browse_mailbox(watch: dict, imap_factory=None, limit: int = 15) -> list[dict]:
+    return browse_mailbox_page(watch, 1, limit, "", imap_factory=imap_factory)["messages"]
 
 
 def check_mailbox_uid(hold, team, org, watch: dict, uid: int, imap_factory=None) -> dict:

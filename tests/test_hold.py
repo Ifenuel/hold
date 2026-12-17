@@ -2871,3 +2871,57 @@ def test_signup_notice_is_off_without_env(monkeypatch):
     monkeypatch.setattr(mailer, "send_email", lambda *a, **k: called.append(1) or {"sent": True})
     out = mailer.send_signup_notice({"name": "X", "id": "ORG-1"}, {"email": "a@b.co"})
     assert out["sent"] is False and not called
+
+
+def test_brevo_security_alert_is_recognised_as_legitimate():
+    raw = b"""From: Brevo <account-alerts@t.brevo.com>
+Reply-To: contact@brevo.com
+Return-Path: <bounces-338770@gb.d.sender-sib.com>
+To: owner@example.com
+Subject: Security Alert: Verify a new IP
+Date: Mon, 07 Dec 2026 01:03:09 GMT
+Content-Type: text/plain; charset=utf-8
+
+Security Alert: Verify a new IP
+
+Someone tried to use your organization account and make an API call with an IP address you have never used before. If you do not recognize this activity, you must change your API keys immediately. If it was you, make sure to authorize this new IP address.
+
+No, change API Keys: https://app.brevo.com/security/authorize
+Yes, authorize the new IP address: https://beeag.r.tsp1-brevo.net/tr/click/abc
+Contact us: https://www.sendinblue.com/contact/
+"""
+    from hold import engine as engine_mod
+    r = analyze(raw, suppliers=[], own_domains=[], online=False)
+    codes = [f["code"] for f in r["findings"]]
+    assert r["verdict"] == "OK"
+    assert "credential_lure" not in codes
+    assert engine_mod._benign_link_domain("beeag.r.tsp1-brevo.net")
+    assert engine_mod._benign_link_domain("www.sendinblue.com")
+
+
+def test_mailbox_picker_paginates_and_searches(monkeypatch):
+    from hold import watches as watches_mod
+
+    class FakeIMAP:
+        def select(self, box):
+            return ("OK", [b"1"])
+        def uid(self, cmd, *args):
+            if cmd == "search":
+                if len(args) >= 6 and args[1] == "OR":
+                    q = args[3].strip('"').lower()
+                    ids = [i for i in range(1, 36) if q in ("subject %02d" % i)]
+                    return ("OK", [b" ".join(str(i).encode() for i in ids)])
+                return ("OK", [b" ".join(str(i).encode() for i in range(1, 36))])
+            if cmd == "fetch":
+                uid = int(args[0])
+                raw = ("From: Sender%02d <s%02d@example.com>\r\nSubject: Subject %02d\r\nDate: Mon, 07 Dec 2026 01:03:09 GMT\r\n\r\n" % (uid, uid, uid)).encode()
+                return ("OK", [(b"1 (BODY[HEADER.FIELDS (FROM SUBJECT DATE)])", raw)])
+            return ("OK", [b""])
+        def logout(self):
+            return ("BYE", [b""])
+
+    conn = FakeIMAP()
+    page = watches_mod._mailbox_page(conn, 2, 20, "")
+    assert page["total"] == 35 and page["pages"] == 2 and page["page"] == 2 and len(page["messages"]) == 15
+    found = watches_mod._mailbox_page(conn, 1, 20, "subject 07")
+    assert found["total"] == 1 and found["messages"][0]["subject"] == "Subject 07"

@@ -30,7 +30,7 @@ from .service import Hold, DailyLimitError
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import Team, TeamError, PLANS
-from .watches import browse_mailbox, check_mailbox_uid, friendly_imap_error
+from .watches import browse_mailbox_page, check_mailbox_uid, friendly_imap_error
 
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = HERE.parent / "demo"
@@ -863,12 +863,21 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.head("/team", response_class=HTMLResponse)
     @app.get("/app", response_class=HTMLResponse)
     @app.head("/app", response_class=HTMLResponse)
-    def team_home(request: Request, msg: str = "", err: str = "", plan: str = ""):
+    def team_home(request: Request, msg: str = "", err: str = "", plan: str = "", page: int = 1):
         actor = _team_actor(request)
         if actor:
-            cases = hold.cases(10, actor["org_id"])
+            size = 10
+            total_cases = hold.cases_count(actor["org_id"])
+            pages = max(1, (total_cases + size - 1) // size)
+            try:
+                page = int(page or 1)
+            except (TypeError, ValueError):
+                page = 1
+            page = max(1, min(page, pages))
+            cases = hold.cases(size, actor["org_id"], (page - 1) * size)
             return templates.TemplateResponse(request, "team_dashboard.html",
-                                              _team_ctx(request, actor, cases=cases, msg=msg, err=err))
+                                              _team_ctx(request, actor, cases=cases, page=page, pages=pages,
+                                                        total_cases=total_cases, msg=msg, err=err))
         plan_note = ""
         if plan in ("team", "bank"):
             plan_note = "Create a free workspace first. Need a higher daily limit? Use the Email me link on the site."
@@ -1078,7 +1087,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/team/watches/{watch_id}/mail", response_class=HTMLResponse)
     @app.get("/app/watches/{watch_id}/mail", response_class=HTMLResponse)
-    def team_watch_mail_page(request: Request, watch_id: int, msg: str = "", err: str = "", case: str = ""):
+    def team_watch_mail_page(request: Request, watch_id: int, msg: str = "", err: str = "", case: str = "",
+                             page: int = 1, q: str = ""):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
@@ -1087,16 +1097,23 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team/watches?err=" + quote_plus("Mailbox watch not found."), status_code=303)
         cfg = {k: v for k, v in (watch.get("config_data") or {}).items() if k != "password"}
         safe_watch = {"id": int(watch["id"]), "label": watch.get("label", ""), "config": cfg}
-        messages = []
+        q = (q or "").strip()[:100]
+        requested_page = page
+        messages, total_messages, pages = [], 0, 1
         if not err:
             try:
-                messages = browse_mailbox(watch)
+                found = browse_mailbox_page(watch, page=requested_page, per_page=20, q=q)
+                messages = found["messages"]
+                total_messages = found["total"]
+                pages = found["pages"]
+                page = found["page"]
             except TeamError as exc:
                 err = "Could not open the inbox. " + str(exc)
             except Exception as exc:
                 err = "Could not open the inbox. " + friendly_imap_error(exc, (watch.get("config_data") or {}).get("host", ""))
         return templates.TemplateResponse(request, "team_watch_mail.html",
                                           _team_ctx(request, actor, watch=safe_watch, messages=messages,
+                                                    total_messages=total_messages, page=page, pages=pages, q=q,
                                                     msg=msg, err=err, case=case))
 
     @app.post("/team/watches/{watch_id}/mail/check")
@@ -1371,10 +1388,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             for mk, mv in list((e.get("meta_data") or {}).items()):
                 if isinstance(mv, bool):
                     e["meta_data"][mk] = "yes" if mv else "no"
+        sigma_alerts = [a for a in team.alerts(actor["org_id"], limit=50) if a.get("kind") == "sigma" and a.get("severity") == "HOLD"]
         return templates.TemplateResponse(request, "team_security.html",
                                           _team_ctx(request, actor, events=events, page=page, pages=pages,
                                                     total_events=total, yara_info=yara_info, sigma_info=sigma_info,
-                                                    sigma_rules=sigma_rules))
+                                                    sigma_rules=sigma_rules, sigma_alerts=sigma_alerts))
 
     @app.get("/team/settings", response_class=HTMLResponse)
     @app.get("/app/settings", response_class=HTMLResponse)

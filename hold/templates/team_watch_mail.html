@@ -1,17 +1,29 @@
 {% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Check any mail — {{ org.name }}{% endblock %}
 {% block team_body %}
 <div class="ws-page-head">
   <div>
     <div class="wph-eyebrow">Mailbox · {{ watch.label }}</div>
     <h1>Check any mail</h1>
-    <p class="wph-sub">Pick any message from this inbox and press Check with Hold. Each check uses one daily check. Hold never deletes or moves mail.</p>
+    <p class="wph-sub">See every message in this inbox. Search by sender or subject, open any page, then press Check with Hold. Each check uses one daily check. Hold never deletes or moves mail.</p>
   </div>
   <div class="ws-meta"><a class="btn small" href="/team/watches">Back to watches</a></div>
 </div>
 {% if case %}<p class="wp-note mb-12"><a class="small-link" href="/case/{{ case }}">Open the report for this mail &rarr;</a></p>{% endif %}
+
+<div class="mail-toolbar">
+  <form method="get" class="mail-search" role="search">
+    <label class="sr-only" for="mail-q">Search mail by sender or subject</label>
+    <input id="mail-q" type="search" name="q" value="{{ q }}" placeholder="Search sender or subject">
+    <button class="btn small" type="submit">Search</button>
+    {% if q %}<a class="btn small ghost-btn" href="/team/watches/{{ watch.id }}/mail">Clear</a>{% endif %}
+  </form>
+  <span class="mail-count">{% if total_messages %}{{ total_messages }} message{% if total_messages != 1 %}s{% endif %}{% if q %} for “{{ q }}”{% endif %}{% else %}No messages{% endif %}</span>
+</div>
+
 {% if messages %}
-<div class="team-list">
+<div class="team-list mail-list">
   {% for m in messages %}
   <article class="team-row mail-row">
     <div class="tr-main">
@@ -28,7 +40,9 @@
   </article>
   {% endfor %}
 </div>
+{% set mail_base = "/team/watches/" ~ watch.id ~ "/mail?q=" ~ (q|urlencode) if q else "/team/watches/" ~ watch.id ~ "/mail" %}
+{{ pager(page, pages, total_messages, mail_base, 20) }}
 {% else %}
-<div class="ws-panel"><p class="wp-sub m-0">No mail was found, or the inbox could not be opened. Go back to Watches and press Run now to test the connection.</p></div>
+<div class="ws-panel"><p class="wp-sub m-0">{% if q %}No message matches “{{ q }}”. Try another sender or subject. <a class="small-link" href="/team/watches/{{ watch.id }}/mail">Show all mail</a>{% else %}No mail was found, or the inbox could not be opened. Go back to Watches and press Run now to test the connection.{% endif %}</p></div>
 {% endif %}
 {% endblock %}

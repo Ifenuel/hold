@@ -48,9 +48,6 @@
   document.addEventListener('submit', function (e) {
     var f = e.target;
     if (!f || !f.getAttribute) return;
-    if (f.getAttribute('data-confirm')) {
-      if (!window.confirm(f.getAttribute('data-confirm'))) { e.preventDefault(); return; }
-    }
     if (f.getAttribute('data-busy') === 'done') return;
     var btn = f.querySelector('button[type=submit], button:not([type])');
     if (btn && !btn.disabled) {

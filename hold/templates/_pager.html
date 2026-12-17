@@ -1,8 +1,8 @@
-{% macro pager(page, pages, total, base) %}
+{% macro pager(page, pages, total, base, per_page=10) %}
 {% if total > 0 %}
 {% set sep = "&" if "?" in base else "?" %}
 <nav class="pager" aria-label="Pagination">
-  <div class="pager-info">Page {{ page }} of {{ pages }} <span>· {{ total }} total</span>{% if pages > 1 %} <span>· 10 per page</span>{% endif %}</div>
+  <div class="pager-info">Page {{ page }} of {{ pages }} <span>· {{ total }} total</span>{% if pages > 1 %} <span>· {{ per_page }} per page</span>{% endif %}</div>
   {% if pages > 1 %}
   <div class="pager-links">
     {% if page > 1 %}<a class="pager-btn" href="{{ base }}{{ sep }}page={{ page - 1 }}" rel="prev">Previous</a>{% else %}<span class="pager-btn is-off" aria-disabled="true">Previous</span>{% endif %}

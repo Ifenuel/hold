@@ -340,10 +340,12 @@ def match_event(event: dict) -> list[dict]:
 
 
 def alert_severity(rule: dict) -> str | None:
-    """Map a Sigma level to Hold's alert severity. Low matches are logged only."""
+    """Map a Sigma level to Hold's alert severity.
+
+    Only high and critical rules alert the owner. Medium and low matches stay in
+    the audit log so routine actions do not bury the alerts that matter.
+    """
     level = (rule.get("level") or "").lower()
     if level in ("critical", "high"):
         return "HOLD"
-    if level == "medium":
-        return "CHECK"
     return None

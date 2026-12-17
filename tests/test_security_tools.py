@@ -79,7 +79,8 @@ def test_team_logs_events_and_creates_sigma_alerts():
             e = t.log_event(org["id"], user, "evidence.exported", "case #%d" % i, {"format": "pdf"})
         assert e["exports_last_hour"] == 10
         titles = [a["title"] for a in t.alerts(org["id"]) if a["kind"] == "sigma"]
-        assert any("Bulk evidence export" in x for x in titles)
+        assert any("Bulk evidence export" in x for x in titles) is False
+        assert any(m["title"] == "Bulk evidence export by one account" for m in e["sigma_matches"])
         assert t.events_count(org["id"]) == 12
         assert len(t.events(org["id"], 5, 0)) == 5
         assert t.events(org["id"], 5, 10)[0]["id"] < t.events(org["id"], 5, 0)[0]["id"]

@@ -1,32 +1,128 @@
 (function () {
-  function dismiss(t) {
-    if (!t || t._gone) return;
-    t._gone = true;
-    clearTimeout(t._timer);
-    t.classList.remove('show');
-    setTimeout(function () { if (t.parentNode) t.parentNode.removeChild(t); }, 260);
+  var active = null;
+
+  function close(activeModal, result) {
+    if (!activeModal || activeModal._closed) return;
+    activeModal._closed = true;
+    clearTimeout(activeModal._timer);
+    var wrap = activeModal.wrap;
+    wrap.classList.remove('show');
+    document.body.classList.remove('modal-open');
+    setTimeout(function () {
+      if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+    }, 220);
+    var resolve = activeModal.resolve;
+    activeModal.resolve = null;
+    if (active === activeModal) active = null;
+    if (activeModal.restore && activeModal.restore.focus) {
+      try { activeModal.restore.focus(); } catch (e) {}
+    }
+    if (resolve) resolve(!!result);
   }
+
+  function openModal(opts) {
+    opts = opts || {};
+    if (active) close(active, false);
+    var kind = opts.kind === 'err' ? 'err' : (opts.kind === 'warn' ? 'warn' : 'ok');
+    var title = opts.title || (kind === 'err' ? 'Something went wrong' : (kind === 'warn' ? 'Please confirm' : 'Done'));
+    var text = opts.text || '';
+    var confirmText = opts.confirmText || 'OK';
+    var cancelText = opts.cancelText || '';
+    var isConfirm = !!opts.confirm;
+    var restore = document.activeElement;
+
+    var wrap = document.createElement('div');
+    wrap.className = 'hold-modal hold-modal-' + (kind === 'ok' ? 'done' : kind);
+    wrap.innerHTML =
+      '<div class="hold-modal-backdrop" data-modal-close></div>' +
+      '<div class="hold-modal-card" role="dialog" aria-modal="true" aria-labelledby="hold-modal-title" aria-describedby="hold-modal-text">' +
+        '<button type="button" class="hold-modal-x" data-modal-close aria-label="Close popup">&times;</button>' +
+        '<div class="hold-modal-mark" aria-hidden="true"><span></span></div>' +
+        '<div class="hold-modal-title" id="hold-modal-title"></div>' +
+        '<p class="hold-modal-text" id="hold-modal-text"></p>' +
+        '<div class="hold-modal-actions">' +
+          (isConfirm ? '<button type="button" class="btn hold-modal-cancel" data-modal-close></button>' : '') +
+          '<button type="button" class="btn primary hold-modal-ok"></button>' +
+        '</div>' +
+      '</div>';
+    wrap.querySelector('.hold-modal-title').textContent = title;
+    wrap.querySelector('.hold-modal-text').textContent = text;
+    wrap.querySelector('.hold-modal-mark span').textContent = kind === 'err' ? '!' : (kind === 'warn' ? '?' : '✓');
+    wrap.querySelector('.hold-modal-ok').textContent = confirmText;
+    var cancelBtn = wrap.querySelector('.hold-modal-cancel');
+    if (cancelBtn) cancelBtn.textContent = cancelText || 'Cancel';
+
+    var modal = { wrap: wrap, kind: kind, resolve: null, restore: restore, _closed: false, _timer: null };
+    if (isConfirm) {
+      modal.resolve = opts.onResult || null;
+    } else {
+      modal.resolve = null;
+    }
+
+    document.body.appendChild(wrap);
+    document.body.classList.add('modal-open');
+    active = modal;
+    requestAnimationFrame(function () { wrap.classList.add('show'); });
+    var okBtn = wrap.querySelector('.hold-modal-ok');
+    setTimeout(function () { try { okBtn.focus(); } catch (e) {} }, 40);
+
+    wrap.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-modal-close]')) {
+        close(modal, false);
+      }
+    });
+    wrap.querySelector('.hold-modal-ok').addEventListener('click', function () {
+      close(modal, true);
+    });
+
+    document.addEventListener('keydown', function onKey(e) {
+      if (modal._closed) { document.removeEventListener('keydown', onKey); return; }
+      if (e.key === 'Escape') { e.preventDefault(); close(modal, false); }
+      if (e.key === 'Tab') {
+        var focusables = wrap.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+        if (!focusables.length) return;
+        var first = focusables[0], last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+
+    if (!isConfirm && opts.autoClose !== false) {
+      modal._timer = setTimeout(function () { close(modal, true); }, kind === 'err' ? 8000 : 4200);
+    }
+    if (isConfirm && opts.onResult) {
+      var orig = modal.resolve;
+      modal.resolve = function (result) {
+        orig(!!result);
+      };
+    }
+    return new Promise(function (resolve) {
+      if (isConfirm) {
+        var previous = modal.resolve;
+        modal.resolve = function (result) {
+          if (previous) previous(result);
+          resolve(!!result);
+        };
+      } else {
+        modal.resolve = function () { resolve(true); };
+      }
+    });
+  }
+
   function show(text, kind) {
     if (!text) return null;
-    document.querySelectorAll('.toast').forEach(dismiss);
-    var t = document.createElement('div');
-    var k = kind === 'err' ? 'err' : (kind === 'warn' ? 'warn' : 'ok');
-    t.className = 'toast show' + (k === 'err' ? ' toast-err' : (k === 'warn' ? ' toast-warn' : ''));
-    t.setAttribute('role', k === 'err' ? 'alert' : 'status');
-    t.setAttribute('aria-live', k === 'err' ? 'assertive' : 'polite');
-    t.textContent = text;
-    document.body.appendChild(t);
-    t.addEventListener('click', function () { dismiss(t); });
-    t._timer = setTimeout(function () { dismiss(t); }, k === 'err' ? 6000 : 3600);
-    return t;
+    return openModal({ kind: kind || 'ok', text: text });
   }
+
   window.holdToast = show;
+  window.holdDialog = openModal;
+
   function boot() {
     document.querySelectorAll('[data-flash]').forEach(function (el) {
       var text = el.getAttribute('data-text') || el.textContent.trim();
       var kind = el.getAttribute('data-kind') || 'ok';
       el.remove();
-      if (text) show(text, kind);
+      if (text) show(text, kind === 'err' ? 'err' : kind);
     });
     try {
       var u = new URL(window.location.href);
@@ -42,6 +138,29 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
+
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.getAttribute) return;
+    var msg = f.getAttribute('data-confirm');
+    if (!msg) return;
+    if (f.getAttribute('data-confirmed') === '1') {
+      f.removeAttribute('data-confirmed');
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    openModal({
+      kind: 'warn', title: 'Please confirm', text: msg, confirm: true,
+      confirmText: 'Yes, continue', cancelText: 'Cancel'
+    }).then(function (ok) {
+      if (ok) {
+        f.setAttribute('data-confirmed', '1');
+        HTMLFormElement.prototype.submit.call(f);
+      }
+    });
+  }, true);
+
   document.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('[data-back]') : null;
     if (!b) return;

@@ -1,4 +1,5 @@
 {% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
 {% block title %}Dashboard — {{ org.name }}{% endblock %}
 {% block team_body %}
 <div class="ws-page-head">
@@ -58,7 +59,7 @@
 <div class="ws-section">
   <div class="ws-section-head">
     <h2>Recent cases</h2>
-    <span class="wsh-more">{{ cases|length }} shown</span>
+    <span class="wsh-more">{% if total_cases %}{{ total_cases }} total · 10 per page{% else %}0 total{% endif %}</span>
   </div>
   {% if cases %}
   <div class="case-table">
@@ -77,6 +78,7 @@
     </div>
     {% endfor %}
   </div>
+  {{ pager(page, pages, total_cases, "/team") }}
   {% else %}
   <div class="ws-panel"><p class="wp-sub m-0">No team cases yet. Upload an email above and it appears here.</p></div>
   {% endif %}
