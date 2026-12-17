@@ -3035,3 +3035,30 @@ def test_mailbox_picker_paginates_and_searches(monkeypatch):
     assert page["total"] == 35 and page["pages"] == 2 and page["page"] == 2 and len(page["messages"]) == 15
     found = watches_mod._mailbox_page(conn, 1, 20, "subject 07")
     assert found["total"] == 1 and found["messages"][0]["subject"] == "Subject 07"
+
+
+def test_paystack_bento_marketing_email_is_ok(monkeypatch):
+    from hold import engine
+    _pass_auth(monkeypatch, engine)
+    msg = (
+        b"From: Paystack <hello@m.paystack.com>\r\n"
+        b"Reply-To: support@paystack.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"List-Unsubscribe: <mailto:unsubscribe@example.com>\r\n"
+        b"Subject: Do more with the Paystack merchant app\r\n"
+        b"Date: Thu, 17 Dec 2026 10:01:44 +0000\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>Hello Emmanuel, use the Paystack merchant app to accept payments and manage your business.</p>"
+        b"<p>If you're yet to download it, simply sign in with your existing Paystack account once you've installed the app.</p>"
+        b"<p>Additional payment methods include bank transfers, SnapScan, and Scan to Pay in South Africa, and Zap in Nigeria.</p>"
+        b'<p><a href="https://metrics.sentbybento.com/proxy/tracking/emails/abc/click?signature=def&url=https%3A%2F%2Fpaystack.com%2Fblog">Read the Paystack app update</a></p>'
+        b'<p><a href="https://app.bentonow.com/sites/site/visitors/unsubscribe">Unsubscribe</a></p>'
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
+    codes = {f["code"] for f in report["findings"]}
+    assert report["verdict"] == "OK", report["findings"]
+    assert "credential_lure" not in codes
+    assert "link_mismatch" not in codes
+    assert "qr_payment" not in codes
+    assert engine._benign_link_domain("metrics.sentbybento.com")
+    assert engine._benign_link_domain("app.bentonow.com")

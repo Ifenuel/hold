@@ -76,6 +76,7 @@ _BENIGN_LINK_DOMAINS = (
     "mailchimp.com", "brevo.com", "brevo.net", "tsp1-brevo.net", "tsp2-brevo.net",
     "sendibt.com", "sendibt2.com", "sendibt3.com", "sendibtr.com", "sibmail.com",
     "sendinblue.com", "mailinblue.com", "sibforms.com", "mailin.fr", "sender-sib.com", "sendgrid.net", "w3.org",
+    "bentonow.com", "sentbybento.com",
     "docusign.com", "docusign.net", "adobesign.com", "hellosign.com", "hubspot.com",
     "sharepoint.com", "icloud.com", "egnyte.com", "sharefile.com", "salesforce.com",
     "calendly.com", "notion.so", "slack.com", "slackhq.com", "amazon.com",
@@ -585,7 +586,10 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
 
     # Extortion, stolen patient data and staff password lures.
     low_text = (doc.subject + "\n" + doc.body_text).lower()
-    qr_hits = [t for t in ["qr code", "qr-code", "scan the qr", "scan this qr", "scan to pay", "scan the code", "scan code"] if t in low_text]
+    # Do not treat the payment method name "Scan to Pay" as a QR request on its own.
+    qr_hits = [t for t in ["qr code", "qr-code", "scan the qr", "scan this qr", "scan the code", "scan code"] if t in low_text]
+    if re.search(r"\bscan to pay\b", low_text) and re.search(r"\b(qr|qr code|scan the qr|scan this qr|scan the code)\b", low_text):
+        qr_hits.append("scan to pay")
     if qr_payments:
         bits = []
         for q in qr_payments[:3]:
