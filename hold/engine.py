@@ -74,7 +74,7 @@ _BENIGN_LINK_DOMAINS = (
     "github.com", "githubusercontent.com", "zoom.us", "dropbox.com", "box.com",
     "adobe.com", "paypal.com", "stripe.com", "paystack.com", "flutterwave.com",
     "mailchimp.com", "brevo.com", "brevo.net", "tsp1-brevo.net", "tsp2-brevo.net",
-    "sendinblue.com", "sibforms.com", "mailin.fr", "sender-sib.com", "sendgrid.net", "w3.org",
+    "sendinblue.com", "mailinblue.com", "sibforms.com", "mailin.fr", "sender-sib.com", "sendgrid.net", "w3.org",
     "docusign.com", "docusign.net", "adobesign.com", "hellosign.com", "hubspot.com",
     "sharepoint.com", "icloud.com", "egnyte.com", "sharefile.com", "salesforce.com",
     "calendly.com", "notion.so", "slack.com", "slackhq.com", "amazon.com",

@@ -2897,6 +2897,7 @@ Contact us: https://www.sendinblue.com/contact/
     assert "credential_lure" not in codes
     assert engine_mod._benign_link_domain("beeag.r.tsp1-brevo.net")
     assert engine_mod._benign_link_domain("www.sendinblue.com")
+    assert engine_mod._benign_link_domain("img.mailinblue.com")
 
 
 def test_mailbox_picker_paginates_and_searches(monkeypatch):
