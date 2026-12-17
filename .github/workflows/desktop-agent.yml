@@ -91,9 +91,12 @@ jobs:
           $log = Join-Path $env:RUNNER_TEMP "hold-msi.log"
           $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart /l*v `"$log`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Get-Content $log -Tail 80; exit $p.ExitCode }
-          & "C:\Program Files\Hold Agent\hold-agent.exe" --version
+          $exe = Get-ChildItem -Path "$env:ProgramFiles","${env:ProgramFiles(x86)}" -Filter "hold-agent.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $exe) { Write-Host "Installed file not found"; Get-Content $log -Tail 120; exit 1 }
+          Write-Host "Installed to $exe"
+          & $exe --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "C:\Program Files\Hold Agent\hold-agent.exe" --help | Out-Null
+          & $exe --help | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $u = Start-Process msiexec.exe -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
           if ($u.ExitCode -ne 0) { exit $u.ExitCode }
