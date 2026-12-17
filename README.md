@@ -190,13 +190,23 @@ python -m hold.cli vault add-user --email admin@yourclinic.com --name "Your Name
 
 Keep a copy of `HOLD_VAULT_KEY` off the machine. Without it, Hold creates `data/vault.key` on first run.
 
-### Mail gateway
+### Mail gateway with STARTTLS
+
+1. Put your domain certificate and private key on the server:
+   - `/etc/hold/tls/fullchain.pem`
+   - `/etc/hold/tls/privkey.pem`
+2. Start the gateway with TLS required:
 
 ```bash
-python -m hold.cli gateway --host 0.0.0.0 --port 2525 --upstream 127.0.0.1:25 --data-dir /var/lib/hold
+python -m hold.cli gateway --host 0.0.0.0 --port 2525 --upstream 127.0.0.1:25 \
+  --tls-cert /etc/hold/tls/fullchain.pem --tls-key /etc/hold/tls/privkey.pem \
+  --require-tls --data-dir /var/lib/hold
 ```
 
-Put Hold between the internet and a self-hosted mail server, or set a routing rule in Gmail or Microsoft 365 so incoming mail reaches the Hold gateway first. The gateway has no STARTTLS of its own; run it on the mail server or a private network and let the mail server or a TLS proxy handle encryption on the public side.
+3. Open port 2525 only to your mail server or mail routing service.
+4. Point your domain MX record to this server and forward port 25 to 2525, or set a routing rule in Gmail or Microsoft 365 so incoming mail reaches the Hold gateway first.
+
+The gateway advertises STARTTLS after EHLO. With `--require-tls`, it rejects mail until the client upgrades to TLS. Without a certificate and key, it runs plain SMTP and should stay on a private network.
 
 ### Server guard and scheduled checks
 
@@ -229,7 +239,7 @@ Hold is one check in a workflow, not a final legal finding. When money is on the
 - Hold checks images for fake headers, scripts, bombs and appended programs. It does not prove that no hidden steganography exists.
 - Hold is not a full antivirus and does not stop file encryption or decrypt ransomware files. It also does not remove a running program, watch files in the background or verify UEFI firmware signatures or Secure Boot. The first-response image tool writes a raw bit-level copy of an unmounted drive or image file; it does not create an E01 forensic container or test a physical drive. Use a write blocker, managed endpoint protection and tested backups for those jobs.
 - The network check looks for open common ports on a private network up to a /24. It does not log in to devices, test passwords or map every service. Scan only networks you own or have written permission to test.
-- The mail gateway has no STARTTLS of its own. The server guard is read-only and does not patch software. The patient vault does not run its own scheduled backup service.
+- The mail gateway supports STARTTLS when you give it a certificate and key. Without them it runs plain SMTP and should stay on a private network. The server guard is read-only and does not patch software. The patient vault does not run its own scheduled backup service.
 - The Android Phone Guard reads SMS only after the user grants permission. It does not run on an iPhone, does not record live call audio and cannot listen to a call. On iPhone, use the `/ios` Home Screen app, `/message` page or CLI to check pasted words or an uploaded email. Apple does not let App Store or Home Screen apps read the SMS inbox, record calls or deep-scan the phone.
 - Sender location is an estimate. A VPN, proxy, mobile network, webmail provider or mail host can hide the real location.
 - The platform backend, Docker and Helm files are in active use; run the test commands in [platform/README.md](platform/README.md) and check the dashboard on your own server before blocking live mail. Wazuh, Velociraptor, Suricata, Zeek and OpenSearch parsing and ingest are tested with sample events; OpenSearch pull is mock-tested and no live OpenSearch cluster was used. The Android platform agent logic is unit-tested; check it on your own device before deploying.

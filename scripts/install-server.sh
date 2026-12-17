@@ -6,7 +6,7 @@ APP=${HOLD_HOME:-/opt/hold}
 if [ "$(id -u)" -ne 0 ]; then echo "Run with sudo"; exit 1; fi
 apt-get update
 apt-get install -y python3 python3-venv python3-pip
-mkdir -p "$APP"
+mkdir -p "$APP" /etc/hold/tls
 cp -r . "$APP" 2>/dev/null || true
 cd "$APP"
 python3 -m venv .venv
@@ -24,4 +24,5 @@ systemctl enable --now hold-guard.timer
 systemctl enable --now hold-watch.timer
 echo "Hold is installed. Start the gateway when your mail server is ready:"
 echo "  systemctl enable --now hold-gateway.service"
+echo "Put your TLS certificate at /etc/hold/tls/fullchain.pem and key at /etc/hold/tls/privkey.pem before starting the gateway."
 echo "Then point your mail server or Gmail routing to this server on port 2525."

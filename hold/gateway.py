@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import smtplib
+import ssl
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,12 +45,24 @@ class HoldGateway:
         upstream_port: int = 25,
         hostname: str = "hold-gateway",
         block_check: bool = False,
+        tls_cert: str = "",
+        tls_key: str = "",
+        require_tls: bool = False,
     ) -> None:
         self.hold = hold
         self.upstream_host = upstream_host
         self.upstream_port = upstream_port
         self.hostname = hostname
         self.block_check = block_check
+        self.require_tls = require_tls
+        self.tls_context = None
+        if tls_cert or tls_key:
+            if not (tls_cert and tls_key):
+                raise ValueError("Both tls_cert and tls_key are needed for STARTTLS.")
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            ctx.load_cert_chain(certfile=tls_cert, keyfile=tls_key)
+            self.tls_context = ctx
         self.stats = GatewayStats()
 
     def _deliver(self, mail_from: str, rcpts: list[str], raw: bytes) -> None:
@@ -75,6 +88,7 @@ class HoldGateway:
 
         mail_from = ""
         rcpts: list[str] = []
+        tls_active = False
         try:
             send("220 %s ESMTP Hold" % self.hostname)
             await writer.drain()
@@ -85,14 +99,34 @@ class HoldGateway:
                 text = line.decode("utf-8", errors="replace").rstrip("\r\n")
                 upper = text.upper()
                 if upper.startswith("EHLO"):
-                    writer.write(
-                        ("250-%s\r\n250-SIZE 26214400\r\n250 8BITMIME\r\n" % self.hostname).encode()
-                    )
+                    caps = ["SIZE 26214400", "8BITMIME"]
+                    if self.tls_context and not tls_active:
+                        caps.append("STARTTLS")
+                    lines = ["250-%s" % self.hostname] + ["250-%s" % c for c in caps[:-1]] + ["250 %s" % caps[-1]]
+                    writer.write(("\r\n".join(lines) + "\r\n").encode())
                     await writer.drain()
                 elif upper.startswith("HELO"):
                     send("250 %s" % self.hostname)
                     await writer.drain()
+                elif upper == "STARTTLS":
+                    if not self.tls_context:
+                        send("454 4.7.0 TLS not available")
+                        await writer.drain()
+                    elif tls_active:
+                        send("454 4.7.0 TLS already active")
+                        await writer.drain()
+                    else:
+                        send("220 2.0.0 Ready to start TLS")
+                        await writer.drain()
+                        await writer.start_tls(self.tls_context)
+                        tls_active = True
+                        mail_from = ""
+                        rcpts = []
                 elif upper.startswith("MAIL FROM:"):
+                    if self.require_tls and not tls_active:
+                        send("530 5.7.0 Must issue STARTTLS first")
+                        await writer.drain()
+                        continue
                     mail_from = text.split(":", 1)[1].strip().strip("<>")
                     rcpts = []
                     send("250 2.1.0 OK")

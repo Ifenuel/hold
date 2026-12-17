@@ -108,6 +108,9 @@ def main(argv=None) -> int:
     sg.add_argument("--port", type=int, default=2525)
     sg.add_argument("--upstream", default="", help="host:port of the real mail server to forward clean mail to")
     sg.add_argument("--block-check", action="store_true", help="also block CHECK messages, not only HOLD")
+    sg.add_argument("--tls-cert", default="", help="PEM certificate chain for STARTTLS")
+    sg.add_argument("--tls-key", default="", help="PEM private key for STARTTLS")
+    sg.add_argument("--require-tls", action="store_true", help="reject mail until STARTTLS is active")
     sg.add_argument("--data-dir", default=None)
 
     su = sub.add_parser("guard", help="check a hospital or clinic server for weak spots")
@@ -273,7 +276,9 @@ def main(argv=None) -> int:
                 up_port = int(port_text)
             else:
                 up_host = args.upstream
-        gw = HoldGateway(Hold(args.data_dir), upstream_host=up_host, upstream_port=up_port, block_check=args.block_check)
+        gw = HoldGateway(Hold(args.data_dir), upstream_host=up_host, upstream_port=up_port,
+                         block_check=args.block_check, tls_cert=args.tls_cert, tls_key=args.tls_key,
+                         require_tls=args.require_tls)
         gw.run(args.host, args.port)
         return 0
     if args.cmd == "guard":

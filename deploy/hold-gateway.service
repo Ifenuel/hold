@@ -5,7 +5,7 @@ After=network.target
 [Service]
 WorkingDirectory=/opt/hold
 EnvironmentFile=-/opt/hold/.env
-ExecStart=/opt/hold/.venv/bin/python -m hold.cli gateway --host 0.0.0.0 --port 2525 --upstream 127.0.0.1:25 --data-dir /var/lib/hold
+ExecStart=/opt/hold/.venv/bin/python -m hold.cli gateway --host 0.0.0.0 --port 2525 --upstream 127.0.0.1:25 --tls-cert /etc/hold/tls/fullchain.pem --tls-key /etc/hold/tls/privkey.pem --require-tls --data-dir /var/lib/hold
 Restart=always
 RestartSec=3
 

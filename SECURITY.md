@@ -47,7 +47,7 @@ Include the affected page or command, the steps to reproduce the issue, the impa
 - Static file serving stays inside the static folder to stop path traversal.
 - Link and image fetchers block localhost, private network ranges, link-local addresses and non-standard ports to reduce server-side request forgery risk.
 - The Docker Compose service runs as an unprivileged user, drops Linux capabilities, uses a read-only root filesystem with a small temporary filesystem and keeps database data in a named volume. Startup stops if required secrets are missing.
-- The SMTP gateway binds to the configured address. Expose only the mail port on a private network or behind a mail server or TLS proxy. The gateway has no STARTTLS of its own; terminate TLS at the proxy or mail server.
+- The SMTP gateway binds to the configured address. Give it a certificate and key and use `--require-tls` so clients must upgrade with STARTTLS. Without TLS, expose only the mail port on a private network or behind a mail server or TLS proxy.
 - Run the web app behind HTTPS. Set `HOLD_PLATFORM_COOKIE_SECURE=1` and `HOLD_PLATFORM_TRUST_PROXY=1` when a TLS reverse proxy sets forwarded headers.
 
 ## Safe deployment checklist

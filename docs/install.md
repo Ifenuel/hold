@@ -37,6 +37,20 @@ The first admin account is created during setup. An admin adds every other staff
 4. Point your domain at the server, add TLS at the proxy, and give staff the `/team` address.
 5. The platform backend in `platform/` is the self-hosted API for devices, policies and alerts. Its own steps are in `platform/README.md`.
 
+## Mail gateway with STARTTLS
+
+Use this when you want Hold to block risky mail before it reaches your mail server.
+
+1. On a Debian or Ubuntu server, run `sudo ./scripts/install-server.sh` from the Hold folder.
+2. Copy your domain certificate and key to `/etc/hold/tls/fullchain.pem` and `/etc/hold/tls/privkey.pem`.
+3. Check the service file uses those paths and `--require-tls`.
+4. Start the gateway: `sudo systemctl enable --now hold-gateway.service`.
+5. Open port 2525 only to your mail server or mail routing service.
+6. Point your domain MX record to the server and forward port 25 to 2525, or set a routing rule in Gmail or Microsoft 365.
+7. Send a test email. Clean mail should arrive. A HOLD email should be rejected with code 550.
+
+Check the gateway log with `sudo journalctl -u hold-gateway -f`.
+
 ## Costs and limits
 
 The free test limit is 25 checks a day per workspace or visitor. Limits reset at midnight UTC. Paid use is by invoice and signed licence key.

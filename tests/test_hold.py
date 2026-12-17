@@ -620,6 +620,60 @@ def test_gateway_blocks_risky_and_passes_clean(tmp_path):
     loop.call_soon_threadsafe(loop.stop)
 
 
+def test_gateway_starttls_and_require_tls(tmp_path):
+    import asyncio
+    import smtplib
+    import ssl
+    import subprocess
+    import threading
+    from hold.gateway import HoldGateway
+
+    cert = tmp_path / "cert.pem"
+    key = tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                    "-keyout", str(key), "-out", str(cert), "-days", "1",
+                    "-subj", "/CN=localhost"], check=True, capture_output=True)
+    h = Hold(tmp_path / "data", online=False)
+    gw = HoldGateway(h, tls_cert=str(cert), tls_key=str(key), require_tls=True)
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    state = {}
+
+    def run():
+        asyncio.set_event_loop(loop)
+
+        async def boot():
+            state["server"] = await gw.start("127.0.0.1", 0)
+            state["port"] = state["server"].sockets[0].getsockname()[1]
+            ready.set()
+            async with state["server"]:
+                await state["server"].serve_forever()
+
+        try:
+            loop.run_until_complete(boot())
+        except Exception:
+            pass
+
+    threading.Thread(target=run, daemon=True).start()
+    assert ready.wait(5), "gateway did not start"
+    port = state["port"]
+    good = (
+        b"From: Ada <ada@clinic.example>\r\nTo: a@clinic.example\r\nSubject: Meeting\r\n"
+        b"Message-ID: <m3@clinic.example>\r\n\r\nWe meet at 10 in the front office.\r\n"
+    )
+    with smtplib.SMTP("127.0.0.1", port, timeout=15) as s:
+        s.ehlo()
+        assert "starttls" in s.esmtp_features
+        with pytest.raises(smtplib.SMTPSenderRefused) as err:
+            s.sendmail("ada@clinic.example", ["a@clinic.example"], good)
+        assert err.value.smtp_code == 530
+        s.starttls(context=ssl._create_unverified_context())
+        s.ehlo()
+        s.sendmail("ada@clinic.example", ["a@clinic.example"], good)
+    assert gw.stats.seen == 1 and gw.stats.passed == 1
+    loop.call_soon_threadsafe(loop.stop)
+
+
 def test_gateway_stress_many_messages(tmp_path, monkeypatch):
     import hold.licence as _lic
     monkeypatch.setattr(_lic, "daily_limit", lambda *a, **k: 1000)
