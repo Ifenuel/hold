@@ -501,9 +501,10 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         org_id = hold.case_org(case_id)
         sender = (report.get("email") or {})
         trusted = hold.is_trusted_sender(org_id or "public", sender.get("from_addr", ""), sender.get("from_domain", ""))
+        ml_now = hold.ml_status(org_id or "public")
         return templates.TemplateResponse(request, "report.html",
                                           _ctx(request, r=report, case_id=case_id, msg=msg,
-                                               trusted_sender=trusted, case_org_id=org_id))
+                                               trusted_sender=trusted, case_org_id=org_id, ml_status=ml_now))
 
     @app.post("/case/{case_id}/legitimate")
     def case_legitimate(request: Request, case_id: str, csrf_token: str = Form("")):
@@ -529,9 +530,42 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not from_addr or "@" not in from_addr:
             return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Hold could not read the sender address.")), status_code=303)
         hold.trust_sender(org_id or "public", from_addr, "", (actor or {}).get("email", "") or "public")
+        learned = hold.feedback(case_id, 0, scope=org_id or "public")
         if actor and org_id and actor.get("org_id") == org_id:
             _audit(actor, "sender.trusted", from_addr, {"case_id": case_id}, request)
-        return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Sender saved. Hold will not flag this sender again.")), status_code=303)
+            _audit(actor, "case.feedback", case_id, {"label": "legitimate", "model_ready": bool(learned.get("ready")), "examples": learned.get("examples", 0)}, request)
+        return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Sender saved. Hold will not flag this sender again. Feedback saved for the learned model.")), status_code=303)
+
+    @app.post("/case/{case_id}/feedback")
+    def case_feedback(request: Request, case_id: str, label: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        if not _case_allowed(request, case_id):
+            raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+        report = hold.case(case_id)
+        if not report:
+            raise HTTPException(404, "Case not found.")
+        org_id = hold.case_org(case_id)
+        actor = _team_actor(request)
+        if org_id:
+            if not actor or actor["org_id"] != org_id:
+                raise HTTPException(403, "Sign in to the team workspace that owns this case.")
+            try:
+                team.require_write(actor)
+            except TeamError as exc:
+                return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus(str(exc))), status_code=303)
+        value = (label or "").strip().lower()
+        if value not in ("phishing", "legitimate", "phish", "legit"):
+            return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus("Choose phishing or legitimate.")), status_code=303)
+        result = hold.feedback(case_id, 1 if value in ("phishing", "phish") else 0, scope=org_id or "public")
+        if actor and org_id and actor.get("org_id") == org_id:
+            _audit(actor, "case.feedback", case_id, {"label": result.get("label"), "model_ready": bool(result.get("ready")), "examples": result.get("examples", 0)}, request)
+        if result.get("ready"):
+            msg = "Feedback saved. The learned model now uses %d labels in this workspace." % int(result.get("examples") or 0)
+        else:
+            msg = "Feedback saved. Hold needs more labels before the learned model starts (%d so far)." % int(result.get("examples") or 0)
+        return RedirectResponse("/case/%s?msg=%s" % (case_id, quote_plus(msg)), status_code=303)
 
     @app.get("/case/{case_id}/evidence.pdf")
     def case_pdf(request: Request, case_id: str):
@@ -1455,7 +1489,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             "watch.removed": "Watch removed", "watch.run": "Watch run",
             "alerts.read": "Alert marked read", "alerts.read_all": "All alerts marked read",
             "settings.updated": "Alert settings changed", "sender.trusted": "Sender marked legitimate",
-            "evidence.exported": "Case file exported",
+            "case.feedback": "Case feedback saved", "evidence.exported": "Case file exported",
         }
         for e in events:
             e["action_label"] = labels.get(e.get("action", ""), e.get("action", "").replace(".", " ").capitalize())
@@ -1538,7 +1572,8 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             "watch.removed": "Watch removed", "watch.run": "Watch run",
             "alerts.read": "Alert marked read", "alerts.read_all": "All alerts marked read",
             "settings.updated": "Alert settings changed", "settings.test_alert": "Test alert sent",
-            "sender.trusted": "Sender marked legitimate", "evidence.exported": "Case file exported",
+            "sender.trusted": "Sender marked legitimate", "case.feedback": "Case feedback saved",
+            "evidence.exported": "Case file exported",
             "backup.created": "Backup created", "backup.restored": "Backup restored", "audit.exported": "Audit log exported",
         }
         action = (action or "").strip()[:40]

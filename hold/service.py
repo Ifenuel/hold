@@ -8,12 +8,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import config
+from . import ml
 from .engine import analyze
 from .evidence import CustodyLog, now_iso, verify_entries
 from .pdf import build_pdf
 from .recall import build_recall_letter
-from .store import (add_supplier, add_trusted_sender, consume_daily_check, delete_supplier, get_case, get_case_org, get_case_record,
-                     is_trusted_sender, list_calls, list_cases, count_cases, list_suppliers, list_trusted_senders, log_call, save_case)
+from .store import (add_ml_feedback, add_supplier, add_trusted_sender, consume_daily_check, delete_supplier, get_case, get_case_org,
+                     get_case_record, get_ml_model, is_trusted_sender, list_calls, list_cases, list_ml_feedback, count_cases,
+                     list_suppliers, list_trusted_senders, log_call, save_case, save_ml_model)
 from . import licence
 
 
@@ -91,6 +93,35 @@ class Hold:
     def trusted_senders(self, scope: str) -> list[dict]:
         return list_trusted_senders(self.db_path, scope)
 
+    def feedback(self, case_id: str, label: int, scope: str = "public") -> dict:
+        """Save one phishing or legitimate label and retrain this scope's model."""
+        report = self.case(case_id)
+        if not report:
+            raise ValueError("Case not found.")
+        scope = (scope or "public").strip() or "public"
+        features = ml.extract_features(report)
+        saved = add_ml_feedback(self.db_path, scope, case_id, 1 if int(label) else 0, features,
+                                str(report.get("verdict") or ""))
+        rows = list_ml_feedback(self.db_path, scope)
+        samples = [(row.get("features") or {}, int(row.get("label") or 0)) for row in rows]
+        model = ml.train_model(samples)
+        save_ml_model(self.db_path, scope, model)
+        summary = ml.model_summary(model)
+        summary["saved"] = True
+        summary["case_id"] = case_id
+        summary["label"] = "phishing" if int(label) else "legitimate"
+        summary["feedback_rows"] = len(rows)
+        summary["saved_at"] = saved.get("created_at")
+        return summary
+
+    def ml_status(self, scope: str = "public") -> dict:
+        scope = (scope or "public").strip() or "public"
+        model = get_ml_model(self.db_path, scope)
+        summary = ml.model_summary(model)
+        summary["feedback_rows"] = len(list_ml_feedback(self.db_path, scope))
+        summary["scope"] = scope
+        return summary
+
     def case_dir(self, case_id: str) -> Path:
         return self.data_dir / "cases" / case_id
 
@@ -116,6 +147,8 @@ class Hold:
 
         suppliers = (self.suppliers(org_id) if org_id else []) + list(extra_suppliers or [])
         report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename, password=password)
+        scope = org_id or "public"
+        report = ml.apply_model(report, get_ml_model(self.db_path, scope), scope=scope)
         report["case_id"] = case_id
         trusted = is_trusted_sender(self.db_path, org_id or "public",
                                     (report.get("email") or {}).get("from_addr", ""),

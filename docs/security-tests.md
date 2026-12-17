@@ -6,7 +6,7 @@ This file shows what Hold checks, what the automated tests cover and where the r
 - **Partly tested:** Hold covers one part of the attack, or the test used a safe sample.
 - **Outside Hold:** Hold does not claim to stop this attack.
 
-Last full test run: 16 December 2026. **123 automated tests pass** in `tests/test_hold.py`, **8 platform API tests pass**, **17 Java tests pass** for Hold Phone Guard and the Android platform agent has its own JVM unit tests. The hosted app was also checked by hand.
+Last full test run: 17 December 2026. **154 automated tests pass** (149 in `tests/test_hold.py` and 5 in `tests/test_ml.py`), **8 platform API tests pass**, **17 Java tests pass** for Hold Phone Guard and the Android platform agent has its own JVM unit tests. The hosted app was also checked by hand.
 
 ## Real-data results
 
@@ -17,6 +17,16 @@ I ran Hold on **118 real phishing emails** from the public PhishingPot dataset w
 - **3 came back OK.** Those three had only an expired or missing DKIM result and no failed sender check, link mismatch or payment demand.
 
 Two real legitimate emails, a LinkedIn new-device notice and a Polaris Bank security newsletter, came back **OK with 0 flags**.
+
+I also tested the learned model on a held-out split with network checks off. Training used 100 PhishingPot emails and 140 SpamAssassin easy-ham emails; testing used 18 unseen PhishingPot emails and 60 unseen easy-ham emails.
+
+- Unseen phishing, before the model: 14 CHECK, 1 HOLD, 3 OK.
+- Unseen phishing, after the model: 14 CHECK, 2 HOLD, 2 OK.
+- Unseen easy-ham, before the model: 16 OK, 42 CHECK, 2 HOLD.
+- Unseen easy-ham, after the model: 34 OK, 24 CHECK, 2 HOLD.
+- The LinkedIn new-device notice and Polaris Bank newsletter stayed OK with 0 flags before and after.
+
+This is a small offline test on older public mail. The live model learns only from feedback labels in each workspace. I have not measured it on a large live customer mailbox, so I do not claim a general accuracy rate.
 
 I also tested live behaviour with real files and links: a fake `.pdf` link to an HTML installer, a link that says `Offer letter.pdf` but opens a plain page, a locked PDF with JavaScript and the password in the email, a clean locked PDF, a locked PDF with an unknown password, a locked Office file with a macro, clean and fake images, and real legitimate PDF files.
 
@@ -51,7 +61,7 @@ I also tested live behaviour with real files and links: a fake `.pdf` link to an
 | Supply chain | Flags outside Office templates and macro links, watches domains for lookalikes, checks DMARC and domain age, and compares supplier accounts. | **Partly tested.** Hold does not audit vendor source code or cloud accounts. |
 | Server weak spots | The server guard checks SSH settings, open ports, firewall, empty passwords, world-writable files, risky cron jobs, data folder permissions, backup age, disk space and pending updates. `hold kit net` checks common open ports on a private network and writes a custody log. | **Partly tested.** Read-only report with exact fix steps; it does not exploit or patch the server or log in to devices. |
 | Credential abuse, privilege escalation and sessions | Team accounts use salted password hashes, login errors do not reveal whether an email exists, roles limit writes, API calls need a key, organisations are isolated, cookies are HTTP-only and SameSite=Lax, and logout clears the cookie. | **Tested for role isolation and access checks.** No built-in MFA or high-volume login lockout; put internet-facing deployments behind a reverse proxy with rate limiting. |
-| Machine-written phishing | Uses checks that do not rely on bad grammar: sender authentication, link destination, account change, saved supplier account, reply header checks, brand mimicry and attachment bytes. Adds writing-style cues as a hint only. | **Partly tested.** Style cues are not proof and never change the verdict by themselves. No trained detection model. |
+| Machine-written phishing | Uses checks that do not rely on bad grammar: sender authentication, link destination, account change, saved supplier account, reply header checks, brand mimicry and attachment bytes. Adds writing-style cues as a hint only. A sparse logistic regression model learns from workspace phishing and legitimate feedback labels, changes the score by at most +10 or -8, never removes a rule finding, and cannot lower a score with a high-risk finding. | **Tested in unit tests and a held-out offline split.** The model needs 8 labels with at least 2 per class. It is not tested on a large live customer mailbox. Style cues are not proof and never change the verdict by themselves. |
 
 ## Limits and things Hold cannot do
 
@@ -72,7 +82,7 @@ I also tested live behaviour with real files and links: a fake `.pdf` link to an
 ## How to run the tests
 
 ```bash
-python3 -m pytest -q tests/test_hold.py
+python3 -m pytest -q tests/test_hold.py tests/test_ml.py
 PYTHONPATH=platform:. python3 -m pytest -q tests platform/tests/test_platform.py
 python3 -m hold.cli scan suspicious.pdf --password "the-password"
 python3 -m hold.cli scan disk.img

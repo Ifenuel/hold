@@ -206,3 +206,11 @@ footer{margin-top:72px;border-top:1px solid var(--line);padding:26px 0 36px;colo
 footer .wrap{display:flex;justify-content:space-between;gap:18px;flex-wrap:wrap}
 
 :focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+/* Learned model panel on report pages */
+.ml-panel { margin-top: 16px; padding: 16px 18px; border: 1px solid var(--line, #dbe4f0); border-radius: 16px; background: #f7faff; }
+.ml-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.ml-badge { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 999px; background: #e8f0ff; color: #1d4ed8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; letter-spacing: .06em; }
+.ml-copy { margin: 6px 0; color: #243044; font-size: 14px; line-height: 1.55; }
+.ml-note { margin: 8px 0 0; color: #5b677a; font-size: 12.5px; line-height: 1.5; }
+.ml-features { margin: 4px 0 8px; padding-left: 18px; color: #243044; font-size: 13.5px; line-height: 1.55; }

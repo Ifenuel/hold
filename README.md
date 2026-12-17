@@ -58,6 +58,16 @@ Hold reads the full message headers and checks the real sender, not only the dis
 - **Security page:** `/team/security` in the workspace shows the loaded YARA-X and Sigma engines, the active rules and a paginated list of security events. The trail records sign-in, sign-out, member changes, API key create and revoke, supplier add, remove and call log, watch add, remove and run, alert reads, settings changes, trusted senders, workspace creation and case exports.
 - **Signature and rule update:** rules live in `hold/rules/yara/` and `hold/rules/sigma/` as readable files. You can add a YARA-X or Sigma rule without changing Python code.
 
+### Learning from your feedback
+
+- Every email report has two feedback buttons: **This was phishing — teach Hold** and **This is legitimate — remember this sender**. The legitimate button also trusts that sender in the workspace, so future routine mail from them is not flagged.
+- A label can be corrected on the same case. Each workspace has its own model and its own labels. Another workspace cannot see them.
+- Hold trains a small sparse logistic regression model from your labels. It learns from rule findings, link and payment signals, attachment types and short hashes of wording and word pairs. It never sends your email or labels to a third party and does not store raw body text in the model.
+- Hold needs at least **8 labels** in that workspace, with at least 2 phishing and 2 legitimate labels, before the model starts. Each new label retrains it.
+- The model can add up to **10 points** or lower the score by up to **8 points**. It never removes a rule finding and never lowers a score when a high-risk finding exists.
+- A positive nudge needs an existing rule score of at least 10, or a model probability of 98% or higher. This stops the model from inventing a warning from zero evidence.
+- The report page shows the model probability, score change, label counts and the patterns that moved the score.
+
 ### Phone messages and Android guard
 
 - The `/message` page and `python -m hold.cli message` check pasted SMS or call transcripts for requests for a code or PIN, remote control apps, urgent transfers, gift cards, crypto promises, bank impersonation, prize bait and short links.
@@ -136,6 +146,8 @@ Run steps and connector requirements are in [platform/README.md](platform/README
 ## Real results
 
 I ran Hold on **118 real phishing emails** from the public PhishingPot dataset with live DNS and RDAP checks on. **86 came back HOLD, 29 came back CHECK and 3 came back OK.** The three OK messages had only a weak or missing DKIM result and no failed sender check, link mismatch or payment demand. Two real legitimate emails, a LinkedIn new-device notice and a Polaris Bank security newsletter, came back **OK with 0 flags**.
+
+I tested the learned model on a held-out split with network checks off. I trained it on 100 PhishingPot emails and 140 SpamAssassin easy-ham emails, then tested it on 18 unseen PhishingPot emails and 60 unseen easy-ham emails. Before the model, 15 of 18 unseen phishing emails came back CHECK or HOLD (14 CHECK, 1 HOLD) and 3 came back OK. After the model, 16 of 18 came back CHECK or HOLD (14 CHECK, 2 HOLD) and 2 came back OK. On the 60 unseen legitimate easy-ham emails, OK rose from 16 to 34 and CHECK fell from 42 to 24; HOLD stayed at 2. The LinkedIn new-device notice and Polaris Bank newsletter stayed OK with 0 flags before and after. This is a small offline test on older public mail, so I do not claim a general accuracy rate. In the live app the model learns only from labels in that workspace.
 
 I also tested live behaviour with real files and links: a fake `.pdf` link to an HTML installer, a link that says `Offer letter.pdf` but opens a plain page, a locked PDF with JavaScript and the password in the email, a clean locked PDF, a locked PDF with an unknown password, a locked Office file with a macro, clean and fake images, and real legitimate PDFs. The automated suite covers the rest.
 

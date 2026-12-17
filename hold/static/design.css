@@ -250,7 +250,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
 .ft-col h4{font-family:var(--mono);font-size:12px;font-weight:500;letter-spacing:.12em;color:#8A8A8A;margin:0 0 14px;text-transform:uppercase;line-height:1.4}
 .ft-col a{display:block;color:#D4D4D4;font-size:14px;line-height:1.4;padding:6px 0;min-height:36px;transition:color .15s}
 .ft-col a:hover{color:#fff}
-.ft-giant{height:clamp(72px,14.4vw,209px);margin:calc(16px + 6.8vw) auto 0;max-width:1312px;overflow:hidden;font-family:var(--display);font-weight:800;font-size:clamp(140px,24vw,340px);line-height:.72;letter-spacing:-.07em;color:#1B2DFF;white-space:nowrap;user-select:none;pointer-events:none}
+.ft-giant{height:clamp(72px,14.4vw,209px);margin:calc(16px + 6.8vw) auto 0;max-width:1312px;overflow:hidden;font-family:var(--display);font-weight:800;font-size:clamp(140px,24vw,340px);line-height:.72;letter-spacing:-.07em;color:#4A5CFF;white-space:nowrap;user-select:none;pointer-events:none}
 @media(max-width:900px){.ft-in{flex-direction:column}.ft-cols{flex-wrap:wrap;gap:48px}}
 @media(max-width:640px){
   .site-footer{padding:56px 20px 0;margin-top:56px}

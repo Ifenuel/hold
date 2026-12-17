@@ -56,6 +56,22 @@ CREATE TABLE IF NOT EXISTS daily_checks (
     used INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (subject, day)
 );
+CREATE TABLE IF NOT EXISTS ml_feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL DEFAULT 'public',
+    case_id TEXT NOT NULL,
+    label INTEGER NOT NULL,
+    features TEXT NOT NULL,
+    verdict_at_review TEXT DEFAULT '',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(scope, case_id)
+);
+CREATE TABLE IF NOT EXISTS ml_models (
+    scope TEXT PRIMARY KEY,
+    model TEXT NOT NULL,
+    examples INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -63,7 +79,7 @@ def _pg_url() -> str:
     return (os.environ.get("HOLD_DB_URL", "") or os.environ.get("HOLD_VAULT_DB_URL", "")).strip()
 
 
-_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders|daily_checks"
+_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders|daily_checks|ml_feedback|ml_models"
 _APP_TABLE_RE = re.compile(r"\b(FROM|INTO|UPDATE|JOIN)\s+(" + _APP_TABLES + r")\b", re.I)
 
 
@@ -200,6 +216,17 @@ def _pg_init_schema(con):
                 """CREATE TABLE IF NOT EXISTS daily_checks (
                     subject TEXT NOT NULL, day TEXT NOT NULL, used INTEGER NOT NULL DEFAULT 0,
                     PRIMARY KEY (subject, day))"""
+            )
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS ml_feedback (
+                    id SERIAL PRIMARY KEY, scope TEXT NOT NULL DEFAULT 'public', case_id TEXT NOT NULL,
+                    label INTEGER NOT NULL, features TEXT NOT NULL, verdict_at_review TEXT DEFAULT '',
+                    created_at TIMESTAMPTZ DEFAULT now(), UNIQUE(scope, case_id))"""
+            )
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS ml_models (
+                    scope TEXT PRIMARY KEY, model TEXT NOT NULL, examples INTEGER NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMPTZ DEFAULT now())"""
             )
             con.commit()
         except Exception:
@@ -607,3 +634,124 @@ def consume_daily_check(db_path: Path, subject: str, limit: int, day: str | None
         return bool(cur.rowcount), used if cur.rowcount else used
     finally:
         con.close()
+
+
+# --- learned pattern layer feedback and model storage ---
+
+def add_ml_feedback(db_path: Path, scope: str, case_id: str, label: int, features: dict,
+                    verdict_at_review: str = "") -> dict:
+    scope = (scope or "public").strip() or "public"
+    label = 1 if int(label) else 0
+    payload = json.dumps(features or {}, sort_keys=True, separators=(",", ":"))
+    vals = (scope, case_id, label, payload, verdict_at_review or "")
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        cur.execute(
+            "INSERT INTO ml_feedback (scope, case_id, label, features, verdict_at_review) "
+            "VALUES (%s,%s,%s,%s,%s) ON CONFLICT (scope, case_id) DO UPDATE SET "
+            "label=EXCLUDED.label, features=EXCLUDED.features, verdict_at_review=EXCLUDED.verdict_at_review, "
+            "created_at=now() RETURNING *",
+            vals,
+        )
+        row = cur.fetchone()
+        cols = [d[0] for d in cur.description]
+        con.commit()
+        cur.close()
+        con.close()
+        out = dict(zip(cols, row))
+        out["features"] = json.loads(out.get("features") or "{}")
+        return out
+    con = connect(db_path)
+    con.execute(
+        "INSERT INTO ml_feedback (scope, case_id, label, features, verdict_at_review) VALUES (?,?,?,?,?) "
+        "ON CONFLICT(scope, case_id) DO UPDATE SET label=excluded.label, features=excluded.features, "
+        "verdict_at_review=excluded.verdict_at_review, created_at=CURRENT_TIMESTAMP",
+        vals,
+    )
+    con.commit()
+    row = con.execute("SELECT * FROM ml_feedback WHERE scope=? AND case_id=?", (scope, case_id)).fetchone()
+    con.close()
+    out = dict(row)
+    out["features"] = json.loads(out.get("features") or "{}")
+    return out
+
+
+def list_ml_feedback(db_path: Path, scope: str, limit: int = 4000) -> list[dict]:
+    scope = (scope or "public").strip() or "public"
+    limit = max(1, min(int(limit or 4000), 4000))
+    if _pg_url():
+        import psycopg2.extras
+
+        con = _pg()
+        cur = con.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT case_id, label, features, verdict_at_review, created_at FROM ml_feedback "
+                    "WHERE scope=%s ORDER BY id DESC LIMIT %s", (scope, limit))
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        con.close()
+    else:
+        con = connect(db_path)
+        rows = [dict(r) for r in con.execute(
+            "SELECT case_id, label, features, verdict_at_review, created_at FROM ml_feedback "
+            "WHERE scope=? ORDER BY id DESC LIMIT ?", (scope, limit)).fetchall()]
+        con.close()
+    for row in rows:
+        try:
+            row["features"] = json.loads(row.get("features") or "{}")
+        except Exception:
+            row["features"] = {}
+        row["label"] = int(row.get("label") or 0)
+    rows.reverse()
+    return rows
+
+
+def save_ml_model(db_path: Path, scope: str, model: dict) -> None:
+    scope = (scope or "public").strip() or "public"
+    payload = json.dumps(model or {}, separators=(",", ":"))
+    examples = int((model or {}).get("examples") or 0)
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        cur.execute(
+            "INSERT INTO ml_models (scope, model, examples, updated_at) VALUES (%s,%s,%s,now()) "
+            "ON CONFLICT (scope) DO UPDATE SET model=EXCLUDED.model, examples=EXCLUDED.examples, updated_at=now()",
+            (scope, payload, examples),
+        )
+        con.commit()
+        cur.close()
+        con.close()
+        return
+    con = connect(db_path)
+    con.execute(
+        "INSERT INTO ml_models (scope, model, examples, updated_at) VALUES (?,?,?,CURRENT_TIMESTAMP) "
+        "ON CONFLICT(scope) DO UPDATE SET model=excluded.model, examples=excluded.examples, updated_at=CURRENT_TIMESTAMP",
+        (scope, payload, examples),
+    )
+    con.commit()
+    con.close()
+
+
+def get_ml_model(db_path: Path, scope: str) -> dict | None:
+    scope = (scope or "public").strip() or "public"
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        cur.execute("SELECT model FROM ml_models WHERE scope=%s", (scope,))
+        row = cur.fetchone()
+        cur.close()
+        con.close()
+        raw = row[0] if row else None
+    else:
+        con = connect(db_path)
+        row = con.execute("SELECT model FROM ml_models WHERE scope=?", (scope,)).fetchone()
+        con.close()
+        raw = row["model"] if row else None
+    if not raw:
+        return None
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return json.loads(raw)
+    except Exception:
+        return None
