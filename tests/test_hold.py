@@ -554,6 +554,8 @@ def test_kit_scan(tmp_path):
     assert rep["counts"]["ransom_note"] == 1 and rep["counts"]["ransom_extension"] == 1
     assert rep["counts"]["plaintext_patient_file"] >= 1
     assert rep["custody_valid"]["ok"] is True
+    assert rep["recovery"]["confidence"] == "low" and rep["recovery"]["encrypted_files"] == 1
+    assert rep["recovery"]["intact_files"] >= 2
     assert (out / "kit-report.pdf").read_bytes()[:4] == b"%PDF"
 
 
@@ -2787,7 +2789,7 @@ def test_mailbox_watch_all_scope_checks_old_mail_in_batches(tmp_path):
     team = Team(tmp_path / "mailall", b"a" * 32)
     org, owner = team.create_org("All Mail Co", "Owner", "owner@allmail.co", "strongpass1")
     hold = Hold(tmp_path / "mailall", online=False)
-    team.add_mailbox_watch(owner, "Old inbox", "imap.gmail.com", 993, "owner@gmail.com", "app-password", scope="all")
+    team.add_mailbox_watch(owner, "Old inbox", "imap.gmail.com", 993, "owner@gmail.com", "abcdefghijklmnop", scope="all")
     w = team.watch_raw(team.watchers(org["id"])[0]["id"])
     assert w["config_data"]["scope"] == "all"
     raw_mail = raw("real-payment-lure.eml")

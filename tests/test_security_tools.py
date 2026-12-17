@@ -311,3 +311,152 @@ def test_ios_gmail_connect_auto_check_and_disconnect(tmp_path, monkeypatch):
     r = c.post("/ios/gmail/connect", data={"email": "owner@gmail.com", "app_password": "abcdefghijklmnop", "csrf_token": tok}, follow_redirects=False)
     assert "err=Gmail+sign-in+failed" in r.headers["location"]
     assert c.get("/ios/status").json()["gmail"] is None
+
+
+def test_alert_page_views_archive_delete_audit_and_back(tmp_path, monkeypatch):
+    import hashlib
+    from starlette.testclient import TestClient
+    from hold.team import Team
+    from hold.vault import Vault
+
+    monkeypatch.setenv("HOLD_API_KEY", "master-alerts")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/app")
+    tok = _csrf(r.text)
+    r = c.post("/app/signup", data={"org_name": "Alert Clinic", "name": "Ada", "email": "ada@alertclinic.ng",
+                                    "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    key = Vault(tmp_path).key
+    t = Team(tmp_path, key)
+    actor = t.user_from_session(c.cookies.get("hold_team_session"))
+    ids = [t.add_alert(actor["org_id"], "", "check", "CHECK", "Alert %02d" % i, "Body %02d" % i, deliver=False)["id"]
+           for i in range(1, 13)]
+    page = c.get("/team/alerts").text
+    assert "Alert 12" in page and "Alert 03" in page and "Alert 02" not in page
+    assert "Page 1 of 2" in page and "Next" in page and 'href="/team/alerts?page=2"' in page
+    assert "Mark all read" in page and "data-alert-unread" in page and 'data-alert-card="%s"' % ids[-1] in page
+    assert 'data-back' in page and 'href="/team"' in page
+    # tap-to-read fetch returns JSON and writes an audit record
+    tok = _csrf(page)
+    r = c.post("/team/alerts/read", data={"csrf_token": tok, "alert_id": str(ids[-1]), "page": "1", "view": "all"},
+               headers={"X-Requested-With": "fetch"}, follow_redirects=False)
+    assert r.status_code == 200 and r.json()["ok"] is True and r.json()["unread"] == 11
+    # archive and soft delete keep records and appear in separate tabs
+    r = c.post("/team/alerts/state", data={"csrf_token": tok, "alert_id": str(ids[-1]), "state": "archived", "view": "all"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    assert "Alert 12" not in c.get("/team/alerts").text
+    archived = c.get("/team/alerts?view=archived").text
+    assert "Alert 12" in archived and "Restore" in archived
+    r = c.post("/team/alerts/state", data={"csrf_token": tok, "alert_id": str(ids[-2]), "state": "deleted", "view": "all"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    deleted = c.get("/team/alerts?view=deleted").text
+    assert "Alert 11" in deleted and "Deleted" in deleted
+    row = t._one("SELECT * FROM org_alerts WHERE id=?", (ids[-2],))
+    assert row and row["deleted"] == 1 and row["title"] == "Alert 11"
+    actions = [e["action"] for e in t.events(actor["org_id"], 500)]
+    assert "alerts.read" in actions and "alerts.archived" in actions and "alerts.deleted" in actions
+    # restore from archive
+    r = c.post("/team/alerts/state", data={"csrf_token": tok, "alert_id": str(ids[-1]), "state": "restore", "view": "archived"},
+               follow_redirects=False)
+    assert r.status_code == 303
+    assert "Alert 12" in c.get("/team/alerts").text
+    # back fallback on watch mail goes to watches, not current page
+    p2 = c.get("/team/watches").text
+    assert 'data-back' in p2
+
+
+def test_trusted_sender_management_and_high_risk_not_waived(tmp_path, monkeypatch):
+    from starlette.testclient import TestClient
+    from hold.service import Hold
+
+    monkeypatch.setenv("HOLD_API_KEY", "master-trust")
+    app = create_app(str(tmp_path), online=False)
+    c = TestClient(app)
+    r = c.get("/app")
+    tok = _csrf(r.text)
+    r = c.post("/app/signup", data={"org_name": "Trust Clinic", "name": "Ada", "email": "ada@trustclinic.ng",
+                                    "password": "strongpass1", "csrf_token": tok}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/suppliers").text
+    assert "Trusted staff and supplier senders" in page
+    tok = _csrf(page)
+    r = c.post("/team/trusted/add", data={"csrf_token": tok, "sender": "trustclinic.ng"}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/suppliers").text
+    assert "trustclinic.ng" in page
+    r = c.post("/team/trusted/add", data={"csrf_token": tok, "sender": "doctor@trustclinic.ng"}, follow_redirects=False)
+    assert r.status_code == 303
+    page = c.get("/team/suppliers").text
+    assert "doctor@trustclinic.ng" in page
+
+    h = Hold(tmp_path, online=False)
+    first = h.check(open("demo/real-payout-lure.eml", "rb").read(), "real-payout-lure.eml")
+    h.trust_sender("public", first["email"]["from_addr"])
+    second = h.check(open("demo/real-payout-lure.eml", "rb").read(), "real-payout-lure.eml")
+    assert second["verdict"] == "OK" and second["trusted_sender"]
+    cloud = h.check(open("demo/real-cloud-suspension.eml", "rb").read(), "real-cloud-suspension.eml")
+    h.trust_sender("public", cloud["email"]["from_addr"])
+    third = h.check(open("demo/real-cloud-suspension.eml", "rb").read(), "real-cloud-suspension.eml")
+    assert third["verdict"] == "HOLD" and third["trusted_sender"]
+    assert third["findings"] and all(f["severity"] == "high" for f in third["findings"])
+
+
+def test_gmail_watch_errors_are_clear_and_app_password_checked(tmp_path):
+    from hold.team import Team
+    from hold.watches import friendly_imap_error
+
+    msg = friendly_imap_error("b'[AUTHENTICATIONFAILED] Invalid credentials (Failure)'", "imap.gmail.com")
+    assert "Google app password" in msg and "AUTHENTICATIONFAILED" not in msg and "myaccount.google.com/apppasswords" in msg
+    t = Team(tmp_path, b"k" * 32)
+    org, owner = t.create_org("Mail Clinic", "Owner", "owner@mailclinic.ng", "strongpass1")
+    try:
+        t.add_mailbox_watch(owner, "Gmail", "imap.gmail.com", 993, "owner@gmail.com", "MINAREf%1999", scope="all")
+        raise AssertionError("normal Gmail password should be rejected")
+    except Exception as exc:
+        assert "16 letters" in str(exc) and "myaccount.google.com/apppasswords" in str(exc)
+    made = t.add_mailbox_watch(owner, "Gmail", "imap.gmail.com", 993, "owner@gmail.com", "abcd efgh ijkl mnop", scope="all")
+    row = t.watch_raw(made["id"], org["id"])
+    assert row["config_data"]["password"] == "abcdefghijklmnop"
+    t.update_watch(made["id"], "error", "b'[AUTHENTICATIONFAILED] Invalid credentials (Failure)'")
+    w = t.watchers(org["id"])[0]
+    assert "Google app password" in w["last_message"] and "AUTHENTICATIONFAILED" not in w["last_message"]
+
+
+def test_kit_image_and_private_network_scan(tmp_path):
+    import hashlib
+    import socket
+    from pathlib import Path
+    from hold.kit import image, net_scan
+
+    src = tmp_path / "drive.img"
+    data = (b"Hold evidence block " * 2000) + b"tail"
+    src.write_bytes(data)
+    out = tmp_path / "image-out"
+    rep = image(src, out)
+    assert rep["bytes"] == len(data) and rep["sha256"] == hashlib.sha256(data).hexdigest()
+    assert Path(rep["image"]).read_bytes() == data and Path(rep["image"]).name.startswith("disk-image-")
+    assert rep["custody_valid"]["ok"] is True
+    assert (out / "kit-image.pdf").read_bytes()[:4] == b"%PDF"
+    assert (out / "kit-image.json").exists()
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(2)
+    port = srv.getsockname()[1]
+    try:
+        nout = tmp_path / "net-out"
+        net = net_scan("127.0.0.1/32", nout, ports="%d,65534" % port, timeout=0.2)
+        assert any(o["host"] == "127.0.0.1" and o["port"] == port for o in net["open_ports"])
+        assert net["custody_valid"]["ok"] is True
+        assert (nout / "kit-network.pdf").read_bytes()[:4] == b"%PDF"
+        assert (nout / "kit-network.json").exists()
+    finally:
+        srv.close()
+    try:
+        net_scan("8.8.8.0/24", tmp_path / "bad-net")
+        raise AssertionError("public network scan should be refused")
+    except ValueError as exc:
+        assert "private" in str(exc)

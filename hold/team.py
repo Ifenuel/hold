@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS org_watches (
 CREATE TABLE IF NOT EXISTS org_alerts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, case_id TEXT DEFAULT '', kind TEXT DEFAULT '',
     severity TEXT DEFAULT '', title TEXT NOT NULL, body TEXT DEFAULT '', delivery TEXT DEFAULT '',
-    created_at TEXT NOT NULL, read INTEGER DEFAULT 0
+    created_at TEXT NOT NULL, read INTEGER DEFAULT 0, archived INTEGER DEFAULT 0,
+    archived_at TEXT DEFAULT '', archived_by TEXT DEFAULT '', deleted INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS org_upgrade_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
@@ -88,7 +89,8 @@ PG_SCHEMA = [
     """CREATE TABLE IF NOT EXISTS hold_app.org_alerts (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, case_id TEXT DEFAULT '', kind TEXT DEFAULT '',
         severity TEXT DEFAULT '', title TEXT NOT NULL, body TEXT DEFAULT '', delivery TEXT DEFAULT '',
-        created_at TEXT NOT NULL, read INTEGER DEFAULT 0)""",
+        created_at TEXT NOT NULL, read INTEGER DEFAULT 0, archived INTEGER DEFAULT 0,
+        archived_at TEXT DEFAULT '', archived_by TEXT DEFAULT '', deleted INTEGER DEFAULT 0)""",
     """CREATE TABLE IF NOT EXISTS hold_app.org_upgrade_requests (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, plan TEXT NOT NULL, note TEXT DEFAULT '',
         created_at TEXT NOT NULL, status TEXT DEFAULT 'new')""",
@@ -209,11 +211,19 @@ class Team:
             cur = con.cursor()
             for stmt in PG_SCHEMA:
                 cur.execute(stmt)
+            for col, ddl in (("archived", "INTEGER DEFAULT 0"), ("archived_at", "TEXT DEFAULT ''"),
+                             ("archived_by", "TEXT DEFAULT ''"), ("deleted", "INTEGER DEFAULT 0")):
+                cur.execute("ALTER TABLE hold_app.org_alerts ADD COLUMN IF NOT EXISTS %s %s" % (col, ddl))
             con.commit()
             con.close()
         else:
             con = sqlite3.connect(str(self.db_path), timeout=10)
             con.executescript(SQLITE_SCHEMA)
+            have = {r[1] for r in con.execute("PRAGMA table_info(org_alerts)").fetchall()}
+            for col, ddl in (("archived", "INTEGER DEFAULT 0"), ("archived_at", "TEXT DEFAULT ''"),
+                             ("archived_by", "TEXT DEFAULT ''"), ("deleted", "INTEGER DEFAULT 0")):
+                if col not in have:
+                    con.execute("ALTER TABLE org_alerts ADD COLUMN %s %s" % (col, ddl))
             con.commit()
             con.close()
 
@@ -265,7 +275,7 @@ class Team:
             "(SELECT COUNT(*) FROM org_users WHERE org_users.org_id=orgs.id) AS n_members, "
             "(SELECT COUNT(*) FROM org_watches WHERE org_watches.org_id=orgs.id AND org_watches.active=1) AS n_watches, "
             "(SELECT COUNT(*) FROM org_api_keys WHERE org_api_keys.org_id=orgs.id AND org_api_keys.active=1) AS n_keys, "
-            "(SELECT COUNT(*) FROM org_alerts WHERE org_alerts.org_id=orgs.id AND org_alerts.read=0) AS n_unread "
+            "(SELECT COUNT(*) FROM org_alerts WHERE org_alerts.org_id=orgs.id AND org_alerts.read=0 AND org_alerts.archived=0 AND org_alerts.deleted=0) AS n_unread "
             "FROM orgs WHERE orgs.id=?", (org_id,))
         if not row:
             raise TeamError("Workspace not found.", 404)
@@ -506,6 +516,12 @@ class Team:
             raise TeamError("Type the mail server, username and app password.")
         if int(port or 993) not in (143, 993):
             raise TeamError("Use port 993 for secure IMAP, or 143.")
+        if host.endswith("gmail.com") or host.endswith("googlemail.com"):
+            password = password.replace(" ", "")
+            if len(password) != 16 or not re.match(r"^[A-Za-z0-9]+$", password):
+                raise TeamError("Gmail app passwords are 16 letters and numbers. Create one at myaccount.google.com/apppasswords and paste that 16-letter code. Your normal Gmail password will not work.")
+        if not username or ("@" not in username and host.endswith("gmail.com")):
+            raise TeamError("Gmail needs your full Gmail address as the username, such as you@gmail.com.")
         return self._add_watch(actor, "mailbox", label or username, {
             "host": host, "port": int(port or 993), "username": username, "password": password, "scope": scope,
         })
@@ -531,10 +547,18 @@ class Team:
             except Exception:
                 cfg = {}
             safe = {k: v for k, v in cfg.items() if k != "password"}
+            last_message = r.get("last_message", "")
+            if r.get("kind") == "mailbox" and any(x in (last_message or "").lower() for x in ("authenticationfailed", "invalid credentials", "authentication failed")):
+                host = safe.get("host", "")
+                if "gmail" in (host or "").lower():
+                    last_message = ("Gmail rejected the username or app password. Use a 16-letter Google app password, "
+                                    "not your normal Gmail password. Remove this watch and add it again with a new app password.")
+                else:
+                    last_message = "The mail server rejected the username or app password. Check them and add the watch again."
             out.append({
                 "id": int(r["id"]), "org_id": r["org_id"], "kind": r["kind"], "label": r.get("label", ""),
                 "active": int(r.get("active") or 0), "last_run": r.get("last_run", ""), "last_status": r.get("last_status", ""),
-                "last_message": r.get("last_message", ""), "created_at": r.get("created_at", ""), "config": safe,
+                "last_message": last_message, "created_at": r.get("created_at", ""), "config": safe,
             })
         return out
 
@@ -635,23 +659,76 @@ class Team:
         except Exception as exc:
             return "webhook failed: %s" % str(exc)[:180]
 
-    def alerts(self, org_id: str, limit: int = 50, offset: int = 0) -> list[dict]:
-        return self._all("SELECT * FROM org_alerts WHERE org_id=? ORDER BY id DESC LIMIT ? OFFSET ?", (org_id, int(limit), max(0, int(offset or 0))))
+    def _alert_where(self, org_id: str, view: str = "all") -> tuple[str, tuple]:
+        view = (view or "all").strip().lower()
+        if view == "unread":
+            return "org_id=? AND read=0 AND archived=0 AND deleted=0", (org_id,)
+        if view == "archived":
+            return "org_id=? AND archived=1 AND deleted=0", (org_id,)
+        if view == "deleted":
+            return "org_id=? AND deleted=1", (org_id,)
+        return "org_id=? AND archived=0 AND deleted=0", (org_id,)
 
-    def alerts_count(self, org_id: str) -> int:
-        row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE org_id=?", (org_id,))
+    def alerts(self, org_id: str, limit: int = 50, offset: int = 0, view: str = "all") -> list[dict]:
+        where, params = self._alert_where(org_id, view)
+        return self._all("SELECT * FROM org_alerts WHERE %s ORDER BY id DESC LIMIT ? OFFSET ?" % where,
+                         params + (int(limit), max(0, int(offset or 0))))
+
+    def alerts_count(self, org_id: str, view: str = "all") -> int:
+        where, params = self._alert_where(org_id, view)
+        row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE %s" % where, params)
         return int(row["n"]) if row else 0
+
+    def alert_counts(self, org_id: str) -> dict:
+        row = self._one(
+            "SELECT "
+            "SUM(CASE WHEN archived=0 AND deleted=0 THEN 1 ELSE 0 END) AS all_n, "
+            "SUM(CASE WHEN read=0 AND archived=0 AND deleted=0 THEN 1 ELSE 0 END) AS unread_n, "
+            "SUM(CASE WHEN archived=1 AND deleted=0 THEN 1 ELSE 0 END) AS archived_n, "
+            "SUM(CASE WHEN deleted=1 THEN 1 ELSE 0 END) AS deleted_n "
+            "FROM org_alerts WHERE org_id=?", (org_id,))
+        row = row or {}
+        return {"all": int(row.get("all_n") or 0), "unread": int(row.get("unread_n") or 0),
+                "archived": int(row.get("archived_n") or 0), "deleted": int(row.get("deleted_n") or 0)}
 
     def unread_alerts(self, org_id: str) -> int:
-        row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE org_id=? AND read=0", (org_id,))
+        row = self._one("SELECT COUNT(*) AS n FROM org_alerts WHERE org_id=? AND read=0 AND archived=0 AND deleted=0", (org_id,))
         return int(row["n"]) if row else 0
 
-    def mark_alerts_read(self, actor: dict, alert_id: int | None = None) -> None:
+    def mark_alerts_read(self, actor: dict, alert_id: int | None = None) -> int:
         self.require_write(actor)
         if alert_id:
-            self._write("UPDATE org_alerts SET read=1 WHERE id=? AND org_id=?", (int(alert_id), actor["org_id"]))
+            return self._write("UPDATE org_alerts SET read=1 WHERE id=? AND org_id=? AND archived=0 AND deleted=0",
+                               (int(alert_id), actor["org_id"]))
+        return self._write("UPDATE org_alerts SET read=1 WHERE org_id=? AND read=0 AND archived=0 AND deleted=0",
+                           (actor["org_id"],))
+
+    def set_alert_state(self, actor: dict, alert_id: int, state: str) -> dict:
+        """Archive, soft-delete or restore an alert without losing its record."""
+        self.require_write(actor)
+        row = self._one("SELECT * FROM org_alerts WHERE id=? AND org_id=?", (int(alert_id), actor["org_id"]))
+        if not row:
+            raise TeamError("Alert not found.", 404)
+        now = _now()
+        by = (actor.get("email") or "")[:200]
+        if state == "archived":
+            self._write("UPDATE org_alerts SET archived=1, archived_at=?, archived_by=? WHERE id=? AND org_id=?",
+                        (now, by, int(alert_id), actor["org_id"]))
+        elif state == "deleted":
+            self._write("UPDATE org_alerts SET archived=1, deleted=1, archived_at=?, archived_by=? WHERE id=? AND org_id=?",
+                        (now, by, int(alert_id), actor["org_id"]))
         else:
-            self._write("UPDATE org_alerts SET read=1 WHERE org_id=?", (actor["org_id"],))
+            self._write("UPDATE org_alerts SET archived=0, deleted=0, archived_at='', archived_by='' WHERE id=? AND org_id=?",
+                        (int(alert_id), actor["org_id"]))
+        return row
+
+    def remove_trusted_sender(self, actor: dict, sender_id: int) -> dict:
+        self.require_write(actor)
+        row = self._one("SELECT * FROM trusted_senders WHERE id=? AND scope=?", (int(sender_id), actor["org_id"]))
+        if not row:
+            raise TeamError("Trusted sender not found.", 404)
+        self._write("DELETE FROM trusted_senders WHERE id=? AND scope=?", (int(sender_id), actor["org_id"]))
+        return row
 
     # ------------------------------------------------------------ audit events
     def log_event(self, org_id: str, actor: dict | None, action: str, target: str = "",

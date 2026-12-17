@@ -6,43 +6,97 @@
   <div>
     <div class="wph-eyebrow">What needs attention</div>
     <h1>Alerts</h1>
-    <p class="wph-sub">HOLD and CHECK results from watches, quick checks and API calls appear here.</p>
+    <p class="wph-sub">HOLD and CHECK results from watches, quick checks and API calls appear here. Tap a message to mark it read. Archive or delete hides it from this list, while the record stays in the audit log.</p>
   </div>
-  {% if alerts %}
-  <div class="ws-head-actions">
-    <span class="chip {% if unread_alerts %}CHECK{% else %}OK{% endif %}">{{ unread_alerts }} unread</span>
-    <form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="page" value="{{ page }}"><button class="btn small alert-readall" type="submit">Mark all read</button></form>
-  </div>
+</div>
+
+<div class="alert-toolbar">
+  <nav class="alert-tabs" aria-label="Alert views">
+    <a class="alert-tab{% if view == 'all' %} on{% endif %}" href="/team/alerts">All <span data-alert-total="all">{{ alert_counts.all }}</span></a>
+    <a class="alert-tab{% if view == 'unread' %} on{% endif %}" href="/team/alerts?view=unread">Unread <span data-alert-total="unread">{{ alert_counts.unread }}</span></a>
+    <a class="alert-tab{% if view == 'archived' %} on{% endif %}" href="/team/alerts?view=archived">Archived <span data-alert-total="archived">{{ alert_counts.archived }}</span></a>
+    <a class="alert-tab{% if view == 'deleted' %} on{% endif %}" href="/team/alerts?view=deleted">Deleted <span data-alert-total="deleted">{{ alert_counts.deleted }}</span></a>
+  </nav>
+  {% if alert_counts.unread and view in ('all', 'unread') %}
+  <form method="post" action="/team/alerts/read" class="alert-readall-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="page" value="{{ page }}">
+    <input type="hidden" name="view" value="{{ view }}">
+    <button class="alert-readall" type="submit">Mark all read</button>
+  </form>
   {% endif %}
 </div>
+
 {% if alerts %}
-<div class="team-list alert-list">
+<div class="team-list alert-list" data-alert-list data-csrf="{{ csrf_token }}" data-view="{{ view }}" data-page="{{ page }}">
   {% for a in alerts %}
-  <article class="team-row alert-card{% if not a.read %} unread{% endif %}">
+  <article class="alert-card{% if not a.read %} unread{% endif %}" data-alert-card="{{ a.id }}"{% if not a.read %} data-alert-unread="1" data-read-url="/team/alerts/read"{% endif %}>
     <div class="tr-main">
       <div class="tr-head">
-        <div class="tr-title">{{ a.title }}</div>
+        <div class="tr-title"><span class="alert-dot" aria-hidden="true"></span>{{ a.title }}</div>
         <div class="tr-badges">
           <span class="chip {{ a.severity }}">{{ a.severity }}</span>
-          {% if not a.read %}<span class="chip CHECK">new</span>{% endif %}
+          {% if not a.read and view in ('all', 'unread') %}<span class="chip CHECK alert-new">new</span>{% endif %}
         </div>
       </div>
-      <div class="tr-sub alert-body">{{ a.body }}</div>
+      <div class="alert-body">{{ a.body }}</div>
       <div class="tr-meta">
         <span>{{ (a.created_at|string)[:16]|replace('T', ' ') }} UTC</span>
         <span>{{ a.kind }}</span>
         {% if a.delivery %}<span>{{ a.delivery }}</span>{% endif %}
+        {% if a.archived and view in ('archived', 'deleted') %}<span>{{ 'Deleted' if a.deleted else 'Archived' }}{% if a.archived_by %} by {{ a.archived_by }}{% endif %}{% if a.archived_at %} · {{ (a.archived_at|string)[:16]|replace('T', ' ') }} UTC{% endif %}</span>{% endif %}
       </div>
     </div>
-    <div class="tr-actions">
+    <div class="tr-actions alert-actions">
       {% if a.case_id %}<a class="btn small alert-open" href="/case/{{ a.case_id }}">Open case</a>{% endif %}
-      {% if not a.read %}<form method="post" action="/team/alerts/read"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="alert_id" value="{{ a.id }}"><input type="hidden" name="page" value="{{ page }}"><button class="btn small alert-mark" type="submit">Mark read</button></form>{% endif %}
+      {% if view in ('archived', 'deleted') %}
+      <form method="post" action="/team/alerts/state">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <input type="hidden" name="alert_id" value="{{ a.id }}">
+        <input type="hidden" name="state" value="restore">
+        <input type="hidden" name="page" value="{{ page }}">
+        <input type="hidden" name="view" value="{{ view }}">
+        <button class="btn small alert-mark" type="submit">Restore</button>
+      </form>
+      {% else %}
+        {% if not a.read %}
+        <form method="post" action="/team/alerts/read" class="alert-read-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="alert_id" value="{{ a.id }}">
+          <input type="hidden" name="page" value="{{ page }}">
+          <input type="hidden" name="view" value="{{ view }}">
+          <button class="btn small alert-mark" type="submit">Mark read</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/team/alerts/state" class="alert-state-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="alert_id" value="{{ a.id }}">
+          <input type="hidden" name="state" value="archived">
+          <input type="hidden" name="page" value="{{ page }}">
+          <input type="hidden" name="view" value="{{ view }}">
+          <button class="btn small alert-archive" type="submit">Archive</button>
+        </form>
+        <form method="post" action="/team/alerts/state" class="alert-state-form" data-confirm="Delete this alert? It moves to Deleted and stays in the audit log.">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="alert_id" value="{{ a.id }}">
+          <input type="hidden" name="state" value="deleted">
+          <input type="hidden" name="page" value="{{ page }}">
+          <input type="hidden" name="view" value="{{ view }}">
+          <button class="btn small danger alert-delete" type="submit">Delete</button>
+        </form>
+      {% endif %}
     </div>
   </article>
   {% endfor %}
 </div>
-{{ pager(page, pages, total_alerts, "/team/alerts") }}
+{% set pager_base = "/team/alerts" if view == "all" else "/team/alerts?view=" ~ view %}
+{{ pager(page, pages, total_alerts, pager_base) }}
 {% else %}
-<div class="ws-panel"><p class="wp-sub m-0">No alerts yet. Watches and team checks that return HOLD or CHECK create an alert here.</p></div>
+<div class="ws-panel"><p class="wp-sub m-0">
+  {% if view == 'archived' %}No archived alerts. Archive a message to hide it from the main list. The record is kept in the audit log.
+  {% elif view == 'deleted' %}No deleted alerts. Deleted alerts stay here and in the audit log, so no record is lost.
+  {% elif view == 'unread' %}No unread alerts. You are all caught up.
+  {% else %}No alerts yet. Watches and team checks that return HOLD or CHECK create an alert here.{% endif %}
+</p></div>
 {% endif %}
 {% endblock %}

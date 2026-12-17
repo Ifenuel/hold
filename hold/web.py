@@ -30,7 +30,7 @@ from .service import Hold, DailyLimitError
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import Team, TeamError, PLANS
-from .watches import browse_mailbox, check_mailbox_uid
+from .watches import browse_mailbox, check_mailbox_uid, friendly_imap_error
 
 HERE = Path(__file__).resolve().parent
 DEMO_DIR = HERE.parent / "demo"
@@ -710,9 +710,57 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         rows, page, pages, total_suppliers = _paginate(all_rows, page)
         for s in rows:
             s["calls"] = hold.calls(int(s["id"]), 5)
+        trusted = hold.trusted_senders(actor["org_id"])
         return templates.TemplateResponse(request, "team_suppliers.html",
-                                          _team_ctx(request, actor, suppliers=rows, msg=msg, err=err,
+                                          _team_ctx(request, actor, suppliers=rows, trusted=trusted, msg=msg, err=err,
                                                     page=page, pages=pages, total_suppliers=total_suppliers, outcomes=OUTCOMES))
+
+    @app.post("/team/trusted/add")
+    @app.post("/app/trusted/add")
+    def team_trusted_add(request: Request, sender: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.require_write(actor)
+        except TeamError as exc:
+            return RedirectResponse("/team/suppliers?err=" + quote_plus(str(exc)), status_code=303)
+        val = (sender or "").strip().lower()
+        if "@" in val:
+            if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", val):
+                return RedirectResponse("/team/suppliers?err=" + quote_plus("Type a real email address or company domain."), status_code=303)
+            email, domain = val, ""
+        else:
+            domain = val.lstrip("@").rstrip(".")
+            if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+                return RedirectResponse("/team/suppliers?err=" + quote_plus("Type a real email address like name@company.com or a domain like company.com."), status_code=303)
+            email = ""
+        try:
+            made = hold.trust_sender(actor["org_id"], email=email, domain=domain, created_by=actor.get("email", ""))
+        except Exception as exc:
+            return RedirectResponse("/team/suppliers?err=" + quote_plus("Could not save that trusted sender: " + str(exc)[:120]), status_code=303)
+        _audit(actor, "sender.trusted", email or domain, {"email": email, "domain": domain, "sender_id": (made or {}).get("id")}, request)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Trusted sender saved. Routine checks for this sender are waived; high-risk findings still apply."), status_code=303)
+
+    @app.post("/team/trusted/{sender_id}/delete")
+    @app.post("/app/trusted/{sender_id}/delete")
+    def team_trusted_delete(request: Request, sender_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            row = team.remove_trusted_sender(actor, sender_id)
+        except TeamError as exc:
+            return RedirectResponse("/team/suppliers?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "sender.untrusted", row.get("email") or row.get("domain") or ("sender #%s" % sender_id),
+               {"email": row.get("email", ""), "domain": row.get("domain", "")}, request)
+        return RedirectResponse("/team/suppliers?msg=" + quote_plus("Trusted sender removed."), status_code=303)
 
     @app.get("/suppliers", response_class=HTMLResponse)
     def suppliers_page(request: Request):
@@ -1044,9 +1092,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             try:
                 messages = browse_mailbox(watch)
             except TeamError as exc:
-                err = "Could not open the inbox: " + str(exc)
+                err = "Could not open the inbox. " + str(exc)
             except Exception as exc:
-                err = "Could not open the inbox. Check the server, username and app password. " + str(exc)[:140]
+                err = "Could not open the inbox. " + friendly_imap_error(exc, (watch.get("config_data") or {}).get("host", ""))
         return templates.TemplateResponse(request, "team_watch_mail.html",
                                           _team_ctx(request, actor, watch=safe_watch, messages=messages,
                                                     msg=msg, err=err, case=case))
@@ -1109,38 +1157,85 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
 
     @app.get("/team/alerts", response_class=HTMLResponse)
     @app.get("/app/alerts", response_class=HTMLResponse)
-    def team_alerts_page(request: Request, msg: str = "", err: str = "", page: int = 1):
+    def team_alerts_page(request: Request, msg: str = "", err: str = "", page: int = 1, view: str = "all"):
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        view = (view or "all").strip().lower()
+        if view not in ("all", "unread", "archived", "deleted"):
+            view = "all"
         size = 10
-        total = team.alerts_count(actor["org_id"])
+        counts = team.alert_counts(actor["org_id"])
+        total = counts.get(view, 0)
         pages = max(1, (total + size - 1) // size)
         page = max(1, min(int(page or 1), pages))
-        alerts = team.alerts(actor["org_id"], size, (page - 1) * size)
+        alerts = team.alerts(actor["org_id"], size, (page - 1) * size, view=view)
         return templates.TemplateResponse(request, "team_alerts.html",
                                           _team_ctx(request, actor, alerts=alerts, msg=msg, err=err,
-                                                    page=page, pages=pages, total_alerts=total))
+                                                    page=page, pages=pages, total_alerts=total, view=view,
+                                                    alert_counts=counts))
 
     @app.post("/team/alerts/read")
     @app.post("/app/alerts/read")
-    def team_alerts_read(request: Request, alert_id: str = Form(""), page: int = Form(1), csrf_token: str = Form("")):
+    def team_alerts_read(request: Request, alert_id: str = Form(""), page: int = Form(1),
+                         view: str = Form("all"), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
         actor = _team_actor(request)
         if not actor:
             return RedirectResponse("/team", status_code=303)
+        view = (view or "all").strip().lower()
+        if view not in ("all", "unread", "archived", "deleted"):
+            view = "all"
         unread_before = team.unread_alerts(actor["org_id"])
         try:
-            team.mark_alerts_read(actor, int(alert_id) if alert_id.strip() else None)
+            changed = team.mark_alerts_read(actor, int(alert_id) if alert_id.strip() else None)
         except (TeamError, ValueError) as exc:
+            if request.headers.get("x-requested-with") == "fetch":
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=400, headers=SECURITY_HEADERS)
             return RedirectResponse("/team/alerts?err=" + quote_plus(str(exc)), status_code=303)
         if alert_id.strip():
-            _audit(actor, "alerts.read", "alert #%s" % alert_id, {}, request)
+            _audit(actor, "alerts.read", "alert #%s" % alert_id,
+                   {"alert_id": int(alert_id), "view": view, "changed": changed}, request)
         else:
-            _audit(actor, "alerts.read_all", "all alerts", {"unread_count": unread_before}, request)
+            _audit(actor, "alerts.read_all", "all alerts", {"unread_count": unread_before, "changed": changed}, request)
+        if request.headers.get("x-requested-with") == "fetch":
+            return JSONResponse({"ok": True, "changed": changed, "unread": team.unread_alerts(actor["org_id"])},
+                                headers={**SECURITY_HEADERS, "Cache-Control": "no-store"})
         dest = "/team/alerts?msg=" + quote_plus("Alerts marked as read.")
+        if view != "all":
+            dest += "&view=" + view
+        if int(page or 1) > 1:
+            dest += "&page=%d" % int(page)
+        return RedirectResponse(dest, status_code=303)
+
+    @app.post("/team/alerts/state")
+    @app.post("/app/alerts/state")
+    def team_alerts_state(request: Request, alert_id: str = Form(""), state: str = Form("archived"),
+                          page: int = Form(1), view: str = Form("all"), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        state = (state or "archived").strip().lower()
+        if state not in ("archived", "deleted", "restore"):
+            state = "archived"
+        view = (view or "all").strip().lower()
+        if view not in ("all", "unread", "archived", "deleted"):
+            view = "all"
+        try:
+            row = team.set_alert_state(actor, int(alert_id), state)
+        except (TeamError, ValueError) as exc:
+            return RedirectResponse("/team/alerts?err=" + quote_plus(str(exc)), status_code=303)
+        label = {"archived": "Archived", "deleted": "Deleted", "restore": "Restored"}[state]
+        _audit(actor, "alerts.%s" % state, "alert #%s" % alert_id,
+               {"alert_id": int(alert_id), "title": (row.get("title") or "")[:200], "view": view}, request)
+        dest = "/team/alerts?msg=" + quote_plus("Alert %s. No record was removed; it stays in the audit log." % label.lower())
+        if view != "all":
+            dest += "&view=" + view
         if int(page or 1) > 1:
             dest += "&page=%d" % int(page)
         return RedirectResponse(dest, status_code=303)

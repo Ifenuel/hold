@@ -33,22 +33,71 @@ def _read_header(msg, name: str) -> str:
         return raw
 
 
+def friendly_imap_error(exc, host: str = "") -> str:
+    """Turn an IMAP failure into clear steps a phone user can follow."""
+    raw = str(exc or "")
+    low = raw.lower()
+    h = (host or "").strip().lower()
+    is_gmail = h.endswith("gmail.com") or h.endswith("googlemail.com") or "gmail" in h
+    auth_fail = any(x in low for x in ("authenticationfailed", "invalid credentials", "authentication failed",
+                                        "login failed", "auth failed", "application-specific password",
+                                        "invalid login", "username and password not accepted"))
+    if auth_fail:
+        if is_gmail:
+            return ("Gmail rejected the username or app password. Use a 16-letter Google app password, "
+                    "not your normal Gmail password. Turn on 2-Step Verification, create an app password at "
+                    "myaccount.google.com/apppasswords, then remove this watch and add it again with the new code.")
+        return ("The mail server rejected the username or app password. Check the server, username and app password, "
+                "then remove this watch and add it again.")
+    if any(x in low for x in ("timed out", "timeout", "connection refused", "name or service not known",
+                               "temporary failure in name resolution", "network is unreachable", "nodename nor servname")):
+        return ("Could not reach the mail server at %s. Check the server name and port, and check the phone's "
+                "internet connection." % (h or "the saved address"))
+    if "certificate" in low or "ssl" in low or "tls" in low:
+        return ("The secure connection to the mail server failed. Use port 993 with SSL/TLS for Gmail and most "
+                "mail servers, then try again.")
+    if is_gmail and ("b'[" in raw or "imap" in low):
+        return ("Gmail sign-in failed. Use a 16-letter Google app password, not your normal Gmail password. "
+                "Create one at myaccount.google.com/apppasswords, then remove this watch and add it again.")
+    return "Could not sign in to the mail server. Check the server, port, username and app password."
+
+
 def _connect_imap(cfg: dict):
-    host = cfg.get("host", "")
+    host = (cfg.get("host", "") or "").strip().lower()
     port = int(cfg.get("port", 993))
-    user = cfg.get("username", "")
-    password = cfg.get("password", "")
+    user = (cfg.get("username", "") or "").strip()
+    password = cfg.get("password", "") or ""
     if not host or not user or not password:
         raise TeamError("Mailbox watch is missing the server, username or app password.")
-    if port == 993:
-        conn = imaplib.IMAP4_SSL(host, port, timeout=20)
-    else:
-        conn = imaplib.IMAP4(host, port, timeout=20)
+    is_gmail = host.endswith("gmail.com") or host.endswith("googlemail.com")
+    if is_gmail:
+        # Google shows app passwords in groups of four with spaces. Remove them.
+        password = password.strip().replace(" ", "")
+    try:
+        if port == 993:
+            conn = imaplib.IMAP4_SSL(host, port, timeout=20)
+        else:
+            conn = imaplib.IMAP4(host, port, timeout=20)
+            try:
+                conn.starttls()
+            except Exception:
+                pass
+    except Exception as exc:
+        raise TeamError(friendly_imap_error(exc, host)) from exc
+    try:
+        conn.login(user, password)
+    except imaplib.IMAP4.error as exc:
         try:
-            conn.starttls()
+            conn.logout()
         except Exception:
             pass
-    conn.login(user, password)
+        raise TeamError(friendly_imap_error(exc, host)) from exc
+    except Exception as exc:
+        try:
+            conn.logout()
+        except Exception:
+            pass
+        raise TeamError(friendly_imap_error(exc, host)) from exc
     return conn
 
 

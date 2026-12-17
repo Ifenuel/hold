@@ -90,11 +90,18 @@ def main(argv=None) -> int:
     sw.add_argument("--hold-folder", default="Hold/Hold")
     sw.add_argument("--check-folder", default="Hold/Review")
 
-    sk = sub.add_parser("kit", help="offline first-response scan of one folder or mounted drive")
+    sk = sub.add_parser("kit", help="offline first-response tools: scan files, image a disk, check a private network")
     ksub = sk.add_subparsers(dest="kaction")
     ks = ksub.add_parser("scan")
     ks.add_argument("path")
     ks.add_argument("--out", default="kit-out")
+    ki = ksub.add_parser("image", help="make a read-only raw bit-level disk image with SHA-256 and custody log")
+    ki.add_argument("source")
+    ki.add_argument("--out", default="kit-out")
+    kn = ksub.add_parser("net", help="check a private network for open common ports")
+    kn.add_argument("cidr")
+    kn.add_argument("--out", default="kit-out")
+    kn.add_argument("--ports", default="21,22,23,80,443,445,3389,5900", help="comma-separated ports")
 
     sg = sub.add_parser("gateway", help="run Hold as an SMTP mail gateway that blocks risky mail before delivery")
     sg.add_argument("--host", default="0.0.0.0")
@@ -235,14 +242,26 @@ def main(argv=None) -> int:
             pass
         return 2 if out["hold"] else (1 if out["check"] else 0)
     if args.cmd == "kit":
-        from .kit import scan
+        from .kit import image, net_scan, scan
 
         if args.kaction == "scan":
             rep = scan(args.path, args.out)
             print("Kit scan %s: %d files, verdict %s" % (rep["case_id"], rep["files_scanned"], rep["verdict"]))
+            print("Recovery confidence: %s" % rep["recovery"]["confidence"])
             print("Report: %s/kit-report.pdf and kit-report.json" % args.out)
             return 2 if rep["verdict"] == "HOLD" else (1 if rep["verdict"] == "CHECK" else 0)
-        print("Use: hold kit scan PATH --out OUTDIR")
+        if args.kaction == "image":
+            rep = image(args.source, args.out)
+            print("Disk image %s: %d bytes, sha256 %s" % (rep["case_id"], rep["bytes"], rep["sha256"]))
+            print("Image: %s" % rep["image"])
+            print("Report: %s/kit-image.pdf and kit-image.json" % args.out)
+            return 0
+        if args.kaction == "net":
+            rep = net_scan(args.cidr, args.out, ports=args.ports)
+            print("Network check %s: %d hosts, verdict %s" % (rep["case_id"], rep["hosts_checked"], rep["verdict"]))
+            print("Report: %s/kit-network.pdf and kit-network.json" % args.out)
+            return 2 if rep["verdict"] == "HOLD" else (1 if rep["verdict"] == "CHECK" else 0)
+        print("Use: hold kit scan PATH --out OUTDIR | hold kit image SOURCE --out OUTDIR | hold kit net CIDR --out OUTDIR")
         return 0
     if args.cmd == "gateway":
         from .gateway import HoldGateway

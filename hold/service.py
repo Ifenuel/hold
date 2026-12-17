@@ -125,13 +125,29 @@ class Hold:
             report["trusted_sender"] = trusted
             report["original_verdict"] = report.get("verdict", "")
             report["original_score"] = report.get("score", 0)
-            report["suppressed_findings"] = report.get("findings", [])
-            report["verdict"] = "OK"
-            report["score"] = 0
-            report["findings"] = []
-            report["counts"] = {"high": 0, "medium": 0, "low": 0}
-            report["headline"] = "Trusted sender"
-            report["summary"] = ["You marked this sender as legitimate. Hold will not flag this sender again."]
+            all_findings = report.get("findings", [])
+            kept = [f for f in all_findings if f.get("severity") == "high"]
+            suppressed = [f for f in all_findings if f.get("severity") != "high"]
+            report["suppressed_findings"] = suppressed
+            if kept:
+                # A real mailbox can still be stolen or used for fraud.
+                counts = {"high": len(kept), "medium": 0, "low": 0}
+                report["findings"] = kept
+                report["counts"] = counts
+                report["score"] = sum({"high": 40}.values()) * len(kept)
+                report["verdict"] = "HOLD"
+                report["headline"] = "Trusted sender, high-risk finding"
+                report["summary"] = [
+                    "This sender is on your legitimate list, so routine checks were waived.",
+                    "A high-risk finding still applies. Do not pay or click until you confirm it by phone.",
+                ]
+            else:
+                report["verdict"] = "OK"
+                report["score"] = 0
+                report["findings"] = []
+                report["counts"] = {"high": 0, "medium": 0, "low": 0}
+                report["headline"] = "Trusted sender"
+                report["summary"] = ["You marked this sender as legitimate. Hold will not flag routine checks for this sender again."]
         log = CustodyLog(cdir / "chain.jsonl")
         log.append(case_id, "received", "Original email stored as original.eml. bytes=%d sha256=%s" % (len(raw), report["sha256"]))
         log.append(case_id, "checked", "Checks finished. verdict=%s score=%s findings=%d" % (report["verdict"], report["score"], len(report["findings"])))

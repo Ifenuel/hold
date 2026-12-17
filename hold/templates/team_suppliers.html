@@ -32,6 +32,37 @@
   </form>
 </div>
 
+<div class="ws-panel mb-18" id="trusted-senders">
+  <h2>Trusted staff and supplier senders</h2>
+  <p class="wp-sub">Real staff and suppliers can trigger routine checks on links or new mailboxes. Add a staff email, a supplier contact, or your own company domain once. Hold will waive routine low and medium checks for that sender in this workspace.</p>
+  <p class="wp-note">High-risk findings still apply. Hold keeps checking for changed bank accounts, dangerous files, credential lures and broken sender authentication, because a real mailbox can be stolen.</p>
+  <form method="post" action="/team/trusted/add" class="ws-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <div><label for="trusted_sender">Staff email, supplier email or company domain</label><input id="trusted_sender" type="text" name="sender" placeholder="name@yourclinic.com or yourclinic.com" required></div>
+    <div><button class="btn primary" type="submit">Trust this sender</button></div>
+  </form>
+  {% if trusted %}
+  <div class="team-list mt-14">
+    {% for t in trusted %}
+    <div class="team-row">
+      <div class="tr-main">
+        <div class="tr-title">{{ t.email or t.domain }}</div>
+        <div class="tr-sub">{{ "Email address" if t.email else "Company domain (staff mail)" }}{% if t.created_by %} · added by {{ t.created_by }}{% endif %}</div>
+      </div>
+      <div class="tr-actions">
+        <form method="post" action="/team/trusted/{{ t.id }}/delete" data-confirm="Remove this trusted sender?">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn small danger" type="submit">Remove</button>
+        </form>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <p class="wp-note mt-12">No trusted staff or supplier senders yet. Add your company domain and the people who write to your team every day.</p>
+  {% endif %}
+</div>
+
 <div class="ws-section-head"><h2>Saved suppliers and call log</h2><span class="wsh-more">{{ suppliers|length }} total</span></div>
 {% if suppliers %}
 <div class="team-list">

@@ -45,7 +45,7 @@
         </details>
       </div>
       {% if msg %}<div data-flash data-kind="ok" data-text="{{ msg }}" hidden></div>{% endif %}
-      {% if trusted_sender %}<p class="report-glossary">This sender is on your legitimate list. Hold will not flag this sender again.</p>{% endif %}
+      {% if trusted_sender %}<p class="report-glossary">{% if r.verdict == 'OK' %}This sender is on your legitimate list. Hold will not flag routine checks for this sender again.{% else %}This sender is on your legitimate list. Routine checks were waived, but a high-risk finding still applies. Confirm by phone before you pay or click.{% endif %}</p>{% endif %}
     </div>
   </section>
 

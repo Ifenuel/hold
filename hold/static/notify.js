@@ -47,7 +47,13 @@
     if (!b) return;
     var same = false;
     try {
-      same = document.referrer && new URL(document.referrer).origin === window.location.origin;
+      var ref = document.referrer ? new URL(document.referrer) : null;
+      var curPath = window.location.pathname + window.location.search;
+      var refPath = ref ? (ref.pathname + ref.search) : '';
+      same = !!(ref && ref.origin === window.location.origin &&
+                refPath !== curPath &&
+                !ref.pathname.startsWith('/team/alerts/read') &&
+                !ref.pathname.startsWith('/team/alerts/state'));
     } catch (err) {}
     if (same && window.history.length > 1) {
       e.preventDefault();

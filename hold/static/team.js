@@ -100,3 +100,65 @@
     if (sel && sel.form) sel.form.submit();
   });
 })();
+
+(function () {
+  function num(el) { return parseInt(el && el.textContent || '0', 10) || 0; }
+  function setTotal(view, value) {
+    var el = document.querySelector('[data-alert-total="' + view + '"]');
+    if (el) el.textContent = String(Math.max(0, value));
+  }
+  document.addEventListener('click', function (e) {
+    if (e.target.closest && e.target.closest('a,button,form,input,select,textarea,label')) return;
+    var card = e.target.closest ? e.target.closest('[data-alert-unread="1"]') : null;
+    if (!card) return;
+    var sel = window.getSelection ? String(window.getSelection()) : '';
+    if (sel) return;
+    if (card.getAttribute('data-reading') === '1') return;
+    var list = card.closest('[data-alert-list]');
+    if (!list) return;
+    var view = list.getAttribute('data-view') || 'all';
+    var page = list.getAttribute('data-page') || '1';
+    var csrf = list.getAttribute('data-csrf') || '';
+    var body = new URLSearchParams();
+    body.set('csrf_token', csrf);
+    body.set('alert_id', card.getAttribute('data-alert-card') || '');
+    body.set('page', page);
+    body.set('view', view);
+    card.setAttribute('data-reading', '1');
+    fetch(card.getAttribute('data-read-url') || '/team/alerts/read', {
+      method: 'POST',
+      body: body,
+      credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'fetch', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok && j.ok, j: j || {} }; });
+    }).then(function (res) {
+      card.removeAttribute('data-reading');
+      if (!res.ok) {
+        if (window.holdToast) window.holdToast(res.j.error || 'Could not mark the alert as read.', 'err');
+        return;
+      }
+      card.classList.remove('unread');
+      card.removeAttribute('data-alert-unread');
+      var badge = card.querySelector('.alert-new');
+      if (badge) badge.remove();
+      var form = card.querySelector('.alert-read-form');
+      if (form) form.remove();
+      var unreadNow = typeof res.j.unread === 'number' ? res.j.unread : Math.max(0, num(document.querySelector('[data-alert-total="unread"]')) - 1);
+      setTotal('unread', unreadNow);
+      var side = document.querySelectorAll('.wn-count');
+      side.forEach(function (el) {
+        if (unreadNow > 0) el.textContent = String(unreadNow);
+        else el.remove();
+      });
+      if (unreadNow === 0) {
+        var allForm = document.querySelector('.alert-readall-form');
+        if (allForm) allForm.remove();
+      }
+      if (window.holdToast) window.holdToast('Marked as read', 'ok');
+    }).catch(function () {
+      card.removeAttribute('data-reading');
+      if (window.holdToast) window.holdToast('Could not mark the alert as read. Check your connection and try again.', 'err');
+    });
+  });
+})();

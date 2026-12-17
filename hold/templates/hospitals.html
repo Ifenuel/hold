@@ -48,7 +48,7 @@
 
   <section id="checks">
     <div class="sec-head"><span class="num">02</span><h2>What Hold checks in a hospital email</h2><span class="tail">Live checks</span></div>
-    <div class="two">
+    <div class="three">
       <div class="card">
         <span class="tag">Health specific</span>
         <h3>Patient-record extortion</h3>
@@ -59,13 +59,18 @@
         <h3>Password lures, fake IT, fake invoices</h3>
         <p>Hold flags emails that ask staff to reset a password, sign in to Office 365 or webmail, or contact IT support, especially when the link leads to a different domain. It also catches fake invoices: sender domain age, lookalike domains, SPF, DKIM, DMARC, and a changed bank account against the supplier you saved.</p>
       </div>
+      <div class="card" id="staff-suppliers">
+        <span class="tag">Stop false flags on real mail</span>
+        <h3>Staff and supplier shield</h3>
+        <p>Save your real supplier contacts, phone numbers and bank accounts. Add your own company domain and real staff or supplier addresses under <a href="/team/suppliers#trusted-senders">Trusted senders</a>. Hold waives routine low and medium checks for those senders in your workspace only. It still runs high-risk checks for changed bank accounts, dangerous files, password lures and broken SPF, DKIM or DMARC, because a real mailbox can be stolen. You can also press <strong>This is legitimate</strong> on any report to remember a real sender, and every change is written to the audit log.</p>
+      </div>
     </div>
   </section>
 
   <section id="use">
     <div class="sec-head"><span class="num">03</span><h2>How a hospital uses it</h2><span class="tail">Three steps</span></div>
     <div class="steps">
-      <div class="step"><div class="sn">STEP 01</div><h3>Save your real suppliers</h3><p>Add the lab, the drug supplier and the equipment firms you already pay, with their domain and bank account. This takes ten minutes and is the part that catches invoice fraud.</p></div>
+      <div class="step"><div class="sn">STEP 01</div><h3>Save your real suppliers and staff</h3><p>Add the lab, the drug supplier and the equipment firms you already pay, with their domain and bank account. Add your company domain and real staff under Trusted senders. This takes ten minutes and is the part that catches invoice fraud without flagging real people.</p></div>
       <div class="step"><div class="sn">STEP 02</div><h3>Paste or upload the email</h3><p>Get the original message with headers: in Outlook and Gmail, download the .eml. Upload it or paste it. Hold runs the checks live and gives a verdict: OK, CHECK or HOLD.</p></div>
       <div class="step"><div class="sn">STEP 03</div><h3>Hand over the evidence pack</h3><p>Download the PDF and JSON report. The original email, its SHA-256 fingerprint and the custody log travel with the report to the police, the bank, or the data protection officer.</p></div>
     </div>
@@ -76,13 +81,13 @@
     <div class="two">
       <div class="card">
         <span class="tag">Limits today</span>
-        <h3>What it does not do yet</h3>
-        <p>The first-response kit scans files on a mounted drive or folder. It does not make a bit-level disk image, and it does not tell you whether every encrypted file can be recovered. The records vault keeps charts encrypted and logs every action; it does not scan the whole network. A HOLD verdict supports a decision by a person; it is not a legal finding.</p>
+        <h3>What it still does not do</h3>
+        <p>Hold cannot decrypt ransomware files or promise that every encrypted file can be recovered. The image tool writes a raw bit-level copy, not an E01 forensic container, and it needs an unmounted drive or write blocker for a clean copy. The network check looks for open common ports on your own private network; it does not log in to devices or run credentialed discovery. The records vault keeps charts encrypted and logs every action. A HOLD verdict supports a decision by a person; it is not a legal finding.</p>
       </div>
       <div class="card">
         <span class="tag">Built and ready</span>
         <h3>First-response kit for a hit hospital</h3>
-        <p>The first-response kit runs offline from a USB stick: <span class="mono">hold kit scan /path --out folder</span>. It hashes every file, finds ransom notes, ransomware endings and plain-text patient files, and writes a PDF with the same custody log. For day-to-day records, the encrypted <a href="/vault">patient records vault</a> lets doctors write visit notes, labs add results and reception book appointments, with role sign-in, audit and backups. The email checks and the supplier call workflow work for every small organisation, not only hospitals: see the <a href="/">main page</a> and <a href="/suppliers">suppliers</a>.</p>
+        <p>The kit runs offline from a USB stick. <span class="mono">hold kit image /dev/sdb --out folder</span> makes a read-only raw bit-level disk image with SHA-256 and a custody log. <span class="mono">hold kit scan /path --out folder</span> hashes files, finds ransom notes, ransomware endings and plain-text patient files, and gives a recovery confidence. <span class="mono">hold kit net 192.168.1.0/24 --out folder</span> checks open common ports on a private network. Each tool writes a PDF and JSON report with the same hash-chained custody log. For day-to-day records, the encrypted <a href="/vault">patient records vault</a> lets doctors write visit notes, labs add results and reception book appointments, with role sign-in, audit and backups. The email checks and the supplier call workflow work for every small organisation, not only hospitals: see the <a href="/">main page</a> and <a href="/suppliers">suppliers</a>.</p>
       </div>
     </div>
   </section>

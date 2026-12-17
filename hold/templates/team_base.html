@@ -73,7 +73,11 @@
 
   <main class="ws-main" id="main">
     <div class="ws-main-inner">
-      {% set back_fallback = '/' if p in ('/team', '/app') else '/team' %}
+      {% if p.startswith('/team/watches/') or p.startswith('/app/watches/') %}{% set back_fallback = '/team/watches' %}
+      {% elif p.startswith('/team/alerts') or p.startswith('/app/alerts') %}{% set back_fallback = '/team' %}
+      {% elif p.startswith('/team/suppliers') or p.startswith('/app/suppliers') %}{% set back_fallback = '/team' %}
+      {% elif p.startswith('/team/security') or p.startswith('/team/members') or p.startswith('/team/keys') or p.startswith('/team/settings') or p.startswith('/team/audit') %}{% set back_fallback = '/team' %}
+      {% else %}{% set back_fallback = '/' if p in ('/team', '/app') else '/team' %}{% endif %}
       <div class="backbar ws-backbar">
         <a class="back-link" href="{{ back_fallback }}" data-back><span aria-hidden="true">←</span> Back</a>
       </div>
