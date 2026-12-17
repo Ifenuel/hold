@@ -55,16 +55,30 @@
         <div class="dl-row">
           <div class="dl-info">
             <h4>Hold Agent for Linux</h4>
-            <p class="wp-note">Device scan and report with a Hold terminal dashboard, amd64. SHA-256: <span class="mono">2aed602561a5c55353e112b0f92c54dd230072778cd5fe89d09fca3cc6396255</span></p>
+            <p class="wp-note">Device scan and report with a Hold terminal dashboard, amd64. Tested on Linux. SHA-256: <span class="mono">30719228ac5767d0206a41178ba3fdab9fa9b0d5067c2058ea6687a4aa162c9b</span></p>
           </div>
           <a class="dl-link" href="/static/agents/hold-agent-linux-amd64" download>Download here</a>
         </div>
         <div class="dl-row">
           <div class="dl-info">
-            <h4>Windows, macOS and native iOS</h4>
-            <p class="wp-note">The Go desktop agent is tested on Linux, Windows and macOS. The Windows MSI and macOS PKG are built unsigned. The native iOS agent compiles as an unsigned Xcode build and needs an Apple Developer certificate to install. For iPhone today, use the Home Screen app above. Only signed builds should go on staff devices.</p>
+            <h4>Hold Agent for Windows</h4>
+            <p class="wp-note">Windows MSI installer, amd64. Tested on Windows: Go tests, build and smoke test passed. Unsigned testing build. SHA-256: <span class="mono">2e04029340213f5ff1e2757e81800ee2966b1df67d63bcf9dd37da06a676d0a4</span></p>
           </div>
-          <a class="dl-link" href="https://github.com/Ifenuel/hold/tree/master/agents" rel="noopener">View source</a>
+          <a class="dl-link" href="/static/agents/HoldAgent-1.0.0-unsigned.msi" download>Download here</a>
+        </div>
+        <div class="dl-row">
+          <div class="dl-info">
+            <h4>Hold Agent for macOS</h4>
+            <p class="wp-note">macOS PKG installer with a universal binary for Intel and Apple Silicon. Tested on macOS: Go tests, build and smoke test passed. Unsigned testing build. SHA-256: <span class="mono">720b9ff98f9791844970014865b5d9d3dd03fc8f9d5cc9e99654c6bbe7e68543</span></p>
+          </div>
+          <a class="dl-link" href="/static/agents/HoldAgent-1.0.0-unsigned.pkg" download>Download here</a>
+        </div>
+        <div class="dl-row">
+          <div class="dl-info">
+            <h4>Native iOS agent</h4>
+            <p class="wp-note">The native iOS agent compiles as an unsigned Xcode build and needs an Apple Developer certificate to install. For iPhone today, use the Home Screen app above. Only signed builds should go on staff devices.</p>
+          </div>
+          <a class="dl-link" href="https://github.com/Ifenuel/hold/tree/master/agents/ios" rel="noopener">View source</a>
         </div>
       </div>
     </div>
