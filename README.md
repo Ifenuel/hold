@@ -59,7 +59,7 @@ Hold reads the full message headers and checks the real sender, not only the dis
 ### Phone messages and Android guard
 
 - The `/message` page and `python -m hold.cli message` check pasted SMS or call transcripts for requests for a code or PIN, remote control apps, urgent transfers, gift cards, crypto promises, bank impersonation, prize bait and short links.
-- The Hold Phone Guard Android app reads incoming SMS with permission, checks each SMS on the phone and sends a HOLD or CHECK notification. It scans the inbox (last 30, last 100, last 7 days or all messages), checks a pasted or spoken transcript, can watch for calls and alert when one starts so the user can listen on speaker, and checks an uploaded text transcript or audio recording. It does not record the call line, send SMS or upload messages. Email Guard in the app connects a mailbox by IMAP over TLS and checks recent emails on the phone. The APK is at `/devices` and `/static/HoldPhoneGuard-1.4.apk`; source is in `android/`.
+- The Hold Phone Guard Android app reads incoming SMS with permission, checks each SMS on the phone and sends a HOLD or CHECK notification. It scans the inbox (last 30, last 100, last 7 days or all messages), checks a pasted or spoken transcript, can watch for calls and alert when one starts so the user can listen on speaker, and checks an uploaded text transcript or audio recording. It does not record the call line, send SMS or upload messages. Email Guard in the app connects a mailbox by IMAP over TLS and checks recent emails on the phone. Reports can build a PDF summary on the phone and save it with Android's file picker. The APK is at `/devices` and `/static/HoldPhoneGuard-1.5.apk`; source is in `android/`.
 
 ### Mail gateway, mailbox watch and domain radar
 

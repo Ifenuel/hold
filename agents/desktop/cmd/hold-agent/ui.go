@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -12,15 +13,15 @@ import (
 )
 
 const (
-	uiReset  = "\033[0m"
-	uiBlue   = "\033[38;5;33m"
-	uiCyan   = "\033[38;5;75m"
-	uiGreen  = "\033[38;5;42m"
-	uiAmber  = "\033[38;5;214m"
-	uiRed    = "\033[38;5;203m"
-	uiMuted  = "\033[38;5;245m"
-	uiBold   = "\033[1m"
-	uiClear  = "\033[2J\033[H"
+	uiReset = "\033[0m"
+	uiBlue  = "\033[38;5;33m"
+	uiCyan  = "\033[38;5;75m"
+	uiGreen = "\033[38;5;42m"
+	uiAmber = "\033[38;5;214m"
+	uiRed   = "\033[38;5;203m"
+	uiMuted = "\033[38;5;245m"
+	uiBold  = "\033[1m"
+	uiClear = "\033[2J\033[H"
 )
 
 func uiColor(on bool, code string) string {
@@ -44,7 +45,13 @@ func printBanner(color bool) {
 	m := uiColor(color, uiMuted)
 	r := uiColor(color, uiReset)
 	bold := uiColor(color, uiBold)
-	fmt.Printf("%s%s  HOLD%s %sAGENT%s  %sLinux desktop protection%s\n", b, bold, r, c, r, m, r)
+	platform := "Linux desktop protection"
+	if runtime.GOOS == "windows" {
+		platform = "Windows desktop protection"
+	} else if runtime.GOOS == "darwin" {
+		platform = "macOS desktop protection"
+	}
+	fmt.Printf("%s%s  HOLD%s %sAGENT%s  %s%s%s\n", b, bold, r, c, r, m, platform, r)
 	fmt.Printf("%s  Checks files, packages and device posture. Files stay on this machine.%s\n\n", m, r)
 }
 

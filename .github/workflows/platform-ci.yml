@@ -32,3 +32,28 @@ jobs:
         run: python -m pytest -q platform/tests/test_platform.py
       - name: Build Docker image
         run: docker build -f platform/Dockerfile -t hold-platform:ci .
+      - name: Test Docker Compose stack with Postgres
+        run: |
+          cat > "$RUNNER_TEMP/hold-platform-test.env" <<'EOF'
+          POSTGRES_PASSWORD=ci-test-password-123
+          HOLD_PLATFORM_SECRET=ci-test-secret-not-for-production-0123456789abcdef
+          HOLD_PLATFORM_BASE_URL=http://127.0.0.1:8000
+          HOLD_PLATFORM_COOKIE_SECURE=0
+          HOLD_PLATFORM_TRUST_PROXY=0
+          HOLD_PLATFORM_MAIL_ONLINE=0
+          HOLD_PLATFORM_BIND=127.0.0.1
+          EOF
+          docker compose -f platform/docker-compose.yml --env-file "$RUNNER_TEMP/hold-platform-test.env" up -d --build
+          ok=0
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/healthz > /tmp/hold-health.json; then ok=1; break; fi
+            sleep 3
+          done
+          cat /tmp/hold-health.json || true
+          docker compose -f platform/docker-compose.yml --env-file "$RUNNER_TEMP/hold-platform-test.env" ps
+          if [ "$ok" != "1" ]; then
+            docker compose -f platform/docker-compose.yml --env-file "$RUNNER_TEMP/hold-platform-test.env" logs
+            docker compose -f platform/docker-compose.yml --env-file "$RUNNER_TEMP/hold-platform-test.env" down -v
+            exit 1
+          fi
+          docker compose -f platform/docker-compose.yml --env-file "$RUNNER_TEMP/hold-platform-test.env" down -v

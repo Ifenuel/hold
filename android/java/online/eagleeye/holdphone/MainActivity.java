@@ -43,7 +43,10 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Calendar;
 import java.util.HashSet;
 import java.util.List;
@@ -52,7 +55,7 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 
 public class MainActivity extends Activity {
-    private static final int REQ_SMS = 1, REQ_MIC = 2, REQ_PHONE = 3, REQ_INBOX = 4, REQ_NOTIF = 5, REQ_VOICE = 100, REQ_FILE_TEXT = 201, REQ_FILE_AUDIO = 202;
+    private static final int REQ_SMS = 1, REQ_MIC = 2, REQ_PHONE = 3, REQ_INBOX = 4, REQ_NOTIF = 5, REQ_VOICE = 100, REQ_FILE_TEXT = 201, REQ_FILE_AUDIO = 202, REQ_PDF = 301;
     private static final int PAGE_SIZE = 15;
 
     private static final int BG = Color.parseColor("#060B1A"), PANEL = Color.parseColor("#0D1A33"),
@@ -1512,6 +1515,7 @@ public class MainActivity extends Activity {
 
     // ---------- REPORTS ----------
     private LinearLayout reportBody;
+    private byte[] pendingPdf;
 
     private void buildReports() {
         ScrollView s = pageScroll();
@@ -1524,6 +1528,9 @@ public class MainActivity extends Activity {
         Button scan = primary("Scan now");
         scan.setOnClickListener(v -> switchPage("scan"));
         root.addView(scan, match(18));
+        Button pdf = ghost("Download PDF report");
+        pdf.setOnClickListener(v -> exportPdfReport());
+        root.addView(pdf, match(10));
         addPage("reports", s);
     }
 
@@ -1577,6 +1584,61 @@ public class MainActivity extends Activity {
             all.addView(label("Last email check: " + fullDate(rsp.getLong("email_checked_at", 0)), 11.5f, MUTED), match(4));
         }
         reportBody.addView(all, match(12));
+    }
+
+
+    private byte[] createPdfReport() {
+        int nClues = lastClues.length();
+        String[] clueTitles = new String[nClues];
+        int[] clueCounts = new int[nClues];
+        for (int i = 0; i < nClues; i++) {
+            try {
+                JSONObject o = lastClues.getJSONObject(i);
+                clueTitles[i] = o.optString("title", "Clue");
+                clueCounts[i] = o.optInt("count", 0);
+            } catch (Exception e) {
+                clueTitles[i] = "Clue";
+            }
+        }
+        List<Item> flagged = new ArrayList<>();
+        for (Item it : items) {
+            if ("HOLD".equals(it.verdict) || "CHECK".equals(it.verdict)) flagged.add(it);
+        }
+        flagged.sort((a, b) -> Long.compare(b.time, a.time));
+        int nRecent = Math.min(10, flagged.size());
+        String[] verdicts = new String[nRecent];
+        String[] senders = new String[nRecent];
+        String[] bodies = new String[nRecent];
+        for (int i = 0; i < nRecent; i++) {
+            Item it = flagged.get(i);
+            verdicts[i] = it.verdict;
+            senders[i] = it.sender;
+            bodies[i] = it.body;
+        }
+        android.content.SharedPreferences rsp = getSharedPreferences(SmsReceiver.PREFS, MODE_PRIVATE);
+        return PdfReport.build(System.currentTimeMillis(), lastScanAt, lastTotal, lastHold, lastCheck, lastClear,
+            scansRun, rsp.getLong("email_checked_at", 0), rsp.getInt("email_total", 0), rsp.getInt("email_flagged", 0),
+            clueTitles, clueCounts, verdicts, senders, bodies);
+    }
+
+    private void exportPdfReport() {
+        try {
+            pendingPdf = createPdfReport();
+        } catch (Exception e) {
+            Toast.makeText(getApplicationContext(), "Could not build the PDF report.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/pdf");
+        intent.putExtra(Intent.EXTRA_TITLE,
+            "Hold-Phone-Guard-Report-" + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + ".pdf");
+        try {
+            startActivityForResult(intent, REQ_PDF);
+        } catch (Exception e) {
+            pendingPdf = null;
+            Toast.makeText(getApplicationContext(), "No file picker found to save the PDF.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private LinearLayout breakRow(int color, String name, String note, int count) {
@@ -2265,6 +2327,21 @@ public class MainActivity extends Activity {
             uploadName.setTextColor(TEXT);
             audioButtons.setVisibility(View.VISIBLE);
             listenStatus.setText("Recording ready. Tap Play and listen.");
+        } else if (requestCode == REQ_PDF && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final byte[] bytes = pendingPdf;
+            pendingPdf = null;
+            if (bytes == null) return;
+            new Thread(() -> {
+                try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                    if (out == null) throw new java.io.IOException("No output stream");
+                    out.write(bytes);
+                    out.flush();
+                    runOnUiThread(() -> Toast.makeText(getApplicationContext(), "PDF report saved.", Toast.LENGTH_SHORT).show());
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(getApplicationContext(), "Could not save the PDF report.", Toast.LENGTH_LONG).show());
+                }
+            }).start();
         }
     }
 

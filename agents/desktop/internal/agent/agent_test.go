@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -23,8 +24,10 @@ func TestHashFileAndCollectFiles(t *testing.T) {
 	if err := os.WriteFile(p, content, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(p, filepath.Join(dir, "link.txt")); err != nil {
-		t.Fatal(err)
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(p, filepath.Join(dir, "link.txt")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	files := CollectFiles([]string{dir})
 	if len(files) != 1 || files[0] != p {
@@ -81,7 +84,7 @@ func TestMissingEnginesAreReportedNotFaked(t *testing.T) {
 }
 
 func TestLocalEngineMockScripts(t *testing.T) {
-	if strings.Contains(strings.ToLower(os.Getenv("GOOS")), "windows") {
+	if runtime.GOOS == "windows" {
 		t.Skip("shell script test is Linux-only")
 	}
 	dir := t.TempDir()
@@ -145,7 +148,7 @@ func TestConfigPermissions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("perm = %o", info.Mode().Perm())
 	}
 	c, err := LoadConfig(path)
@@ -156,12 +159,14 @@ func TestConfigPermissions(t *testing.T) {
 	if err != nil || warn {
 		t.Fatalf("warn = %v, %v", warn, err)
 	}
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	warn, _ = ConfigPermWarning(path)
-	if !warn {
-		t.Fatal("expected permission warning")
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		warn, _ = ConfigPermWarning(path)
+		if !warn {
+			t.Fatal("expected permission warning")
+		}
 	}
 }
 

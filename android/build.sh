@@ -10,7 +10,7 @@ rm -rf build dist
 mkdir -p build/gen build/classes build/dex build/res dist keys
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$PLATFORM" --manifest AndroidManifest.xml build/res.zip \
-  --java build/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 5 --version-name 1.4
+  --java build/gen --min-sdk-version 26 --target-sdk-version 34 --version-code 6 --version-name 1.5
 find java build/gen -name '*.java' > build/sources.txt
 "$JDK/bin/javac" -source 8 -target 8 -classpath "$PLATFORM" -d build/classes @build/sources.txt
 find build/classes -name '*.class' > build/classes.txt
@@ -29,6 +29,6 @@ if [ ! -f keys/hold-release.jks ]; then
     -storepass "$PASS" -keypass "$PASS" -dname "CN=Hold Phone Guard, OU=Hold, O=IFENUELHTML, L=Lagos, ST=Lagos, C=NG" >/dev/null 2>&1
 fi
 PASS="$(cat keys/password.txt)"
-"$BT/apksigner" sign --ks keys/hold-release.jks --ks-pass "pass:$PASS" --key-pass "pass:$PASS" --out dist/HoldPhoneGuard-1.4.apk build/aligned.apk
-"$BT/apksigner" verify --verbose --print-certs dist/HoldPhoneGuard-1.4.apk | head -12
-ls -lh dist/HoldPhoneGuard-1.4.apk
+"$BT/apksigner" sign --ks keys/hold-release.jks --ks-pass "pass:$PASS" --key-pass "pass:$PASS" --out dist/HoldPhoneGuard-1.5.apk build/aligned.apk
+"$BT/apksigner" verify --verbose --print-certs dist/HoldPhoneGuard-1.5.apk | head -12
+ls -lh dist/HoldPhoneGuard-1.5.apk

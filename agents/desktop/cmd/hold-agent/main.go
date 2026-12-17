@@ -194,7 +194,7 @@ func runOnce(ctx context.Context, cfg agent.Config, configPath string, dirs []st
 		packages, source := agent.PackageInventory(ctx)
 		report.AppsScanned = len(packages)
 		if source == "unavailable" {
-			report.Findings = append(report.Findings, agent.Finding{Severity: "low", Code: "DESKTOP_INVENTORY_UNAVAILABLE", Title: "Package inventory unavailable", Detail: "No supported package manager (dpkg-query or rpm) was found."})
+			report.Findings = append(report.Findings, agent.Finding{Severity: "low", Code: "DESKTOP_INVENTORY_UNAVAILABLE", Title: "Package inventory unavailable", Detail: "No supported package inventory (dpkg, rpm, Windows registry or macOS Applications) was found."})
 		}
 	}
 	if policy.ScanFiles && len(dirs) > 0 {

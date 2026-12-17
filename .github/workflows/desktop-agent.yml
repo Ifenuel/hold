@@ -1,4 +1,4 @@
-name: Desktop Agent (Linux tested, MSI/PKG unsigned by default)
+name: Desktop Agent (Linux, Windows, macOS tested, MSI/PKG unsigned by default)
 
 on:
   workflow_dispatch:
@@ -45,12 +45,22 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+      - name: Test Windows agent
+        working-directory: agents/desktop
+        run: go test -v ./...
       - name: Build Windows exe
         working-directory: agents/desktop
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $env:CGO_ENABLED = "0"; $env:GOOS = "windows"; $env:GOARCH = "amd64"
           go build -trimpath -o dist/hold-agent-windows-amd64.exe ./cmd/hold-agent
+      - name: Smoke test Windows exe
+        working-directory: agents/desktop
+        run: |
+          & .\dist\hold-agent-windows-amd64.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\dist\hold-agent-windows-amd64.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build MSI with WiX 3
         working-directory: agents/desktop/packaging/windows
         run: |
@@ -84,7 +94,7 @@ jobs:
 
   macos-pkg:
     needs: linux
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       # Empty signing secret slots. Add these later; the PKG stays unsigned until then.
       MACOS_INSTALLER_CERT_BASE64: ${{ secrets.MACOS_INSTALLER_CERT_BASE64 }}
@@ -96,12 +106,20 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+      - name: Test macOS agent
+        working-directory: agents/desktop
+        run: go test -v ./...
       - name: Build macOS binaries and PKG
         working-directory: agents/desktop
         run: |
           mkdir -p dist/pkgroot/usr/local/libexec
-          GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o dist/pkgroot/usr/local/libexec/hold-agent ./cmd/hold-agent
+          GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o dist/hold-agent-darwin-amd64 ./cmd/hold-agent
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -o dist/hold-agent-darwin-arm64 ./cmd/hold-agent
+          lipo -create dist/hold-agent-darwin-amd64 dist/hold-agent-darwin-arm64 -output dist/pkgroot/usr/local/libexec/hold-agent
           chmod 755 dist/pkgroot/usr/local/libexec/hold-agent
+          file dist/pkgroot/usr/local/libexec/hold-agent
+          dist/pkgroot/usr/local/libexec/hold-agent --version
+          dist/pkgroot/usr/local/libexec/hold-agent --help > /dev/null
           pkgbuild --root dist/pkgroot --identifier online.eagleeye.holdagent --version 1.0.0 \
             --install-location / dist/HoldAgent-1.0.0-unsigned.pkg
       - name: Sign PKG when certificate secret exists
