@@ -60,6 +60,69 @@
 </div>
 
 <div class="ws-section">
+  <div class="ws-section-head"><h2>Company mailboxes</h2><span class="wsh-more">Microsoft 365 and Google Workspace</span></div>
+  <p class="wp-sub">A company admin connects the company mailbox once. Hold then reads new mail on a schedule, checks every message and raises an alert for HOLD or CHECK. Hold never moves or deletes mail.</p>
+  <div class="team-two">
+    <div class="ws-panel">
+      <h2>Connect Microsoft 365 (Outlook)</h2>
+      <details class="ws-help">
+        <summary>Steps for the Microsoft 365 admin</summary>
+        <ol>
+          <li>Open the Microsoft Entra admin center, then <strong>App registrations</strong>, then <strong>New registration</strong>. Name it Hold and register.</li>
+          <li>Copy the <strong>Application (client) ID</strong> and the <strong>Directory (tenant) ID</strong>.</li>
+          <li>Open <strong>API permissions</strong>, add the Microsoft Graph <strong>Application permission Mail.ReadWrite</strong>, then press <strong>Grant admin consent</strong>.</li>
+          <li>Open <strong>Certificates and secrets</strong>, create a new client secret, then copy its <strong>value</strong>.</li>
+          <li>Fill the form below with the mailbox address, tenant ID, client ID and secret.</li>
+        </ol>
+      </details>
+      <form method="post" action="/team/watches/microsoft" class="ws-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div><label for="msLabel">Label</label><input id="msLabel" type="text" name="label" placeholder="Finance inbox" maxlength="100"></div>
+        <div><label for="msMailbox">Mailbox to check</label><input id="msMailbox" type="email" name="mailbox" placeholder="finance@company.com" required></div>
+        <div><label for="msTenant">Directory (tenant) ID</label><input id="msTenant" type="text" name="tenant_id" placeholder="00000000-0000-0000-0000-000000000000" required></div>
+        <div><label for="msClient">Application (client) ID</label><input id="msClient" type="text" name="client_id" placeholder="00000000-0000-0000-0000-000000000000" required></div>
+        <div><label for="msSecret">Client secret value</label><input id="msSecret" type="password" name="client_secret" autocomplete="new-password" placeholder="Client secret value" required></div>
+        <div>
+          <label for="msScope">Mail to check</label>
+          <select id="msScope" name="scope">
+            <option value="unread" selected>New unread mail only</option>
+            <option value="all">All mail, including old and read mail</option>
+          </select>
+        </div>
+        <div><button class="btn primary" type="submit">Add Microsoft 365 watch</button></div>
+      </form>
+    </div>
+    <div class="ws-panel">
+      <h2>Connect Google Workspace</h2>
+      <details class="ws-help">
+        <summary>Steps for the Google Workspace admin</summary>
+        <ol>
+          <li>In Google Cloud, create a service account in the company project and download a <strong>JSON key</strong>.</li>
+          <li>Copy the service account's <strong>client ID</strong> (a long number).</li>
+          <li>In the Google Admin console, open <strong>Security</strong>, <strong>API controls</strong>, <strong>Domain-wide delegation</strong>. Add that client ID and the scope <code>https://www.googleapis.com/auth/gmail.readonly</code>.</li>
+          <li>Paste the full JSON key below with the admin mailbox, the mailbox to check and the admin's email address.</li>
+        </ol>
+      </details>
+      <form method="post" action="/team/watches/workspace" class="ws-stack">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div><label for="wsLabel">Label</label><input id="wsLabel" type="text" name="label" placeholder="Support inbox" maxlength="100"></div>
+        <div><label for="wsMailbox">Mailbox to check</label><input id="wsMailbox" type="email" name="mailbox" placeholder="support@company.com" required></div>
+        <div><label for="wsAdmin">Admin mailbox for delegated access</label><input id="wsAdmin" type="email" name="admin_email" placeholder="admin@company.com" required><span class="small dim">Must be a Google Workspace super-admin mailbox.</span></div>
+        <div><label for="wsKey">Service account JSON key</label><textarea id="wsKey" name="service_account" rows="4" placeholder='{"type":"service_account","client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----..."}' required></textarea></div>
+        <div>
+          <label for="wsScope">Mail to check</label>
+          <select id="wsScope" name="scope">
+            <option value="unread" selected>New unread mail only</option>
+            <option value="all">All mail, including old and read mail</option>
+          </select>
+        </div>
+        <div><button class="btn primary" type="submit">Add Workspace watch</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<div class="ws-section">
   <div class="ws-section-head"><h2>Your watches</h2><span class="wsh-more">{{ watchers|length }} total</span></div>
   {% if watchers %}
   <div class="team-list">
@@ -68,7 +131,7 @@
       <div class="tr-main">
         <div class="tr-title">{{ w.label }} <span class="chip">{{ w.kind }}</span>{% if w.last_status %}<span class="chip {{ 'OK' if w.last_status == 'ok' else ('CHECK' if w.last_status == 'limit' else 'HOLD') }}">{{ w.last_status }}</span>{% endif %}</div>
         <div class="tr-sub">
-          {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "Unread mail" }}{% endif %}
+          {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% elif w.kind == "microsoft" %}Microsoft 365: {{ w.config.mailbox }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "New unread mail" }}{% elif w.kind == "workspace" %}Google Workspace: {{ w.config.mailbox }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "New unread mail" }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "Unread mail" }}{% endif %}
           {% if w.last_run %} · Last run {{ (w.last_run|string)[:16] }} UTC{% else %} · Not run yet{% endif %}
           {% if w.last_message %} · {{ w.last_message }}{% endif %}
         </div>
