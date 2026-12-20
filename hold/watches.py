@@ -377,10 +377,66 @@ def _run_domain(team, org, watch, lookup=None) -> dict:
     return {"checked": res.get("checked", 0), "new_domains": len(new), "alerts": len(new)}
 
 
-def run_watch(hold, team, org, watch: dict, online: bool = True, imap_factory=None, lookup=None) -> dict:
+def _run_cloud(hold, team, org, watch, provider: str, client_factory=None) -> dict:
+    """Check new mail in a Microsoft 365 or Google Workspace mailbox."""
+    from .mailcloud import client_for
+
+    cfg = watch.get("config_data") or {}
+    scope = (cfg.get("scope") or "unread").lower()
+    try:
+        state = json.loads(watch.get("state") or "{}")
+    except Exception:
+        state = {}
+    seen = [str(x) for x in (state.get("seen") or [])]
+    seen_set = set(seen)
+    if client_factory is None:
+        client = client_for(provider, cfg)
+    elif isinstance(client_factory, dict):
+        factory = client_factory.get(provider)
+        client = factory(cfg) if callable(factory) else client_for(provider, cfg)
+    elif hasattr(client_factory, "list_ids"):
+        client = client_factory
+    else:
+        client = client_factory(cfg)
+    ids = [str(i) for i in client.list_ids(scope, limit=20)]
+    new_ids = [i for i in ids if i not in seen_set]
+    checked = 0
+    alerts = 0
+    limited = False
+    for n, mid in enumerate(new_ids):
+        raw = client.fetch_raw(mid)
+        if not raw:
+            seen.append(mid)
+            seen_set.add(mid)
+            continue
+        try:
+            team.consume_check(org["id"])
+        except TeamError as exc:
+            limited = True
+            team.update_watch(watch["id"], "limit", str(exc), state={"seen": seen[-300:]})
+            break
+        report = _mail_result(hold, team, org, raw, "%s-%d" % (provider, n), source=provider)
+        checked += 1
+        seen.append(mid)
+        seen_set.add(mid)
+        if report["verdict"] in ("HOLD", "CHECK"):
+            alerts += 1
+    if not limited:
+        if checked:
+            msg = "Checked %d new mail, %d alert%s." % (checked, alerts, "" if alerts == 1 else "s")
+        else:
+            msg = "No new mail."
+        team.update_watch(watch["id"], "ok", msg, state={"seen": seen[-300:]})
+    return {"checked": checked, "alerts": alerts, "limited": limited}
+
+
+def run_watch(hold, team, org, watch: dict, online: bool = True, imap_factory=None, lookup=None,
+              cloud_factory=None) -> dict:
     kind = watch.get("kind")
     if kind == "mailbox":
         return _run_mailbox(hold, team, org, watch, imap_factory=imap_factory)
+    if kind in ("microsoft", "workspace"):
+        return _run_cloud(hold, team, org, watch, kind, client_factory=cloud_factory)
     if kind == "domain":
         if lookup is None and not online:
             raise TeamError("Network checks are off, so the domain watch cannot run.")

@@ -526,6 +526,60 @@ class Team:
             "host": host, "port": int(port or 993), "username": username, "password": password, "scope": scope,
         })
 
+    def add_microsoft_watch(self, actor: dict, label: str, tenant_id: str, client_id: str, client_secret: str,
+                            mailbox: str, scope: str = "unread") -> dict:
+        self.require_write(actor)
+        scope = (scope or "unread").strip().lower()
+        if scope not in ("unread", "all"):
+            raise TeamError("Choose new unread mail or all mail.")
+        tenant_id = (tenant_id or "").strip()
+        client_id = (client_id or "").strip()
+        client_secret = (client_secret or "").strip()
+        mailbox = (mailbox or "").strip()
+        missing = []
+        if not tenant_id:
+            missing.append("Directory (tenant) ID")
+        if not client_id:
+            missing.append("Application (client) ID")
+        if not client_secret:
+            missing.append("client secret")
+        if missing:
+            raise TeamError("Microsoft 365 needs the %s." % ", ".join(missing))
+        if "@" not in mailbox:
+            raise TeamError("Type the mailbox address, such as finance@company.com.")
+        return self._add_watch(actor, "microsoft", label or mailbox, {
+            "tenant_id": tenant_id, "client_id": client_id, "client_secret": client_secret,
+            "mailbox": mailbox, "scope": scope,
+        })
+
+    def add_workspace_watch(self, actor: dict, label: str, service_account, admin_email: str,
+                            mailbox: str, scope: str = "unread") -> dict:
+        self.require_write(actor)
+        scope = (scope or "unread").strip().lower()
+        if scope not in ("unread", "all"):
+            raise TeamError("Choose new unread mail or all mail.")
+        acct = service_account
+        if isinstance(acct, str):
+            try:
+                acct = json.loads(acct)
+            except Exception:
+                raise TeamError("Paste the full service account JSON key file, starting with { and ending with }.")
+        if not isinstance(acct, dict) or not str(acct.get("client_email") or "").strip() or not str(acct.get("private_key") or "").strip():
+            raise TeamError("The service account JSON key needs client_email and private_key.")
+        private_key = str(acct.get("private_key") or "").strip()
+        if "BEGIN PRIVATE KEY" not in private_key:
+            raise TeamError("The service account JSON key has no private key. Download a new JSON key from Google Cloud.")
+        admin_email = (admin_email or "").strip()
+        mailbox = (mailbox or "").strip()
+        if "@" not in admin_email:
+            raise TeamError("Type the Google Workspace admin mailbox, such as admin@company.com.")
+        if "@" not in mailbox:
+            raise TeamError("Type the mailbox address, such as finance@company.com.")
+        return self._add_watch(actor, "workspace", label or mailbox, {
+            "client_email": str(acct.get("client_email")).strip(), "private_key": private_key,
+            "admin_email": admin_email, "mailbox": mailbox, "scope": scope,
+        })
+
     def _add_watch(self, actor: dict, kind: str, label: str, cfg: dict) -> dict:
         usage = self.usage(actor["org_id"])
         if usage["watches"] >= usage["watches_limit"]:
@@ -546,7 +600,8 @@ class Team:
                 cfg = self._decrypt_config(r.get("config", ""))
             except Exception:
                 cfg = {}
-            safe = {k: v for k, v in cfg.items() if k != "password"}
+            safe = {k: v for k, v in cfg.items()
+                    if not any(x in k.lower() for x in ("password", "secret", "private_key"))}
             last_message = r.get("last_message", "")
             if r.get("kind") == "mailbox" and any(x in (last_message or "").lower() for x in ("authenticationfailed", "invalid credentials", "authentication failed")):
                 host = safe.get("host", "")

@@ -1138,6 +1138,43 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         _audit(actor, "watch.created", made.get("label", username), {"kind": "mailbox", "watch_id": made.get("id")}, request)
         return RedirectResponse("/team/watches?msg=" + quote_plus("Mailbox watch added. Run it now or wait for the next scan."), status_code=303)
 
+    @app.post("/team/watches/microsoft")
+    @app.post("/app/watches/microsoft")
+    def team_watch_microsoft(request: Request, label: str = Form(""), mailbox: str = Form(""),
+                             tenant_id: str = Form(""), client_id: str = Form(""),
+                             client_secret: str = Form(""), scope: str = Form("unread"),
+                             csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            made = team.add_microsoft_watch(actor, label, tenant_id, client_id, client_secret, mailbox, scope=scope)
+        except TeamError as exc:
+            return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "watch.created", made.get("label", mailbox), {"kind": "microsoft", "watch_id": made.get("id")}, request)
+        return RedirectResponse("/team/watches?msg=" + quote_plus("Microsoft 365 watch added. Run it now or wait for the next scan."), status_code=303)
+
+    @app.post("/team/watches/workspace")
+    @app.post("/app/watches/workspace")
+    def team_watch_workspace(request: Request, label: str = Form(""), mailbox: str = Form(""),
+                             admin_email: str = Form(""), service_account: str = Form(""),
+                             scope: str = Form("unread"), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            made = team.add_workspace_watch(actor, label, service_account, admin_email, mailbox, scope=scope)
+        except TeamError as exc:
+            return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "watch.created", made.get("label", mailbox), {"kind": "workspace", "watch_id": made.get("id")}, request)
+        return RedirectResponse("/team/watches?msg=" + quote_plus("Google Workspace watch added. Run it now or wait for the next scan."), status_code=303)
+
     @app.post("/team/watches/{watch_id}/run")
     @app.post("/app/watches/{watch_id}/run")
     def team_watch_run(request: Request, watch_id: int, csrf_token: str = Form("")):
