@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import ai_text
 from . import config
 from . import ml
 from .engine import analyze
@@ -149,6 +150,7 @@ class Hold:
         report = analyze(raw, suppliers=suppliers, online=self.online, filename=filename, password=password)
         scope = org_id or "public"
         report = ml.apply_model(report, get_ml_model(self.db_path, scope), scope=scope)
+        report = ai_text.apply_email(report)
         report["case_id"] = case_id
         trusted = is_trusted_sender(self.db_path, org_id or "public",
                                     (report.get("email") or {}).get("from_addr", ""),

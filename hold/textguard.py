@@ -173,6 +173,8 @@ def analyze_message(text: str, kind: str = "sms", phone: str = "") -> dict:
     sev_weight = {"high": 40, "medium": 15, "low": 5}
     score = sum(sev_weight.get(f["severity"], 0) for f in findings)
     verdict = "HOLD" if any(f["severity"] == "high" for f in findings) else ("CHECK" if findings else "OK")
-    return {"verdict": verdict, "score": score, "kind": (kind or "sms").lower(), "phone": phone[:40],
-            "findings": findings, "links": links[:10], "ai_style": ai,
-            "caller_note": "Hold cannot check who is calling or reading a call. A phone number can be faked. Use the number on your bank card or the company app." if (kind or "").lower() == "call" or phone else ""}
+    result = {"verdict": verdict, "score": score, "kind": (kind or "sms").lower(), "phone": phone[:40],
+              "findings": findings, "links": links[:10], "ai_style": ai,
+              "caller_note": "Hold cannot check who is calling or reading a call. A phone number can be faked. Use the number on your bank card or the company app." if (kind or "").lower() == "call" or phone else ""}
+    from . import ai_text
+    return ai_text.apply_message(result, raw, kind or "sms")
