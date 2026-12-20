@@ -3101,7 +3101,7 @@ def test_uba_locale_newsletter_with_security_footer_is_not_held(monkeypatch):
         b"<p>Dear Customer,</p><p>Matchday at UBA Local\xc3\xa8. Watch Arsenal Vs Man Utd live tomorrow.</p>"
         b'<p><a href="https://panela.ubagroup.com/vtrack?clientid=53487&amp;ul=abc">Click here</a></p>'
         b'<p>Chat with us on Leo: <a href="http://m.me/ubachatbanking">http://m.me/ubachatbanking</a></p>'
-        b"<p>UBA will NEVER ask for your password, PIN, card number or verification code by email, SMS or phone. "
+        b"<p>Please note that UBA will NEVER ask for personal banking information such as card details (CVV), PIN, Password, Secure Passcode, or Token number. "
         b"If your card is compromised, call our Fraud Helpline.</p>"
     )
     report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
