@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         GREEN = Color.parseColor("#27D99A"), GREEN_BG = Color.parseColor("#0E352E"),
         PURPLE = Color.parseColor("#9B8CFF"), PURPLE_BG = Color.parseColor("#241F4D");
 
-    private static final String[] KIND_OPTIONS = {"SMS or chat message", "Call transcript"};
+    private static final String[] KIND_OPTIONS = {"SMS or chat message", "Call transcript", "Web link"};
     private static final String[] SCAN_OPTIONS = {"Last 30 messages", "Last 100 messages", "Last 7 days", "All inbox messages"};
 
     private FrameLayout contentFrame;
@@ -117,6 +117,11 @@ public class MainActivity extends Activity {
     private TextView kindField;
     private EditText phoneInput, messageInput;
     private LinearLayout checkResult;
+    // Web Guard
+    private EditText webInput;
+    private LinearLayout webResult, webRecent;
+    private TextView webStatus;
+    private Button webToggle;
     // Calls
     private Switch callWatchSwitch;
     private TextView callWatchStatus, listenStatus, liveTranscript, uploadName;
@@ -345,6 +350,7 @@ public class MainActivity extends Activity {
         if (key.equals("protection")) renderProtection();
         if (key.equals("notifs")) renderNotifications();
         if (key.equals("email")) renderEmail();
+        if (key.equals("web")) renderWeb();
     }
 
     private LinearLayout headerRow(String title, String backTo) {
@@ -395,6 +401,7 @@ public class MainActivity extends Activity {
         buildInfoPage();
         buildNotifications();
         buildEmail();
+        buildWeb();
 
         // Bottom navigation
         FrameLayout bar = new FrameLayout(this);
@@ -599,7 +606,7 @@ public class MainActivity extends Activity {
             if (idx > 3) break;
             LinearLayout c = card(PANEL, LINE, 16, 12);
             c.setClickable(true);
-            c.setOnClickListener(v -> { String k = pairKey(idx); switchPage("calls".equals(k) ? "calls" : "email".equals(k) ? "email" : "protection"); });
+            c.setOnClickListener(v -> { String k = pairKey(idx); switchPage("calls".equals(k) ? "calls" : "email".equals(k) ? "email" : "web".equals(k) ? "web" : "protection"); });
             FrameLayout icBox = new FrameLayout(this);
             icBox.setBackground(box(BLUE_SOFT, 0, 12));
             icBox.addView(icon(pairIcon(idx), 22, CYAN));
@@ -632,13 +639,13 @@ public class MainActivity extends Activity {
         if (i == 0) return smsOn() ? "Active" : "Not connected";
         if (i == 1) return watchPref() ? "Active" : "Ready";
         if (i == 2) return emailConnected() ? "Connected" : "Not connected";
-        return "Coming soon";
+        return WebGuardService.isEnabled(this) ? "Active" : "Ready";
     }
     private int pairColor(int i) {
         if (i == 0) return smsOn() ? GREEN : AMBER;
         if (i == 1) return watchPref() ? GREEN : AMBER;
         if (i == 2) return emailConnected() ? GREEN : AMBER;
-        return PURPLE;
+        return WebGuardService.isEnabled(this) ? GREEN : AMBER;
     }
 
     private String greeting() {
@@ -916,7 +923,8 @@ public class MainActivity extends Activity {
         }
         if (protFilter == 0 || protFilter == 2) {
             protList.addView(guardRow(R.drawable.ic_mail, "Email Guard", emailConnected() ? "Connected. Tap to check your inbox." : "Connect your mailbox on this phone.", emailConnected(), false, false), match(8));
-            protList.addView(guardRow(R.drawable.ic_globe, "Web Guard", "Protect your browsing. Coming soon.", false, false, false), match(8));
+            boolean webOn = WebGuardService.isEnabled(this);
+            protList.addView(guardRow(R.drawable.ic_globe, "Web Guard", webOn ? "Connected. Browser warnings are on." : "Check links and get browser warnings.", webOn, false, false), match(8));
         }
         if (protList.getChildCount() == 0) {
             LinearLayout c = card(PANEL, LINE, 16, 16);
@@ -963,15 +971,18 @@ public class MainActivity extends Activity {
             });
             row.addView(sw);
         } else {
-            boolean soon = title.startsWith("Web");
+            boolean web = title.startsWith("Web");
             boolean email = title.startsWith("Email");
             if (email) {
                 row.setClickable(true);
                 row.setOnClickListener(v -> switchPage("email"));
+            } else if (web) {
+                row.setClickable(true);
+                row.setOnClickListener(v -> switchPage("web"));
             }
-            String pillText = soon ? "Coming Soon" : email ? (on ? "Connected" : "Not Connected") : "Not Connected";
-            int pillColor = soon ? PURPLE : (email && on ? GREEN : AMBER);
-            int pillBg = soon ? PURPLE_BG : (email && on ? GREEN_BG : AMBER_BG);
+            String pillText = web ? (on ? "Connected" : "Set Up") : email ? (on ? "Connected" : "Not Connected") : "Not Connected";
+            int pillColor = (email || web) && on ? GREEN : AMBER;
+            int pillBg = (email || web) && on ? GREEN_BG : AMBER_BG;
             TextView pill = bold(pillText, 10.5f, pillColor);
             pill.setPadding(dp(9), dp(5), dp(9), dp(5));
             pill.setBackground(box(pillBg, 0, 14));
@@ -1916,7 +1927,10 @@ public class MainActivity extends Activity {
         kindField.setBackground(box(PANEL2, LINE2, 14));
         kindField.setPadding(dp(14), dp(13), dp(14), dp(13));
         kindField.setMinHeight(dp(50));
-        dropdown(kindField, KIND_OPTIONS, 0, which -> checkKind = which);
+        dropdown(kindField, KIND_OPTIONS, 0, which -> {
+            checkKind = which;
+            messageInput.setHint(which == 2 ? "Paste the link here, for example https://example.com" : "Paste the SMS, chat or the words from the call here.");
+        });
         c.addView(kindField, match(8));
 
         c.addView(caps("SENDER OR CALLER NUMBER (OPTIONAL)", MUTED), match(14));
@@ -2107,6 +2121,7 @@ public class MainActivity extends Activity {
         super.onResume();
         refreshStatus();
         checkPendingAlert();
+        if ("web".equals(current)) renderWeb();
         if (!receiverOn) {
             IntentFilter f = new IntentFilter(CallWatchService.ACTION_CALL_STARTED);
             f.addAction(SmsReceiver.ACTION_NEW_ALERT);
@@ -2231,6 +2246,12 @@ public class MainActivity extends Activity {
 
     private void runCheck(boolean toast) {
         String text = messageInput.getText().toString();
+        if (checkKind == 2) {
+            ScamText.Result lr = LinkCheck.analyze(text);
+            renderResult(checkResult, lr);
+            if (toast) Toast.makeText(getApplicationContext(), "Hold: " + lr.verdict, Toast.LENGTH_SHORT).show();
+            return;
+        }
         String kind = checkKind == 1 ? "call" : "sms";
         String phone = phoneInput.getText().toString();
         ScamText.Result r = ScamText.analyze(text, kind, phone);
@@ -2250,7 +2271,11 @@ public class MainActivity extends Activity {
         verdict.setLetterSpacing(0.14f);
         container.addView(verdict);
         String head;
-        if ("HOLD".equals(r.verdict)) head = "Scam signs found. Stop and check.";
+        if ("link".equals(r.kind)) {
+            if ("HOLD".equals(r.verdict)) head = "This link has strong scam signs. Do not open it.";
+            else if ("CHECK".equals(r.verdict)) head = "Check this link before you open it.";
+            else head = "No known scam sign found in this link.";
+        } else if ("HOLD".equals(r.verdict)) head = "Scam signs found. Stop and check.";
         else if ("CHECK".equals(r.verdict)) head = "Check this before you act.";
         else head = "No known scam sign found.";
         container.addView(bold(head, 18, TEXT), match(6));
@@ -2260,7 +2285,8 @@ public class MainActivity extends Activity {
             container.addView(cn, match(8));
         }
         if (r.findings.isEmpty()) {
-            TextView ok = label("This does not prove the message is safe. Never share a code, PIN or password.", 13.5f, Color.parseColor("#C9D6E8"));
+            String okText = "link".equals(r.kind) ? "No known scam sign found. Still check the site name before you pay or log in." : "This does not prove the message is safe. Never share a code, PIN or password.";
+            TextView ok = label(okText, 13.5f, Color.parseColor("#C9D6E8"));
             ok.setLineSpacing(dp(2), 1f);
             container.addView(ok, match(8));
         }
@@ -2281,15 +2307,118 @@ public class MainActivity extends Activity {
             a.setLineSpacing(dp(2), 1f);
             container.addView(a, match(6));
         }
-        TextView ai = label("AI writing style check: " + aiLabel(r.aiStyle.level) + ". " + r.aiStyle.note, 12, Color.parseColor("#B8C7DF"));
-        ai.setLineSpacing(dp(2), 1f);
-        container.addView(ai, match(14));
+        if (!"link".equals(r.kind)) {
+            TextView ai = label("AI writing style check: " + aiLabel(r.aiStyle.level) + ". " + r.aiStyle.note, 12, Color.parseColor("#B8C7DF"));
+            ai.setLineSpacing(dp(2), 1f);
+            container.addView(ai, match(14));
+        }
     }
 
     private String aiLabel(String level) {
         if ("high".equals(level)) return "many style cues";
         if ("medium".equals(level)) return "some style cues";
         return "no strong style cues";
+    }
+
+    // ---------- WEB GUARD ----------
+    private void buildWeb() {
+        ScrollView s = pageScroll();
+        LinearLayout root = pageRoot(s);
+        root.addView(headerRow("Web Guard", "protection"));
+        root.addView(label("Hold checks web links on this phone. Nothing is sent to a server.", 13, MUTED), match(12));
+
+        LinearLayout status = card(PANEL, LINE, 18, 16);
+        status.addView(caps("BROWSER WARNING", MUTED));
+        webStatus = bold("", 16.5f, TEXT);
+        status.addView(webStatus, match(8));
+        TextView note = label("When browser warnings are on, Hold reads the address bar in Chrome, Firefox, Edge, Brave, Opera, Samsung Internet and other browsers. If a site looks risky, a Hold warning covers the top of the screen. Hold does not read your passwords or pages.", 13, MUTED);
+        note.setLineSpacing(dp(2), 1f);
+        status.addView(note, match(8));
+        webToggle = primary("Turn on browser warnings");
+        webToggle.setOnClickListener(v -> openAccessibility());
+        status.addView(webToggle, match(14));
+        root.addView(status, match(14));
+
+        LinearLayout lc = card(PANEL, LINE, 18, 16);
+        lc.addView(caps("CHECK A LINK", MUTED));
+        webInput = input("Paste the link here, for example https://example.com", false);
+        webInput.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        lc.addView(webInput, match(8));
+        Button check = primary("Check link");
+        check.setOnClickListener(v -> {
+            if (webInput.getText().toString().trim().isEmpty()) {
+                Toast.makeText(getApplicationContext(), "Paste the link first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            runWebCheck(true);
+        });
+        lc.addView(check, match(12));
+        root.addView(lc, match(14));
+
+        webResult = new LinearLayout(this);
+        webResult.setOrientation(LinearLayout.VERTICAL);
+        webResult.setVisibility(View.GONE);
+        root.addView(webResult, match(14));
+
+        root.addView(caps("RECENT BROWSER WARNINGS", MUTED), match(22));
+        webRecent = new LinearLayout(this);
+        webRecent.setOrientation(LinearLayout.VERTICAL);
+        root.addView(webRecent, match(10));
+        addPage("web", s);
+        renderWeb();
+    }
+
+    private void runWebCheck(boolean toast) {
+        ScamText.Result r = LinkCheck.analyze(webInput.getText().toString());
+        renderResult(webResult, r);
+        if (toast) Toast.makeText(getApplicationContext(), "Hold: " + r.verdict, Toast.LENGTH_SHORT).show();
+    }
+
+    private void openAccessibility() {
+        if (WebGuardService.isEnabled(this)) {
+            Toast.makeText(getApplicationContext(), "Browser warnings are already on. Open your browser and load a test site.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            Intent i = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            Toast.makeText(getApplicationContext(), "Find Hold Web Guard in the list and turn it on.", Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(getApplicationContext(), "Open Settings, then Accessibility, then find Hold Web Guard.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void renderWeb() {
+        if (webStatus == null) return;
+        boolean on = WebGuardService.isEnabled(this);
+        webStatus.setText(on ? "Browser warnings are on." : "Browser warnings are off.");
+        webStatus.setTextColor(on ? GREEN : AMBER);
+        if (webToggle != null) webToggle.setText(on ? "Browser warnings are on" : "Turn on browser warnings");
+        webRecent.removeAllViews();
+        JSONArray arr = WebGuardService.recent(this);
+        int shown = 0;
+        for (int i = arr.length() - 1; i >= 0 && shown < 10; i--) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            shown++;
+            String verdict = o.optString("verdict", "CHECK");
+            String url = o.optString("url", "");
+            String reason = o.optString("reason", "");
+            long t = o.optLong("time", 0);
+            int vc = "HOLD".equals(verdict) ? RED : AMBER;
+            LinearLayout row = card(PANEL, LINE, 14, 12);
+            row.addView(caps(verdict + " - " + shortTime(t), vc));
+            row.addView(bold(url, 13.5f, TEXT), match(4));
+            if (!reason.isEmpty()) row.addView(label(reason, 12.5f, MUTED), match(3));
+            webRecent.addView(row, match(8));
+        }
+        if (shown == 0) {
+            LinearLayout c = card(PANEL, LINE, 16, 14);
+            c.addView(bold("No browser warning yet", 14, TEXT));
+            c.addView(label("Warnings show here when Hold stops a risky site in your browser.", 12.5f, MUTED), match(4));
+            webRecent.addView(c);
+        }
     }
 
     // ---------- SPEECH AND FILES ----------
