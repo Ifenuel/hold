@@ -15,3 +15,6 @@ pypdf
 msoffcrypto-tool
 yara-x==1.25.0
 pySigma==2.5.0
+numpy
+onnxruntime
+tokenizers==0.22.1

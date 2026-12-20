@@ -5,7 +5,7 @@
       "src": "api/index.py",
       "use": "@vercel/python",
       "config": {
-        "includeFiles": "{hold/templates/**,hold/static/**,hold/fonts/**,demo/**}"
+        "includeFiles": "{hold/templates/**,hold/static/**,hold/fonts/**,demo/**,models/**}"
       }
     }
   ],

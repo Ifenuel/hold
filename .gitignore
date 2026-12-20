@@ -15,6 +15,9 @@ data/
 *.sqlite3
 *.db
 
+# local AI model weights (download with scripts/download-ai-model.py)
+models/
+
 # vercel
 .vercel/
 .vercel
