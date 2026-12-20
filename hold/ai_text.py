@@ -26,9 +26,9 @@ from . import config
 MODEL_NAME = "hamadurrehman62/scam-detector-distilroberta"
 MODEL_LICENSE = "MIT"
 MODEL_FILES = ("model.onnx", "tokenizer.json", "config.json")
-PHISHING_THRESHOLD = 0.97
+PHISHING_THRESHOLD = 0.98
 MIN_RULE_SCORE = 10
-MAX_DELTA = 10
+MAX_DELTA = 15
 
 _LOCK = threading.Lock()
 _SESSION = None
@@ -270,7 +270,7 @@ def apply_email(report: dict) -> dict:
     findings = report.get("findings") or []
     has_high = any(item.get("severity") == "high" for item in findings)
     if probability >= PHISHING_THRESHOLD and base_score >= MIN_RULE_SCORE and base_score < 40 and not has_high:
-        delta = min(MAX_DELTA, max(1, int(round((probability - 0.90) * 100))))
+        delta = min(MAX_DELTA, max(1, int(round((probability - 0.85) * 100))))
         new_score = min(120, base_score + delta)
         new_verdict = _recompute_verdict(new_score, has_high)
         info["delta"] = int(delta)
@@ -338,7 +338,7 @@ def apply_message(report: dict, text: str = "", kind: str = "") -> dict:
         base_score = int(report.get("score") or 0)
         base_verdict = str(report.get("verdict") or "OK")
         if probability >= PHISHING_THRESHOLD and base_score >= MIN_RULE_SCORE and base_verdict == "CHECK":
-            delta = min(MAX_DELTA, max(1, int(round((probability - 0.90) * 100))))
+            delta = min(MAX_DELTA, max(1, int(round((probability - 0.85) * 100))))
             info["delta"] = int(delta)
             info["applied"] = delta > 0
             report["score"] = base_score + delta
