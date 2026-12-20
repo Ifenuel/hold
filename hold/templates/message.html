@@ -57,6 +57,9 @@
     {% else %}
       <p class="team-note mt-8">No known scam sign found. This does not prove the message is safe. Never share a code, PIN or password.</p>
     {% endif %}
+    {% if result.ai_text and result.ai_text.checked %}
+    <p class="team-note mt-14"><strong>Local AI text check:</strong> {{ result.ai_text.label }} ({{ "%.0f"|format((result.ai_text.phishing or 0) * 100) }}% phishing){% if result.ai_text.delta and result.ai_text.delta > 0 %}, score +{{ result.ai_text.delta }}{% endif %}. {{ result.ai_text.note }}</p>
+    {% endif %}
     {% if result.ai_style %}
     <p class="team-note mt-14"><strong>AI writing style check:</strong> {% if result.ai_style.level == 'high' %}Many style cues{% elif result.ai_style.level == 'medium' %}Some style cues{% else %}No strong style cues{% endif %}{% if result.ai_style.signals %} ({{ result.ai_style.signals[:5]|join(", ") }}){% endif %}. {{ result.ai_style.note }}</p>
     {% endif %}

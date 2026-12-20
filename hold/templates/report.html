@@ -84,6 +84,13 @@
       <p class="ml-note">{{ r.ml.note }}</p>
     </div>
     {% endif %}
+    {% if r.ai_text and r.ai_text.checked %}
+    <div class="panel ml-panel">
+      <div class="ml-head"><span class="ml-badge">LOCAL AI TEXT</span><strong>{% if r.ai_text.applied %}AI text check changed the score{% else %}AI text check ran{% endif %}</strong></div>
+      <p class="ml-copy">Message label: <strong>{{ r.ai_text.label }}</strong>. Phishing probability: <strong>{{ "%.0f"|format((r.ai_text.phishing or 0) * 100) }}%</strong>. Score change: <strong>{% if r.ai_text.delta > 0 %}+{% endif %}{{ r.ai_text.delta }}</strong>.</p>
+      <p class="ml-note">{{ r.ai_text.note }} It only adds points when the rule checks already found something. It never removes a rule finding.</p>
+    </div>
+    {% endif %}
     <p class="report-glossary"><strong>Plain words:</strong> SPF, DKIM and DMARC are checks that show whether the sender is allowed to send mail for that domain. SHA-256 is a fingerprint of the original file. A custody log is a step-by-step record where each entry locks the one before it. The learned model is a small classifier that learns from your phishing and legitimate feedback.</p>
   </section>
 
