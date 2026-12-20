@@ -69,21 +69,6 @@
     {% else %}
     <div class="panel muted">No red flags in the checks that ran.</div>
     {% endif %}
-    {% if r.ml %}
-    <div class="panel ml-panel">
-      <div class="ml-head"><span class="ml-badge">LEARNED MODEL</span><strong>{% if r.ml.applied %}Learned signal changed the score{% elif ml_status and ml_status.ready %}Learned model is ready for new checks{% else %}Learned model is still learning{% endif %}</strong></div>
-      {% if r.ml.ready %}
-      <p class="ml-copy">Phishing probability: <strong>{{ "%.0f"|format((r.ml.probability or 0) * 100) }}%</strong>. Score change: <strong>{% if r.ml.delta > 0 %}+{% endif %}{{ r.ml.delta }}</strong>. Labels in this workspace: <strong>{{ ml_status.examples if ml_status else r.ml.examples }}</strong> ({{ ml_status.pos if ml_status else r.ml.pos }} phishing, {{ ml_status.neg if ml_status else r.ml.neg }} legitimate).</p>
-      {% if r.ml.top_features %}
-      <p class="ml-copy">Patterns that moved the score:</p>
-      <ul class="ml-features">{% for f in r.ml.top_features %}<li>{{ f.feature }}{% if f.count and f.count > 1 %} ({{ f.count }} matches){% endif %}</li>{% endfor %}</ul>
-      {% endif %}
-      {% else %}
-      <p class="ml-copy">Labels in this workspace: <strong>{{ ml_status.examples if ml_status else r.ml.examples }}</strong> ({{ ml_status.pos if ml_status else r.ml.pos }} phishing, {{ ml_status.neg if ml_status else r.ml.neg }} legitimate). {{ ml_status.note if ml_status and ml_status.note else r.ml.note }} This case keeps the score from when it was checked; new checks use the current model.</p>
-      {% endif %}
-      <p class="ml-note">{{ r.ml.note }}</p>
-    </div>
-    {% endif %}
     {% if r.ai_text and r.ai_text.checked %}
     <div class="panel ml-panel">
       <div class="ml-head"><span class="ml-badge">LOCAL AI TEXT</span><strong>{% if r.ai_text.applied %}AI text check changed the score{% else %}AI text check ran{% endif %}</strong></div>
@@ -91,7 +76,7 @@
       <p class="ml-note">{{ r.ai_text.note }} It only adds points when the rule checks already found something. It never removes a rule finding.</p>
     </div>
     {% endif %}
-    <p class="report-glossary"><strong>Plain words:</strong> SPF, DKIM and DMARC are checks that show whether the sender is allowed to send mail for that domain. SHA-256 is a fingerprint of the original file. A custody log is a step-by-step record where each entry locks the one before it. The learned model is a small classifier that learns from your phishing and legitimate feedback.</p>
+    <p class="report-glossary"><strong>Plain words:</strong> SPF, DKIM and DMARC are checks that show whether the sender is allowed to send mail for that domain. SHA-256 is a fingerprint of the original file. A custody log is a step-by-step record where each entry locks the one before it.</p>
   </section>
 
   <section class="st-6" id="details">
