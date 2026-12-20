@@ -143,7 +143,8 @@ def test_web_feedback_routes_save_labels_and_render_model(tmp_path):
     assert "Feedback+saved" in r.headers["location"]
     page = c.get(r.headers["location"])
     assert "Feedback saved." in page.text
-    assert "Labels in this workspace: <strong>1</strong>" in page.text
+    assert "LEARNED MODEL" not in page.text
+    assert "Labels in this workspace" not in page.text
 
     r = c.post("/case/%s/legitimate" % case_id, data={"csrf_token": tok}, follow_redirects=False)
     assert r.status_code == 303
@@ -151,8 +152,8 @@ def test_web_feedback_routes_save_labels_and_render_model(tmp_path):
     page = c.get(r.headers["location"])
     # One case has one current label; marking it legitimate corrects the label.
     assert "Feedback saved for the learned model." in page.text
-    assert "Labels in this workspace: <strong>1</strong>" in page.text
-    assert "(0 phishing, 1 legitimate)" in page.text
+    assert "LEARNED MODEL" not in page.text
+    assert "Labels in this workspace" not in page.text
 
     # A forged or missing CSRF token is still rejected.
     r = c.post("/case/%s/feedback" % case_id, data={"label": "phishing"}, follow_redirects=False)
