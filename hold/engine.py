@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from . import config
 from .dnsauth import auth_results_summary, check_dkim, check_dmarc, check_spf
-from .domains import registrable_domain, same_org
+from .domains import registrable_domain, same_org, sld
 from .emlparse import parse_email
 from .evidence import now_iso
 from .lookalike import bank_name_in, compare_domains, is_free_mail, rdap_info
@@ -72,6 +72,7 @@ _BENIGN_LINK_DOMAINS = (
     "google.com", "googleusercontent.com", "gstatic.com", "youtube.com", "youtu.be",
     "apple.com", "microsoft.com", "live.com", "office.com", "linkedin.com",
     "facebook.com", "fb.com", "instagram.com", "twitter.com", "x.com", "whatsapp.com", "wa.me",
+    "messenger.com", "m.me",
     "github.com", "githubusercontent.com", "zoom.us", "dropbox.com", "box.com",
     "adobe.com", "paypal.com", "stripe.com", "paystack.com", "flutterwave.com",
     "mailchimp.com", "brevo.com", "brevo.net", "tsp1-brevo.net", "tsp2-brevo.net",
@@ -86,6 +87,16 @@ _BENIGN_LINK_DOMAINS = (
 def _benign_link_domain(domain: str) -> bool:
     d = (domain or "").lower().strip(".")
     return any(d == b or d.endswith("." + b) for b in _BENIGN_LINK_DOMAINS)
+
+
+# App deep-link services used by real brands. They are accepted only for
+# authenticated bulk mail. Other links to them are still checked.
+_DEEP_LINK_DOMAINS = ("onelink.me", "app.link", "branch.io")
+
+
+def _deep_link_domain(domain: str) -> bool:
+    d = (domain or "").lower().strip(".")
+    return any(d == b or d.endswith("." + b) for b in _DEEP_LINK_DOMAINS)
 
 
 _TRACKING_LINK_HOSTS = ("bentonow.com", "sentbybento.com")
@@ -126,6 +137,25 @@ def _is_unsubscribe_link(url: str, text: str) -> bool:
         query = ""
     low_text = (text or "").lower()
     return any(w in low_text for w in ("unsubscribe", "email preferences", "manage subscription")) or "unsubscribe" in path or "unsubscribe" in query
+
+
+_CRED_WARNING_BEFORE = re.compile(
+    r"(?:never|do not|don't|dont|will not|won't|cannot|can't|does not|doesn't|no one|nobody|"
+    r"not\s+(?:ask|share|send|provide|enter|click|need|require))[^.!?\n]{0,60}$"
+)
+
+
+def _actionable_cred_hits(text: str, phrases: list[str]) -> list[str]:
+    """Return credential phrases that are not inside a warning sentence."""
+    hits = []
+    for phrase in phrases:
+        for m in re.finditer(re.escape(phrase), text):
+            before = text[max(0, m.start() - 85):m.start()]
+            if _CRED_WARNING_BEFORE.search(before):
+                continue
+            hits.append(phrase)
+            break
+    return hits
 
 
 
@@ -426,6 +456,10 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "The reply headers name %s, but this email came from %s." % (", ".join(bad_refs[:3]), doc.from_domain),
                                  "Treat the thread as broken. Call the supplier on the number you already save."))
 
+    local_from = (doc.from_addr or "").split("@")[0].lower()
+    is_bulk = bool(doc.list_unsubscribe or re.search(r"(newsletter|newsletters|marketing|digest|updates|notifications?|bulletin)", local_from))
+    bulk_trusted = bool(auth_all_pass and is_bulk)
+
     # Links, including links hidden inside QR codes.
     links_out = []
     link_brand_hits = []
@@ -434,7 +468,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         target_dom = _redirect_target(ln.url) if _is_tracking_host(dom) else ""
         check_dom = target_dom or dom
         is_unsubscribe = _is_unsubscribe_link(ln.url, ln.text)
-        mismatch = bool(check_dom and claim_domain and not same_org(check_dom, claim_domain) and not _benign_link_domain(check_dom) and not is_unsubscribe)
+        same_brand = bool(bulk_trusted and claim_domain and sld(check_dom) and sld(check_dom) == sld(claim_domain))
+        mismatch = bool(check_dom and claim_domain and not same_org(check_dom, claim_domain) and not _benign_link_domain(check_dom) and not (_deep_link_domain(check_dom) and bulk_trusted) and not same_brand and not is_unsubscribe)
         links_out.append({"url": ln.url[:300], "domain": dom, "target_domain": target_dom, "text": ln.text[:120], "mismatch": mismatch,
                           "source": "email", "url_ext": _url_file_ext(ln.url), "text_ext": _text_file_ext(ln.text),
                           "file_host": _is_file_host(dom)})
@@ -453,8 +488,6 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                                  "The email says it is from %s but a QR code in it opens %s." % (claim_domain, ", ".join(bad_qr[:4])),
                                  "Do not scan the code. Open the site by typing its address yourself."))
 
-    local_from = (doc.from_addr or "").split("@")[0].lower()
-    is_bulk = bool(doc.list_unsubscribe or re.search(r"(newsletter|newsletters|marketing|digest|updates|notifications?|bulletin)", local_from))
     bad_links = [l for l in links_out if l["mismatch"]]
     # File checks look at every link outside the sender domain, including common
     # platforms. A fake PDF hosted on a normally safe site is still a fake PDF.
@@ -622,7 +655,7 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
         findings.append(_finding("urgency", "low", "The email pushes you to act fast",
                                  "Pressure words found: %s." % ", ".join(h["word"] for h in urgent_hits[:5]),
                                  "Take your time. Real suppliers accept a phone call."))
-    if is_payment and find_generic_greeting(doc.body_text):
+    if is_payment and not is_bulk and find_generic_greeting(doc.body_text):
         findings.append(_finding("generic_greeting", "low", "It greets you like a stranger",
                                  "It starts with 'Dear customer' or similar instead of your name.",
                                  "A real supplier you pay already knows your name."))
@@ -676,8 +709,8 @@ def analyze(raw: bytes, suppliers: list[dict] | None = None, own_domains: list[s
                  "unusual sign in", "unusual activity", "suspicious sign-in", "suspicious activity",
                  "new sign-in", "new login", "security alert", "update your billing", "payment method is invalid",
                  "billing problem"]
-    strong_hits = [t for t in strong_cred if t in low_text]
-    weak_hits = [t for t in weak_cred if t in low_text]
+    strong_hits = _actionable_cred_hits(low_text, strong_cred)
+    weak_hits = _actionable_cred_hits(low_text, weak_cred)
     link_bad = any(l["mismatch"] for l in links_out)
     if (strong_hits or (link_bad and weak_hits) or (risky and len(weak_hits) >= 2)) and not (auth_all_pass and not link_bad and not risky):
         sev = "high" if (link_bad or risky) else "medium"

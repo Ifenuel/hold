@@ -42,6 +42,7 @@ KNOWN_LOGIN_DOMAINS = (
     "accounts.google.com", "login.microsoftonline.com", "login.live.com",
     "okta.com", "auth0.com", "onelogin.com", "duosecurity.com",
     "docusign.com", "docusign.net", "adobesign.com", "paypal.com", "stripe.com",
+    "messenger.com", "m.me",
 )
 KNOWN_VIEWER_DOMAINS = (
     "drive.google.com", "docs.google.com", "sharepoint.com", "docusign.com",
