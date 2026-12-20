@@ -150,7 +150,7 @@ def _actionable_cred_hits(text: str, phrases: list[str]) -> list[str]:
     hits = []
     for phrase in phrases:
         for m in re.finditer(re.escape(phrase), text):
-            before = text[max(0, m.start() - 85):m.start()]
+            before = text[max(0, m.start() - 220):m.start()]
             if _CRED_WARNING_BEFORE.search(before):
                 continue
             hits.append(phrase)
