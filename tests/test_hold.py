@@ -3084,3 +3084,102 @@ def test_bento_tracking_link_to_unknown_domain_is_flagged():
     assert "link_mismatch" in codes, report["findings"]
     assert "credential_lure" in codes, report["findings"]
     assert any(l["mismatch"] and l["target_domain"] == "evil.example" for l in report["links"])
+
+
+def test_uba_locale_newsletter_with_security_footer_is_not_held(monkeypatch):
+    from hold import engine
+    _pass_auth(monkeypatch, engine)
+    msg = (
+        b"From: UBA LOCALE <UBALocale@ubagroup.com>\r\n"
+        b"Reply-To: ubalocale@ubagroup.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"List-Unsubscribe: <mailto:unsubscribe@ubagroup.com>\r\n"
+        b"Subject: Matchday at UBA Local\xc3\xa8: Watch Arsenal Vs Man Utd Live Tomorrow\r\n"
+        b"Message-ID: <uba-locale@ubagroup.com>\r\n"
+        b"Date: Sat, 19 Dec 2026 19:59:08 +0100\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>Dear Customer,</p><p>Matchday at UBA Local\xc3\xa8. Watch Arsenal Vs Man Utd live tomorrow.</p>"
+        b'<p><a href="https://panela.ubagroup.com/vtrack?clientid=53487&amp;ul=abc">Click here</a></p>'
+        b'<p>Chat with us on Leo: <a href="http://m.me/ubachatbanking">http://m.me/ubachatbanking</a></p>'
+        b"<p>UBA will NEVER ask for your password, PIN, card number or verification code by email, SMS or phone. "
+        b"If your card is compromised, call our Fraud Helpline.</p>"
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
+    codes = {f["code"] for f in report["findings"]}
+    assert report["verdict"] == "OK", report["findings"]
+    assert "credential_lure" not in codes
+    assert "link_mismatch" not in codes
+    assert "link_login_page" not in codes
+    assert "generic_greeting" not in codes
+
+
+def test_moneylion_bulk_email_with_onelink_and_footer_warning_is_not_held(monkeypatch):
+    from hold import engine
+    _pass_auth(monkeypatch, engine)
+    monkeypatch.setattr(engine, "inspect_link", lambda url, **kw: {
+        "url": url, "final_url": "", "checked": True, "findings": [], "filename": "",
+        "content_type": "text/html", "note": ""})
+    msg = (
+        b"From: MoneyLion Partner <partners@iemail.moneylion.com>\r\n"
+        b"Reply-To: no-reply@moneylion.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"List-Unsubscribe: <mailto:unsubscribe@moneylion.com>\r\n"
+        b"Subject: Awoyo, claim available loan offers.\r\n"
+        b"Message-ID: <moneylion@iemail.moneylion.com>\r\n"
+        b"Date: Sat, 19 Dec 2026 15:04:51 +0000\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>Hey Awoyo,</p><p>You have personal loan offers waiting.</p>"
+        b'<p><a href="https://moneylion.onelink.me/3v37/xzg0f84z">Open the app</a></p>'
+        b'<p><a href="https://moneylion.onelink.me/3v37/9dva9yg8">See your offers</a></p>'
+        b"<p>Never share your password with anyone. This advertising email was sent to you because you have a MoneyLion account.</p>"
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
+    codes = {f["code"] for f in report["findings"]}
+    assert report["verdict"] == "OK", report["findings"]
+    assert "credential_lure" not in codes
+    assert "link_mismatch" not in codes
+    assert all(not l["mismatch"] for l in report["links"] if "onelink.me" in l["domain"])
+
+
+def test_password_warning_does_not_become_credential_lure_with_other_domain_link():
+    from hold import engine
+    msg = (
+        b"From: Bank Alerts <alerts@bank.example>\r\n"
+        b"To: owner@example.com\r\n"
+        b"Subject: Security update\r\n"
+        b"Message-ID: <warning@bank.example>\r\n"
+        b"Date: Sat, 19 Dec 2026 15:04:51 +0000\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>Never share your password or PIN with anyone.</p>"
+        b'<p><a href="https://example.org/security">Read our security guide</a></p>'
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=False)
+    codes = {f["code"] for f in report["findings"]}
+    assert "credential_lure" not in codes, report["findings"]
+    assert "link_mismatch" in codes, report["findings"]
+
+
+def test_wordpress_studio_newsletter_is_not_held(monkeypatch):
+    from hold import engine
+    _pass_auth(monkeypatch, engine)
+    monkeypatch.setattr(engine, "inspect_link", lambda url, **kw: {
+        "url": url, "final_url": "", "checked": True, "findings": [], "filename": "",
+        "content_type": "text/html", "note": ""})
+    msg = (
+        b"From: WordPress.com <developers@wordpress.com>\r\n"
+        b"Reply-To: developers@wordpress.com\r\n"
+        b"To: owner@example.com\r\n"
+        b"List-Unsubscribe: <mailto:unsubscribe@wordpress.com>\r\n"
+        b"Subject: WordPress Studio 2.7: edit your live site and more\r\n"
+        b"Message-ID: <wordpress-studio@wordpress.com>\r\n"
+        b"Date: Thu, 17 Dec 2026 14:32:47 +0000\r\n"
+        b"Content-Type: text/html; charset=utf-8\r\n\r\n"
+        b"<p>Sign in to WordPress Studio to edit your live site.</p>"
+        b'<p><a href="https://wordpress.studio">Get WordPress Studio 2.7</a></p>'
+        b'<p><a href="https://wordpress.studio/docs/changelog/">Read the full changelog</a></p>'
+    )
+    report = engine.analyze(msg, suppliers=[], own_domains=[], online=True)
+    codes = {f["code"] for f in report["findings"]}
+    assert report["verdict"] == "OK", report["findings"]
+    assert "credential_lure" not in codes
+    assert "link_mismatch" not in codes
