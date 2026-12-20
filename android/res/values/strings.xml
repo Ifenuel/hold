@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hold Phone Guard</string>
+    <string name="web_guard_label">Hold Web Guard</string>
+    <string name="web_guard_desc">Hold reads the browser address bar and shows a warning when a web link looks risky. Hold does not read your messages, passwords or pages.</string>
 </resources>
