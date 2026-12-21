@@ -274,7 +274,8 @@ def test_desk_web_pages_and_cloud_action_dry_run(tmp_path):
     ref = made.headers["location"].split("/")[-1].split("?")[0]
     detail = c.get("/team/cases/" + ref)
     tok = _csrf(detail.text)
-    assert "Dry run is on" in detail.text and "block_sender" in detail.text and "false-positive" in detail.text
+    assert "Dry run is on" in detail.text and "Block sender" in detail.text and "false-positive" in detail.text
+    assert "Pending actions show the exact effect before you approve." in detail.text
     ran = c.post("/team/cases/%s/action" % ref, data={"csrf_token": tok, "action": "quarantine_mail",
                                                        "target": "finance@lagoon.ng", "message_id": "MSG-1"}, follow_redirects=False)
     assert ran.status_code == 303 and "msg=" in ran.headers["location"]
@@ -287,6 +288,7 @@ def test_desk_web_pages_and_cloud_action_dry_run(tmp_path):
     assert req.status_code == 303
     detail = c.get("/team/cases/" + ref)
     assert "Waiting for your approval" in detail.text and "Approve and run" in detail.text
+    assert "Stop a mail account from signing in." in detail.text
     m = re.search(r'action="(/team/cases/[^"]+/action/\d+/approve)"', detail.text)
     assert m
     appr = c.post(m.group(1), data={"csrf_token": tok}, follow_redirects=False)

@@ -110,7 +110,7 @@ def test_agents_and_action_queue(tmp_path):
     done = team.action_result(org["id"], act["id"], True, "blocked for 30 minutes")
     assert done["status"] == "done"
     events = team.seccase_get(org["id"], ref)["events"]
-    assert any(e["kind"] == "action_result" and "block_ip done" in e["summary"] for e in events)
+    assert any(e["kind"] == "action_result" and "Block IP address" in e["summary"] and "done" in e["summary"] for e in events)
 
 
 def test_case_web_and_edge_api(tmp_path, monkeypatch):
