@@ -112,3 +112,25 @@
   .sc-row{padding:14px}
   .sc-card{padding:15px}
 }
+
+/* desk extras */
+.sc-tabs{flex-wrap:wrap;margin:0 0 14px}
+.sc-stats-3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.sc-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start;margin-bottom:14px}
+.sc-grid-2 .sc-card + .sc-card{margin-top:14px}
+.sc-note{padding:14px 16px;margin:0 0 14px;font-size:13.5px;color:var(--ws-muted)}
+.sc-note a{color:var(--ws-cyan)}
+.sc-check{display:flex;align-items:center;gap:8px;font-family:'Inter',sans-serif;font-size:13.5px;color:var(--ws-text);text-transform:none;letter-spacing:0;cursor:pointer;min-height:44px}
+.sc-check input{width:18px;height:18px;min-height:0;margin:0;accent-color:#3D63FF}
+.sc-stack-form{display:flex;flex-direction:column;gap:10px}
+.sc-stack-form .btn{align-self:flex-start;min-height:44px}
+.sc-dry{border:1px solid rgba(255,201,107,.35);background:rgba(255,201,107,.08);border-radius:10px;padding:9px 11px;color:var(--ws-check)}
+.sc-dry a{color:var(--ws-check);text-decoration:underline}
+.sc-approvals{margin:0 0 12px;padding:12px;border:1px solid rgba(255,201,107,.4);border-radius:12px;background:rgba(255,201,107,.06)}
+.sc-approve + .sc-approve{margin-top:10px;padding-top:10px;border-top:1px solid var(--ws-line)}
+.sc-approve-txt{font-size:13.5px;color:var(--ws-text);margin-bottom:8px;overflow-wrap:anywhere}
+.sc-approve-txt b{font-weight:600}
+@media (max-width:900px){
+  .sc-grid-2{grid-template-columns:minmax(0,1fr)}
+  .sc-stats-3{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
