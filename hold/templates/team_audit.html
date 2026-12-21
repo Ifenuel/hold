@@ -35,7 +35,7 @@
         <span class="br-meta">{{ "Automatic safety snapshot" if b.auto else "Manual backup" }} · by {{ b.created_by or "system" }} · {{ (b.created_at|string)[:16]|replace('T', ' ') }} UTC · {{ (b.size / 1024)|round(1) }} KB</span>
       </div>
       <div class="br-actions">
-        <a class="btn small" href="/team/backup/{{ b.id }}">Download PDF report</a>
+        <a class="btn small" href="/team/backup/{{ b.id }}">Download PDF</a>
         {% if user.role == "owner" %}
         <form method="post" action="/team/backup/{{ b.id }}/restore" data-confirm="Restore this backup? Hold first saves a safety copy of the current workspace.">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
