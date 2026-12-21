@@ -347,7 +347,7 @@ def build_audit_pdf(events: list[dict], org: dict, exported_by: str = "", filter
                 Paragraph(esc(" | ".join(bits) or "-"), s["td_small"]),
                 Paragraph(esc(e.get("ip") or "-"), s["td_small"]),
             ])
-        story.append(clean_table(rows, [22 * mm, 38 * mm, 30 * mm, CONTENT_WIDTH - 110 * mm, 20 * mm]))
+        story.append(clean_table(rows, [22 * mm, 48 * mm, 28 * mm, CONTENT_WIDTH - 120 * mm, 22 * mm]))
     else:
         story.append(_empty("No events match this filter."))
 
