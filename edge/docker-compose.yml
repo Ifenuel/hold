@@ -1,0 +1,13 @@
+# Hold Edge Bridge.
+# Wazuh central components run on the same Linux host from Wazuh's official
+# installer (see README, "Hold Edge"). The bridge reaches the indexer on
+# 127.0.0.1 and talks to Hold Cloud over outbound HTTPS only.
+services:
+  hold-bridge:
+    build: ./bridge
+    container_name: hold-edge-bridge
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    volumes:
+      - ./data:/var/lib/hold-edge
