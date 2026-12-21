@@ -751,7 +751,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not _cron_ok(request):
             return JSONResponse({"detail": "A valid cron secret is needed."}, status_code=401, headers=SECURITY_HEADERS)
         results = team.run_watches(hold, online=hold.online)
-        return JSONResponse({"ok": True, "ran": len(results), "results": results}, headers=SECURITY_HEADERS)
+        desk = []
+        try:
+            desk = team.desk_tick()
+        except Exception as exc:
+            desk = [{"error": str(exc)[:200]}]
+        return JSONResponse({"ok": True, "ran": len(results), "results": results, "desk": desk}, headers=SECURITY_HEADERS)
 
     @app.get("/hospitals", response_class=HTMLResponse)
     @app.head("/hospitals", response_class=HTMLResponse)
@@ -1143,7 +1148,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def team_watch_microsoft(request: Request, label: str = Form(""), mailbox: str = Form(""),
                              tenant_id: str = Form(""), client_id: str = Form(""),
                              client_secret: str = Form(""), scope: str = Form("unread"),
-                             csrf_token: str = Form("")):
+                             signin: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -1152,16 +1157,20 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team", status_code=303)
         try:
             made = team.add_microsoft_watch(actor, label, tenant_id, client_id, client_secret, mailbox, scope=scope)
+            if signin:
+                team.add_signin_watch(actor, "microsoft", {"tenant_id": tenant_id, "client_id": client_id, "client_secret": client_secret},
+                                      label=(label or mailbox) + " sign-ins")
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
-        _audit(actor, "watch.created", made.get("label", mailbox), {"kind": "microsoft", "watch_id": made.get("id")}, request)
-        return RedirectResponse("/team/watches?msg=" + quote_plus("Microsoft 365 watch added. Run it now or wait for the next scan."), status_code=303)
+        _audit(actor, "watch.created", made.get("label", mailbox), {"kind": "microsoft", "watch_id": made.get("id"), "signin": bool(signin)}, request)
+        note = "Microsoft 365 watch added." + (" Sign-in watch added too." if signin else "") + " Run it now or wait for the next scan."
+        return RedirectResponse("/team/watches?msg=" + quote_plus(note), status_code=303)
 
     @app.post("/team/watches/workspace")
     @app.post("/app/watches/workspace")
     def team_watch_workspace(request: Request, label: str = Form(""), mailbox: str = Form(""),
                              admin_email: str = Form(""), service_account: str = Form(""),
-                             scope: str = Form("unread"), csrf_token: str = Form("")):
+                             scope: str = Form("unread"), signin: str = Form(""), csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -1170,10 +1179,19 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team", status_code=303)
         try:
             made = team.add_workspace_watch(actor, label, service_account, admin_email, mailbox, scope=scope)
+            if signin:
+                try:
+                    acct = json.loads(service_account)
+                except Exception:
+                    acct = {}
+                team.add_signin_watch(actor, "workspace", {"client_email": str(acct.get("client_email") or ""),
+                                                            "private_key": str(acct.get("private_key") or ""),
+                                                            "admin_email": admin_email}, label=(label or mailbox) + " sign-ins")
         except TeamError as exc:
             return RedirectResponse("/team/watches?err=" + quote_plus(str(exc)), status_code=303)
-        _audit(actor, "watch.created", made.get("label", mailbox), {"kind": "workspace", "watch_id": made.get("id")}, request)
-        return RedirectResponse("/team/watches?msg=" + quote_plus("Google Workspace watch added. Run it now or wait for the next scan."), status_code=303)
+        _audit(actor, "watch.created", made.get("label", mailbox), {"kind": "workspace", "watch_id": made.get("id"), "signin": bool(signin)}, request)
+        note = "Google Workspace watch added." + (" Sign-in watch added too." if signin else "") + " Run it now or wait for the next scan."
+        return RedirectResponse("/team/watches?msg=" + quote_plus(note), status_code=303)
 
     @app.post("/team/watches/{watch_id}/run")
     @app.post("/app/watches/{watch_id}/run")
@@ -1405,7 +1423,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     # ------------------------------------------------------- security desk cases
     CASE_STATUSES = ("new", "triaged", "contained", "closed")
     CASE_SEVERITIES = ("critical", "high", "medium", "low")
-    CASE_SOURCES = ("mail", "phone", "server", "signin", "network", "agent", "manual")
+    CASE_SOURCES = ("mail", "phone", "server", "signin", "network", "agent", "leak", "manual")
 
     def _case_filters(request: Request) -> dict:
         qp = request.query_params
@@ -1502,10 +1520,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             case = team.seccase_get(actor["org_id"], ref)
         except TeamError as exc:
             raise HTTPException(exc.status, str(exc))
+        desk = team.desk_settings(actor["org_id"])
         return templates.TemplateResponse(request, "team_case.html",
                                           _team_ctx(request, actor, case=case, msg=msg, err=err,
                                                     members=team.members(actor["org_id"]),
-                                                    statuses=CASE_STATUSES, severities=CASE_SEVERITIES))
+                                                    statuses=CASE_STATUSES, severities=CASE_SEVERITIES,
+                                                    desk=desk))
 
     @app.post("/team/cases/{ref}/update")
     @app.post("/app/cases/{ref}/update")
@@ -1543,7 +1563,114 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.post("/team/cases/{ref}/action")
     @app.post("/app/cases/{ref}/action")
     def team_case_action(request: Request, ref: str, action: str = Form(""), target: str = Form(""),
-                         csrf_token: str = Form("")):
+                         message_id: str = Form(""), mailbox: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        params = {}
+        if message_id.strip():
+            params["message_id"] = message_id.strip()[:200]
+        if mailbox.strip():
+            params["mailbox"] = mailbox.strip()[:200]
+        try:
+            team.require_write(actor)
+            act = team.seccase_add_action(actor, actor["org_id"], ref, action, target, params)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.action_requested", ref, {"action": act.get("action"), "target": target, "action_id": act.get("id"), "status": act.get("status")}, request)
+        if act.get("status") == "pending_approval":
+            note = "Approval needed. An owner or admin must approve this action."
+        elif action in ("quarantine_mail", "block_sender", "disable_account", "revoke_sessions"):
+            from .response import execute_action
+            done = execute_action(team, actor["org_id"], act)
+            _audit(actor, "case.action_result", ref, {"action": action, "action_id": act.get("id"), "status": done.get("status"), "result": (done.get("result") or "")[:200]}, request)
+            note = "Action %s. %s" % ("done" if done.get("status") == "done" else "failed", (done.get("result") or "")[:200])
+        else:
+            note = "Action queued. The Edge host runs it and reports back."
+        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus(note)), status_code=303)
+
+    @app.post("/team/cases/{ref}/action/{action_id}/approve")
+    @app.post("/app/cases/{ref}/action/{action_id}/approve")
+    def team_case_action_approve(request: Request, ref: str, action_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            row = team.action_approve(actor, action_id, approve=True)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.action_approved", ref, {"action": row.get("action"), "action_id": action_id, "target": row.get("target")}, request)
+        if row.get("action") in ("quarantine_mail", "block_sender", "disable_account", "revoke_sessions"):
+            from .response import execute_action
+            done = execute_action(team, actor["org_id"], row)
+            _audit(actor, "case.action_result", ref, {"action": row.get("action"), "action_id": action_id, "status": done.get("status"), "result": (done.get("result") or "")[:200]}, request)
+            note = "Approved. Action %s. %s" % ("done" if done.get("status") == "done" else "failed", (done.get("result") or "")[:200])
+        else:
+            note = "Approved and queued for Hold Edge."
+        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus(note)), status_code=303)
+
+    @app.post("/team/cases/{ref}/action/{action_id}/reject")
+    @app.post("/app/cases/{ref}/action/{action_id}/reject")
+    def team_case_action_reject(request: Request, ref: str, action_id: int, reason: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            row = team.action_approve(actor, action_id, approve=False, reason=reason)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.action_rejected", ref, {"action": row.get("action"), "action_id": action_id, "reason": reason[:200]}, request)
+        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus("Action rejected. Nothing was changed.")), status_code=303)
+
+    @app.post("/team/cases/{ref}/false-positive")
+    @app.post("/app/cases/{ref}/false-positive")
+    def team_case_fp(request: Request, ref: str, note: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.seccase_mark_fp(actor, ref, note)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.false_positive", ref, {"note": note[:200]}, request)
+        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus("Case closed and marked as a false positive.")), status_code=303)
+
+    # ------------------------------------------------------- leaks, vulns, metrics, desk
+    @app.get("/team/leaks", response_class=HTMLResponse)
+    @app.get("/app/leaks", response_class=HTMLResponse)
+    def team_leaks_page(request: Request, msg: str = "", err: str = "", page: int = 1, status: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        status = status if status in ("new", "confirmed", "dismissed") else ""
+        size = 20
+        total = team.leaks_count(actor["org_id"], status)
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        rows = team.leaks_list(actor["org_id"], size, (page - 1) * size, status)
+        counts = team.leaks_counts(actor["org_id"])
+        desk = team.desk_settings(actor["org_id"])
+        return templates.TemplateResponse(request, "team_leaks.html",
+                                          _team_ctx(request, actor, leaks=rows, counts=counts, msg=msg, err=err,
+                                                    page=page, pages=pages, total_leaks=total, status=status,
+                                                    pager_base="/team/leaks" + (("?status=" + status) if status else ""),
+                                                    desk=desk))
+
+    @app.post("/team/leaks/scan")
+    @app.post("/app/leaks/scan")
+    def team_leaks_scan(request: Request, csrf_token: str = Form("")):
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
@@ -1552,11 +1679,154 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team", status_code=303)
         try:
             team.require_write(actor)
-            act = team.seccase_add_action(actor, actor["org_id"], ref, action, target)
+            from .leakwatch import run_leak_scan
+            res = run_leak_scan(team, actor["org_id"], hold)
         except TeamError as exc:
-            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
-        _audit(actor, "case.action_queued", ref, {"action": action, "target": target, "action_id": act.get("id")}, request)
-        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus("Action queued. The Edge host runs it and reports back.")), status_code=303)
+            return RedirectResponse("/team/leaks?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "leaks.scanned", "public code", res, request)
+        note = "Checked %d terms. %d new hit%s to review." % (res.get("terms", 0), res.get("new", 0), "" if res.get("new") == 1 else "s")
+        return RedirectResponse("/team/leaks?msg=" + quote_plus(note), status_code=303)
+
+    @app.post("/team/leaks/{leak_id}/confirm")
+    @app.post("/app/leaks/{leak_id}/confirm")
+    def team_leak_confirm(request: Request, leak_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            res = team.leak_confirm(actor, leak_id)
+        except TeamError as exc:
+            return RedirectResponse("/team/leaks?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "leak.confirmed", res["case_ref"], {"leak_id": leak_id}, request)
+        return RedirectResponse("/team/cases/%s?msg=%s" % (res["case_ref"], quote_plus("Leak hit confirmed and case opened.")), status_code=303)
+
+    @app.post("/team/leaks/{leak_id}/dismiss")
+    @app.post("/app/leaks/{leak_id}/dismiss")
+    def team_leak_dismiss(request: Request, leak_id: int, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.leak_dismiss(actor, leak_id)
+        except TeamError as exc:
+            return RedirectResponse("/team/leaks?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "leak.dismissed", "leak #%d" % leak_id, {"leak_id": leak_id}, request)
+        return RedirectResponse("/team/leaks?msg=" + quote_plus("Hit dismissed. The record stays in the list."), status_code=303)
+
+    @app.get("/team/vulnerabilities", response_class=HTMLResponse)
+    @app.get("/app/vulnerabilities", response_class=HTMLResponse)
+    def team_vulns_page(request: Request, msg: str = "", err: str = "", page: int = 1, severity: str = "", q: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        severity = severity if severity in CASE_SEVERITIES else ""
+        q = (q or "").strip()[:80]
+        size = 25
+        total = team.vulns_count(actor["org_id"], severity, q)
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        rows = team.vulns_list(actor["org_id"], size, (page - 1) * size, severity, q)
+        counts = team.vulns_counts(actor["org_id"])
+        pb = "/team/vulnerabilities?" + "&".join("%s=%s" % (k, quote_plus(v)) for k, v in (("severity", severity), ("q", q)) if v)
+        return templates.TemplateResponse(request, "team_vulns.html",
+                                          _team_ctx(request, actor, vulns=rows, counts=counts, msg=msg, err=err,
+                                                    page=page, pages=pages, total_vulns=total, severity=severity, q=q,
+                                                    pager_base=pb))
+
+    @app.post("/api/v1/edge/vulnerabilities")
+    async def edge_vulns(request: Request):
+        org = _edge_org(request)
+        if not org:
+            return JSONResponse({"detail": "A valid workspace X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        rows = body.get("vulnerabilities") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            return JSONResponse({"detail": "Send a vulnerabilities list."}, status_code=422, headers=SECURITY_HEADERS)
+        added = team.vulns_upsert(org["id"], rows)
+        return JSONResponse({"ok": True, "added": added, "seen": len(rows)}, headers=SECURITY_HEADERS)
+
+    @app.get("/team/metrics", response_class=HTMLResponse)
+    @app.get("/app/metrics", response_class=HTMLResponse)
+    def team_metrics_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        m = team.metrics(actor["org_id"])
+        return templates.TemplateResponse(request, "team_metrics.html",
+                                          _team_ctx(request, actor, m=m, msg=msg, err=err))
+
+    @app.get("/team/desk", response_class=HTMLResponse)
+    @app.get("/app/desk", response_class=HTMLResponse)
+    def team_desk_page(request: Request, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        desk = team.desk_settings(actor["org_id"])
+        return templates.TemplateResponse(request, "team_desk.html",
+                                          _team_ctx(request, actor, desk=desk, msg=msg, err=err,
+                                                    watchers=team.watchers(actor["org_id"]),
+                                                    counts=team.seccase_counts(actor["org_id"])))
+
+    @app.post("/team/desk/save")
+    @app.post("/app/desk/save")
+    def team_desk_save(request: Request, dry_run: str = Form(""), on_call_email: str = Form(""),
+                       escalation_minutes: str = Form("15"), digest_hour: str = Form("8"),
+                       leak_terms: str = Form(""), github_token: str = Form(""),
+                       csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.desk_update(actor, dry_run=bool(dry_run), on_call_email=on_call_email,
+                             escalation_minutes=escalation_minutes, digest_hour=digest_hour,
+                             leak_terms=leak_terms, github_token=(github_token.strip() or None))
+        except TeamError as exc:
+            return RedirectResponse("/team/desk?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "desk.settings", "security desk", {"dry_run": bool(dry_run), "on_call_email": on_call_email,
+                                                         "escalation_minutes": escalation_minutes, "digest_hour": digest_hour}, request)
+        return RedirectResponse("/team/desk?msg=" + quote_plus("Security desk settings saved."), status_code=303)
+
+    @app.post("/team/desk/digest")
+    @app.post("/app/desk/digest")
+    def team_desk_digest(request: Request, csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        res = team.digest_run(actor["org_id"])
+        _audit(actor, "desk.digest", res["day"], {"delivery": res["delivery"]}, request)
+        return RedirectResponse("/team/metrics?msg=" + quote_plus("Digest built for %s. %s" % (res["day"], res["delivery"])), status_code=303)
+
+    @app.post("/team/desk/lookalike")
+    @app.post("/app/desk/lookalike")
+    def team_desk_lookalike(request: Request, domain: str = Form(""), label: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            made = team.add_lookalike_watch(actor, domain, label)
+        except TeamError as exc:
+            return RedirectResponse("/team/desk?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "watch.created", made.get("label", domain), {"kind": "lookalike", "watch_id": made.get("id")}, request)
+        return RedirectResponse("/team/desk?msg=" + quote_plus("Lookalike watch added."), status_code=303)
+
 
     # ----------------------------------------------------------- edge sensors
     def _edge_org(request: Request):
