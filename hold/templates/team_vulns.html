@@ -1,0 +1,65 @@
+{% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}Vulnerabilities — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Security desk</div>
+    <h1>Vulnerabilities</h1>
+    <p class="wph-sub">Known software flaws found on your servers by the Hold Edge bridge. Patch the worst first. The list comes from the Wazuh vulnerability detector on your Edge host.</p>
+  </div>
+</div>
+{% include "_desk_tabs.html" %}
+
+<div class="sc-stats" aria-label="Vulnerability counts">
+  <div class="sc-stat crit"><div class="n">{{ counts.critical }}</div><div class="l">Critical</div></div>
+  <div class="sc-stat high"><div class="n">{{ counts.high }}</div><div class="l">High</div></div>
+  <div class="sc-stat"><div class="n">{{ counts.medium }}</div><div class="l">Medium</div></div>
+  <div class="sc-stat"><div class="n">{{ counts.low }}</div><div class="l">Low</div></div>
+  <div class="sc-stat"><div class="n">{{ counts.all }}</div><div class="l">All</div></div>
+</div>
+
+<form class="ws-panel sc-filters" method="get" action="/team/vulnerabilities" role="search" aria-label="Filter vulnerabilities">
+  <div class="f">
+    <label for="v-sev">Severity</label>
+    <select id="v-sev" name="severity">
+      <option value="">All</option>
+      {% for s in ['critical','high','medium','low'] %}<option value="{{ s }}"{% if severity == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="f">
+    <label for="v-q">Search</label>
+    <input id="v-q" type="search" name="q" value="{{ q }}" placeholder="Host, CVE, package">
+  </div>
+  <div class="acts">
+    <button class="btn primary small" type="submit">Apply</button>
+    <a class="btn small" href="/team/vulnerabilities">Reset</a>
+  </div>
+</form>
+
+{% if vulns %}
+<div class="sc-list">
+  {% for v in vulns %}
+  <article class="sc-row sev-{{ v.severity }}">
+    <div class="sc-main">
+      <div class="sc-top">
+        <span class="chip sc-{{ v.severity }}">{{ v.severity }}</span>
+        <span class="sc-ref">{{ v.cve or 'No CVE' }}</span>
+        <span class="chip sc-src">{{ v.status }}</span>
+      </div>
+      <div class="sc-title">{{ v.package or 'Package' }} {{ v.version }}</div>
+      <div class="sc-ents">
+        <span class="sc-ent"><b>host</b>{{ v.host }}</span>
+        {% if v.detected_at %}<span class="sc-ent"><b>seen</b>{{ (v.detected_at|string)[:10] }}</span>{% endif %}
+      </div>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{{ pager(page, pages, total_vulns, pager_base, per_page=25) }}
+{% else %}
+<div class="ws-panel"><p class="wp-sub m-0">
+  {% if severity or q %}No vulnerabilities match this filter.{% else %}No vulnerabilities yet. Connect a Hold Edge host and the bridge sends the patch list here.{% endif %}
+</p></div>
+{% endif %}
+{% endblock %}

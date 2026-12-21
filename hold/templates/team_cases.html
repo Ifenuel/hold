@@ -18,6 +18,7 @@
     <p class="wph-sub">One queue for mail, phone, server and sign-in findings. Hold links a new finding to an open case that shares a host, user, IP, sender, domain or phone number.</p>
   </div>
 </div>
+{% include "_desk_tabs.html" %}
 
 <div class="sc-stats" aria-label="Case counts">
   <div class="sc-stat"><div class="n">{{ counts.open_n }}</div><div class="l">Open</div></div>
@@ -60,7 +61,7 @@
     <label for="sc-src">Source</label>
     <select id="sc-src" name="source">
       <option value="">All sources</option>
-      {% for s in ['mail','phone','server','signin','network','agent','manual'] %}<option value="{{ s }}"{% if filters.source == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+      {% for s in ['mail','phone','server','signin','network','agent','leak','manual'] %}<option value="{{ s }}"{% if filters.source == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
     </select>
   </div>
   <div class="f">

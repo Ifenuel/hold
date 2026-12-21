@@ -1,0 +1,7 @@
+<nav class="alert-tabs sc-tabs" aria-label="Security desk pages">
+  <a class="alert-tab{% if p.startswith('/team/cases') or p.startswith('/app/cases') %} on{% endif %}" href="/team/cases">Queue</a>
+  <a class="alert-tab{% if p.startswith('/team/leaks') or p.startswith('/app/leaks') %} on{% endif %}" href="/team/leaks">Leaks</a>
+  <a class="alert-tab{% if p.startswith('/team/vulnerabilities') or p.startswith('/app/vulnerabilities') %} on{% endif %}" href="/team/vulnerabilities">Vulnerabilities</a>
+  <a class="alert-tab{% if p.startswith('/team/metrics') or p.startswith('/app/metrics') %} on{% endif %}" href="/team/metrics">Metrics</a>
+  <a class="alert-tab{% if p.startswith('/team/desk') or p.startswith('/app/desk') %} on{% endif %}" href="/team/desk">Desk setup</a>
+</nav>

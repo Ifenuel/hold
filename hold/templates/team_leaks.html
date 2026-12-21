@@ -1,0 +1,79 @@
+{% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}Leaks — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Security desk</div>
+    <h1>Leaks</h1>
+    <p class="wph-sub">Leak Watch searches public code for your company terms, domains and staff emails. Hold lists each hit. You check it by hand before a case is opened.</p>
+  </div>
+</div>
+{% include "_desk_tabs.html" %}
+
+<div class="sc-stats sc-stats-3" aria-label="Leak counts">
+  <div class="sc-stat newc"><div class="n">{{ counts.new }}</div><div class="l">To review</div></div>
+  <div class="sc-stat"><div class="n">{{ counts.confirmed }}</div><div class="l">Confirmed</div></div>
+  <div class="sc-stat"><div class="n">{{ counts.dismissed }}</div><div class="l">Dismissed</div></div>
+</div>
+
+<div class="alert-toolbar">
+  <nav class="alert-tabs" aria-label="Leak views">
+    <a class="alert-tab{% if not status %} on{% endif %}" href="/team/leaks">All <span>{{ counts.all }}</span></a>
+    <a class="alert-tab{% if status == 'new' %} on{% endif %}" href="/team/leaks?status=new">To review <span>{{ counts.new }}</span></a>
+    <a class="alert-tab{% if status == 'confirmed' %} on{% endif %}" href="/team/leaks?status=confirmed">Confirmed <span>{{ counts.confirmed }}</span></a>
+    <a class="alert-tab{% if status == 'dismissed' %} on{% endif %}" href="/team/leaks?status=dismissed">Dismissed <span>{{ counts.dismissed }}</span></a>
+  </nav>
+  <form method="post" action="/team/leaks/scan">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn primary small" type="submit">Scan public code now</button>
+  </form>
+</div>
+
+{% if not desk.github_token_set %}
+<div class="ws-panel sc-note">
+  <p class="m-0">Leak Watch needs a GitHub token with public code read access. Add it in <a href="/team/desk">Desk setup</a>, then scan.</p>
+</div>
+{% endif %}
+
+{% if leaks %}
+<div class="sc-list">
+  {% for l in leaks %}
+  <article class="sc-row sev-{{ 'high' if l.status == 'new' else 'low' }}">
+    <div class="sc-main">
+      <div class="sc-top">
+        <span class="sc-ref">LEAK #{{ l.id }}</span>
+        <span class="chip sc-st {{ 'new' if l.status == 'new' else 'closed' }}">{{ 'to review' if l.status == 'new' else l.status }}</span>
+        {% if l.case_ref %}<a class="chip sc-src" href="/team/cases/{{ l.case_ref }}">{{ l.case_ref }}</a>{% endif %}
+      </div>
+      <div class="sc-title">{{ l.term }} in {{ l.repo }}</div>
+      <p class="sc-sum">{{ l.path or 'path not shown' }}{% if l.excerpt %} · {{ l.excerpt }}{% endif %}</p>
+      <div class="sc-ents">
+        <span class="sc-ent"><b>found</b>{{ (l.found_at|string)[:16]|replace('T', ' ') }} UTC</span>
+        {% if l.url %}<a class="sc-ent" href="{{ l.url }}" target="_blank" rel="noopener noreferrer">Open on GitHub</a>{% endif %}
+      </div>
+    </div>
+    {% if l.status == 'new' %}
+    <div class="sc-side">
+      <div class="sc-actions-row">
+        <form method="post" action="/team/leaks/{{ l.id }}/confirm">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn primary small" type="submit">Confirm and open case</button>
+        </form>
+        <form method="post" action="/team/leaks/{{ l.id }}/dismiss">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button class="btn small" type="submit">Dismiss</button>
+        </form>
+      </div>
+    </div>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+{{ pager(page, pages, total_leaks, pager_base, per_page=20) }}
+{% else %}
+<div class="ws-panel"><p class="wp-sub m-0">
+  {% if status %}No leak hits with this status.{% else %}No leak hits yet. Add your terms in Desk setup, then run a scan.{% endif %}
+</p></div>
+{% endif %}
+{% endblock %}

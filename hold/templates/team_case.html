@@ -120,34 +120,89 @@
 
     <section class="sc-card" aria-labelledby="act-h">
       <h2 id="act-h">Response action</h2>
-      <p class="sub">Queue one action. The Edge host runs server actions and sends the result back here. Every action is logged.</p>
-      <form method="post" action="/team/cases/{{ case.ref }}/action" class="sc-inline-form">
+      <p class="sub">Pick one action. Server actions run on the Edge host. Mail and account actions run in Hold Cloud. Actions that change a company or account need owner or admin approval. Every action is logged.</p>
+      {% if desk.dry_run %}<p class="sc-help sc-dry">Dry run is on. Hold records what it would do and changes nothing until you turn dry run off in <a href="/team/desk">Desk setup</a>.</p>{% endif %}
+      {% set pending = case.actions|selectattr('status', 'equalto', 'pending_approval')|list %}
+      {% if pending and can_manage %}
+      <div class="sc-block sc-approvals">
+        <div class="sc-block-title">Waiting for your approval</div>
+        {% for a in pending %}
+        <div class="sc-approve">
+          <div class="sc-approve-txt"><b>{{ a.action }}</b> on {{ a.target or 'company' }}{% if a.params and '"message_id"' in a.params %} · message id in record{% endif %}</div>
+          <div class="sc-actions-row">
+            <form method="post" action="/team/cases/{{ case.ref }}/action/{{ a.id }}/approve">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn primary small" type="submit">Approve and run</button>
+            </form>
+            <form method="post" action="/team/cases/{{ case.ref }}/action/{{ a.id }}/reject">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+              <button class="btn small" type="submit">Reject</button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% elif pending %}
+      <p class="sc-help">This case has an action waiting for an owner or admin to approve it.</p>
+      {% endif %}
+      <form method="post" action="/team/cases/{{ case.ref }}/action" class="sc-stack-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-        <div class="grow sc-field">
+        <div class="sc-field">
           <label for="ac-action">Action</label>
           <select id="ac-action" name="action">
-            <option value="block_ip">Block IP on host firewall</option>
-            <option value="kill_process">Stop a process</option>
-            <option value="disable_user">Disable a local host user</option>
-            <option value="isolate_host">Isolate host with firewall rules</option>
+            <optgroup label="Server (Hold Edge)">
+              <option value="block_ip">Block IP on host firewall</option>
+              <option value="kill_process">Stop a process</option>
+              <option value="disable_user">Disable a local host user</option>
+              <option value="isolate_host">Isolate host with firewall rules (needs approval)</option>
+            </optgroup>
+            <optgroup label="Mail and account (Hold Cloud)">
+              <option value="quarantine_mail">Move one message to Spam or Junk</option>
+              <option value="block_sender">Block sender for the company (needs approval)</option>
+              <option value="disable_account">Disable a mail account (needs approval)</option>
+              <option value="revoke_sessions">Sign user out of all sessions (needs approval)</option>
+            </optgroup>
           </select>
         </div>
-        <div class="grow sc-field">
+        <div class="sc-field">
           <label for="ac-target">Target</label>
-          <input id="ac-target" type="text" name="target" placeholder="Host name or IP">
+          <input id="ac-target" type="text" name="target" placeholder="Host, IP, sender email or account email">
         </div>
-        <button class="btn small" type="submit">Queue action</button>
+        <div class="sc-meta-row">
+          <div class="sc-field">
+            <label for="ac-msg">Message ID (mail move only)</label>
+            <input id="ac-msg" type="text" name="message_id" autocomplete="off" placeholder="Message ID from the mail report">
+          </div>
+          <div class="sc-field">
+            <label for="ac-mailbox">Mailbox (optional)</label>
+            <input id="ac-mailbox" type="email" name="mailbox" autocomplete="off" placeholder="Defaults to the watch mailbox">
+          </div>
+        </div>
+        <button class="btn small" type="submit">Run or request action</button>
       </form>
       {% if case.actions %}
       <div class="sc-block">
         <div class="sc-block-title">Actions on this case</div>
         <div class="sc-kv">
           {% for a in case.actions %}
-          <div class="row"><span>{{ a.action }} · {{ a.target or 'company' }}</span><b>{{ a.status }}{% if a.result %} · {{ a.result[:60] }}{% endif %}</b></div>
+          <div class="row"><span>{{ a.action }} · {{ a.target or 'company' }}</span><b>{{ a.status }}{% if a.result %} · {{ a.result[:90] }}{% endif %}</b></div>
           {% endfor %}
         </div>
       </div>
       {% endif %}
+    </section>
+
+    <section class="sc-card" aria-labelledby="fp-h">
+      <h2 id="fp-h">False alarm</h2>
+      <p class="sub">Close this case as a false positive so the metrics stay honest. The record stays on the timeline.</p>
+      <form method="post" action="/team/cases/{{ case.ref }}/false-positive" class="sc-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grow sc-field">
+          <label for="fp-note">What was checked</label>
+          <input id="fp-note" type="text" name="note" maxlength="300" placeholder="Example: staff member changed their own password.">
+        </div>
+        <button class="btn small" type="submit">Close as false positive</button>
+      </form>
     </section>
   </aside>
 </div>

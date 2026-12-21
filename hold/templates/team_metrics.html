@@ -1,0 +1,70 @@
+{% extends "team_base.html" %}
+{% block title %}Metrics — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Security desk</div>
+    <h1>Metrics</h1>
+    <p class="wph-sub">How the desk is doing: case volume, time to close, false positives, responses and the daily digest.</p>
+  </div>
+</div>
+{% include "_desk_tabs.html" %}
+
+<div class="sc-stats" aria-label="Case metrics">
+  <div class="sc-stat"><div class="n">{{ m.open }}</div><div class="l">Open cases</div></div>
+  <div class="sc-stat"><div class="n">{{ m.closed }}</div><div class="l">Closed cases</div></div>
+  <div class="sc-stat high"><div class="n">{{ m.overdue }}</div><div class="l">Overdue</div></div>
+  <div class="sc-stat newc"><div class="n">{{ m.unassigned }}</div><div class="l">Unassigned</div></div>
+  <div class="sc-stat"><div class="n">{{ m.mean_close_hours if m.mean_close_hours is not none else '—' }}</div><div class="l">Mean hours to close</div></div>
+</div>
+
+<div class="sc-grid-2">
+  <section class="sc-card">
+    <h2>Cases by severity</h2>
+    <p class="sub">All cases in this workspace.</p>
+    <div class="sc-kv">
+      {% for k, v in m.by_severity.items() %}<div class="row"><span>{{ k|capitalize }}</span><b>{{ v }}</b></div>{% endfor %}
+    </div>
+    <div class="sc-block">
+      <div class="sc-block-title">By source</div>
+      <div class="sc-kv">
+        {% for k, v in m.by_source|dictsort(by='value', reverse=true) %}<div class="row"><span>{{ k|capitalize }}</span><b>{{ v }}</b></div>{% else %}<div class="row"><span>No cases yet</span><b>0</b></div>{% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="sc-card">
+    <h2>Response and quality</h2>
+    <p class="sub">False positives count cases you closed as a false alarm.</p>
+    <div class="sc-kv">
+      <div class="row"><span>False positive rate</span><b>{{ m.false_positive_rate }}% ({{ m.false_positive }} of {{ m.closed }} closed)</b></div>
+      <div class="row"><span>Alerts raised</span><b>{{ m.alerts_total }}</b></div>
+      <div class="row"><span>Actions requested</span><b>{{ m.actions_total }}</b></div>
+      <div class="row"><span>Waiting for approval</span><b>{{ m.pending_approval }}</b></div>
+      <div class="row"><span>Actions done</span><b>{{ m.actions_done }}</b></div>
+      <div class="row"><span>Actions failed</span><b>{{ m.actions_failed }}</b></div>
+      <div class="row"><span>Actions rejected</span><b>{{ m.actions_rejected }}</b></div>
+      <div class="row"><span>Leak hits to review</span><b>{{ m.leaks_new }}</b></div>
+      <div class="row"><span>Known vulnerabilities</span><b>{{ m.vulns.all }}</b></div>
+    </div>
+  </section>
+</div>
+
+<section class="sc-card">
+  <h2>Daily digest</h2>
+  <p class="sub">One message a day lists every low and medium open case so none is lost. High and critical cases also go to the on-call email when no one takes them.</p>
+  {% if m.last_digest.day %}
+  <div class="sc-kv">
+    <div class="row"><span>Last digest</span><b>{{ m.last_digest.day }} · {{ (m.last_digest.created_at|string)[:16]|replace('T', ' ') }} UTC</b></div>
+    <div class="row"><span>Open at the time</span><b>{{ m.last_digest.open }} ({{ m.last_digest.high_critical_open }} high or critical, {{ m.last_digest.low_medium_open }} low or medium)</b></div>
+    {% if m.last_digest.delivery %}<div class="row"><span>Delivery</span><b>{{ m.last_digest.delivery }}</b></div>{% endif %}
+  </div>
+  {% else %}
+  <p class="sub m-0">No digest has been built yet.</p>
+  {% endif %}
+  <form method="post" action="/team/desk/digest" class="sc-inline-form mt-12">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button class="btn primary small" type="submit">Build and send digest now</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "team_base.html" %}
+{% block title %}Desk setup — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Security desk</div>
+    <h1>Desk setup</h1>
+    <p class="wph-sub">Set how Hold responds, who gets the call, and what Leak Watch searches for.</p>
+  </div>
+</div>
+{% include "_desk_tabs.html" %}
+
+<div class="sc-grid-2">
+  <section class="sc-card">
+    <h2>Response and alerts</h2>
+    <p class="sub">Dry run is on by default. Hold records what it would do and changes nothing on your accounts until you turn dry run off.</p>
+    <form method="post" action="/team/desk/save" class="sc-form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="full sc-field">
+        <label for="d-dry">Dry run</label>
+        <label class="sc-check"><input id="d-dry" type="checkbox" name="dry_run" value="1"{% if desk.dry_run %} checked{% endif %}> Record actions without changing accounts or mail</label>
+      </div>
+      <div class="sc-field">
+        <label for="d-oncall">On-call email</label>
+        <input id="d-oncall" type="email" name="on_call_email" value="{{ desk.on_call_email }}" placeholder="oncall@company.com">
+      </div>
+      <div class="sc-field">
+        <label for="d-esc">Escalate unclaimed cases after (minutes)</label>
+        <input id="d-esc" type="number" name="escalation_minutes" min="1" max="1440" value="{{ desk.escalation_minutes }}">
+      </div>
+      <div class="sc-field">
+        <label for="d-digest">Daily digest hour (UTC, 0 to 23)</label>
+        <input id="d-digest" type="number" name="digest_hour" min="0" max="23" value="{{ desk.digest_hour }}">
+      </div>
+      <div class="sc-field">
+        <label for="d-github">GitHub token for Leak Watch</label>
+        <input id="d-github" type="password" name="github_token" autocomplete="off" placeholder="{{ 'Token saved. Leave empty to keep it.' if desk.github_token_set else 'Read-only token with public code access' }}">
+      </div>
+      <div class="full sc-field">
+        <label for="d-terms">Leak Watch terms</label>
+        <textarea id="d-terms" name="leak_terms" rows="3" maxlength="1000" placeholder="yourcompany.com, staff@yourcompany.com, project name">{{ desk.leak_terms }}</textarea>
+        <p class="sc-help">Separate terms with commas or new lines. Hold also searches your company email domain and supplier domains.</p>
+      </div>
+      <div class="full">
+        <button class="btn primary small" type="submit">Save desk settings</button>
+      </div>
+    </form>
+  </section>
+
+  <div>
+    <section class="sc-card">
+      <h2>Sign-in and mail response</h2>
+      <p class="sub">Hold uses the same Microsoft 365 or Google Workspace watch to run mail and account actions. Sign-in watch is added with the mail watch by ticking it on the <a href="/team/watches">Watches</a> page.</p>
+      <div class="sc-kv">
+        {% set ns = namespace(ms=false, ws=false, si=0) %}
+        {% for w in watchers %}
+          {% if w.kind == 'microsoft' %}{% set ns.ms = true %}{% endif %}
+          {% if w.kind == 'workspace' %}{% set ns.ws = true %}{% endif %}
+          {% if w.kind in ('entra_signin', 'workspace_audit') %}{% set ns.si = ns.si + 1 %}{% endif %}
+        {% endfor %}
+        <div class="row"><span>Microsoft 365 mail watch</span><b>{{ 'Connected' if ns.ms else 'Not added' }}</b></div>
+        <div class="row"><span>Google Workspace mail watch</span><b>{{ 'Connected' if ns.ws else 'Not added' }}</b></div>
+        <div class="row"><span>Sign-in watches</span><b>{{ ns.si }}</b></div>
+      </div>
+      <p class="sc-help">Entra sign-in logs need an Entra ID P1 or P2 licence. Google sign-in logs need the admin audit scope allowed for the service account. Company-wide blocks on Microsoft 365 need an Exchange admin.</p>
+    </section>
+
+    <section class="sc-card">
+      <h2>Supplier lookalike watch</h2>
+      <p class="sub">Hold checks nearby domains for one company or supplier domain and raises a high case when one is registered.</p>
+      <form method="post" action="/team/desk/lookalike" class="sc-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grow sc-field">
+          <label for="d-look">Domain</label>
+          <input id="d-look" type="text" name="domain" placeholder="supplier.com" required>
+        </div>
+        <button class="btn small" type="submit">Add lookalike watch</button>
+      </form>
+    </section>
+
+    <section class="sc-card">
+      <h2>Test a mail action</h2>
+      <p class="sub">Queue a cloud action from any case page. Hold runs it at once, or asks an owner or admin to approve it first, and saves the result on the timeline.</p>
+    </section>
+  </div>
+</div>
+{% endblock %}
