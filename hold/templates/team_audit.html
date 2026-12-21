@@ -6,7 +6,7 @@
   <div>
     <div class="wph-eyebrow">Owner controls</div>
     <h1>Audit &amp; backup</h1>
-    <p class="wph-sub">See who did what in this workspace, and keep a restorable copy of your workspace data.</p>
+    <p class="wph-sub">See who did what in this workspace, and keep a restorable copy of your workspace data. Download a readable PDF report for your records.</p>
   </div>
   <div class="ws-meta"><span class="chip">{{ org.id }}</span></div>
 </div>
@@ -15,7 +15,7 @@
   <div class="audit-head">
     <div>
       <h2>Workspace backups</h2>
-      <p class="wp-sub m-0">Backups cover workspace settings, team members, API keys, suppliers, supplier calls, watches and trusted senders. The audit log, alerts and case records stay in the database and are not changed by a restore.</p>
+      <p class="wp-sub m-0">A backup keeps a safe copy of your team, suppliers, watches, API keys and workspace settings. The audit log, alerts and case records stay in the database and are not changed by a restore.</p>
     </div>
     {% if can_manage %}
     <form method="post" action="/team/backup/create" class="backup-form">
@@ -35,7 +35,7 @@
         <span class="br-meta">{{ "Automatic safety snapshot" if b.auto else "Manual backup" }} · by {{ b.created_by or "system" }} · {{ (b.created_at|string)[:16]|replace('T', ' ') }} UTC · {{ (b.size / 1024)|round(1) }} KB</span>
       </div>
       <div class="br-actions">
-        <a class="btn small" href="/team/backup/{{ b.id }}">Download</a>
+        <a class="btn small" href="/team/backup/{{ b.id }}">Download PDF report</a>
         {% if user.role == "owner" %}
         <form method="post" action="/team/backup/{{ b.id }}/restore" data-confirm="Restore this backup? Hold first saves a safety copy of the current workspace.">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -49,16 +49,19 @@
   {% else %}
   <p class="wp-note mt-12">No backups yet. Create one now. Hold also creates a safety snapshot before destructive actions.</p>
   {% endif %}
-  <p class="wp-note mt-12">Only the workspace owner can restore a backup. Every backup create, download and restore is added to the audit log.</p>
+  <p class="wp-note mt-12">The PDF report is a readable list of what is in the backup. It never shows passwords, password hashes or secret keys. Hold keeps the encrypted restore file on its server. Only the workspace owner can restore a backup. Every backup create, download and restore is added to the audit log.</p>
 </div>
 
 <div class="ws-section">
   <div class="audit-head">
     <div>
       <h2>Audit log</h2>
-      <p class="wp-sub m-0">{{ total_events }} event(s) found. Filter by action type or search for a person, supplier, or target.</p>
+      <p class="wp-sub m-0">{{ total_events }} event(s) found. This log records every important action in the workspace. Filter by action type or search for a person, supplier, or target.</p>
     </div>
-    <a class="btn small" href="/team/audit.csv?action={{ action|urlencode }}&amp;q={{ q|urlencode }}">Export CSV</a>
+    <div class="br-actions">
+      <a class="btn small primary" href="/team/audit.pdf?action={{ action|urlencode }}&amp;q={{ q|urlencode }}">Export PDF report</a>
+      <a class="btn small" href="/team/audit.csv?action={{ action|urlencode }}&amp;q={{ q|urlencode }}">Export CSV</a>
+    </div>
   </div>
   <form method="get" action="/team/audit" class="audit-filter">
     <div>
@@ -84,12 +87,10 @@
       <div class="tr-main">
         <div class="tr-title sec-event-title">{{ e.action_label }}</div>
         <div class="tr-sub">{{ e.actor_name or "Unknown" }} &lt;{{ e.actor_email or "unknown" }}&gt;{% if e.actor_role %} · {{ e.actor_role }}{% endif %}{% if e.target %} · {{ e.target }}{% endif %}</div>
-        {% if e.meta_data %}
+        {% if e.meta_text or e.ip %}
         <div class="sec-meta">
-          {% for k, v in e.meta_data.items() if k not in ('supplier_id', 'member_id', 'watch_id', 'key_id', 'prefix', 'case_id', 'backup_id') %}
-          <span>{{ k|replace('_', ' ') }}: {{ v }}</span>
-          {% endfor %}
-          {% if e.ip %}<span>ip: {{ e.ip }}</span>{% endif %}
+          {% for bit in e.meta_text %}<span>{{ bit }}</span>{% endfor %}
+          {% if e.ip %}<span>IP address: {{ e.ip }}</span>{% endif %}
         </div>
         {% endif %}
       </div>
