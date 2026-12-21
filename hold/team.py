@@ -69,6 +69,27 @@ CREATE TABLE IF NOT EXISTS org_backups (
     created_by TEXT DEFAULT '', created_at TEXT NOT NULL, size INTEGER DEFAULT 0,
     auto INTEGER DEFAULT 0, data TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS org_cases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, ref TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL, summary TEXT DEFAULT '', severity TEXT DEFAULT 'medium', status TEXT DEFAULT 'new',
+    owner TEXT DEFAULT '', due_at TEXT DEFAULT '', source TEXT DEFAULT '', entities TEXT DEFAULT '{}',
+    auto INTEGER DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS org_case_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, ref TEXT NOT NULL, kind TEXT DEFAULT 'finding',
+    source TEXT DEFAULT '', ext_id TEXT DEFAULT '', summary TEXT NOT NULL, meta TEXT DEFAULT '{}',
+    actor_email TEXT DEFAULT '', created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_agents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, agent_id TEXT NOT NULL, hostname TEXT DEFAULT '',
+    os TEXT DEFAULT '', ip TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT DEFAULT 'pending',
+    last_seen TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(org_id, agent_id)
+);
+CREATE TABLE IF NOT EXISTS org_actions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, case_ref TEXT DEFAULT '', action TEXT NOT NULL,
+    target TEXT DEFAULT '', params TEXT DEFAULT '{}', status TEXT DEFAULT 'queued', requested_by TEXT DEFAULT '',
+    created_at TEXT NOT NULL, dispatched_at TEXT DEFAULT '', done_at TEXT DEFAULT '', result TEXT DEFAULT ''
+);
 """
 
 PG_SCHEMA = [
@@ -103,6 +124,23 @@ PG_SCHEMA = [
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, label TEXT DEFAULT '',
         created_by TEXT DEFAULT '', created_at TEXT NOT NULL, size INTEGER DEFAULT 0,
         auto INTEGER DEFAULT 0, data TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_cases (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, ref TEXT UNIQUE NOT NULL,
+        title TEXT NOT NULL, summary TEXT DEFAULT '', severity TEXT DEFAULT 'medium', status TEXT DEFAULT 'new',
+        owner TEXT DEFAULT '', due_at TEXT DEFAULT '', source TEXT DEFAULT '', entities TEXT DEFAULT '{}',
+        auto INTEGER DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, closed_at TEXT DEFAULT '')""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_case_events (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, ref TEXT NOT NULL, kind TEXT DEFAULT 'finding',
+        source TEXT DEFAULT '', ext_id TEXT DEFAULT '', summary TEXT NOT NULL, meta TEXT DEFAULT '{}',
+        actor_email TEXT DEFAULT '', created_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_agents (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, agent_id TEXT NOT NULL, hostname TEXT DEFAULT '',
+        os TEXT DEFAULT '', ip TEXT DEFAULT '', version TEXT DEFAULT '', status TEXT DEFAULT 'pending',
+        last_seen TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(org_id, agent_id))""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_actions (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, case_ref TEXT DEFAULT '', action TEXT NOT NULL,
+        target TEXT DEFAULT '', params TEXT DEFAULT '{}', status TEXT DEFAULT 'queued', requested_by TEXT DEFAULT '',
+        created_at TEXT NOT NULL, dispatched_at TEXT DEFAULT '', done_at TEXT DEFAULT '', result TEXT DEFAULT '')""",
 ]
 
 
@@ -125,13 +163,73 @@ def _hash_pw(password: str, salt: bytes) -> bytes:
 
 
 _TEAM_TABLE_RE = re.compile(
-    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers)\b",
+    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers|org_cases|org_case_events|org_agents|org_actions)\b",
     re.I,
 )
 
 
 def _app_sql(sql: str) -> str:
     return _TEAM_TABLE_RE.sub(lambda m: f"{m.group(1)} hold_app.{m.group(2)}", sql)
+
+
+SEVERITIES = ("critical", "high", "medium", "low")
+SEV_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
+CASE_STATUSES = ("new", "triaged", "contained", "closed")
+CASE_SOURCES = ("mail", "phone", "server", "signin", "network", "agent", "manual")
+ENTITY_KEYS = ("users", "hosts", "ips", "senders", "domains", "phones")
+DUE_HOURS = {"critical": 4, "high": 24, "medium": 72, "low": 168}
+EDGE_ACTIONS = ("block_ip", "kill_process", "disable_user", "quarantine_mail", "block_sender", "isolate_host")
+
+
+def normalize_entities(raw) -> dict:
+    """Clean one case's linked items. Lists or comma text in, lowercase lists out."""
+    out: dict = {k: [] for k in ENTITY_KEYS}
+    if not isinstance(raw, dict):
+        return out
+    for key in ENTITY_KEYS:
+        val = raw.get(key)
+        if isinstance(val, str):
+            val = re.split(r"[,\n]", val)
+        if not isinstance(val, (list, tuple)):
+            continue
+        seen = []
+        for item in val:
+            s = str(item or "").strip().lower()[:200]
+            if s and s not in seen:
+                seen.append(s)
+            if len(seen) >= 50:
+                break
+        out[key] = seen
+    return out
+
+
+def merge_entities(a, b) -> dict:
+    left, right = normalize_entities(a), normalize_entities(b)
+    return {k: list(dict.fromkeys(left[k] + right[k])) for k in ENTITY_KEYS}
+
+
+def shared_entities(a, b) -> list[str]:
+    left, right = normalize_entities(a), normalize_entities(b)
+    hits = []
+    for key in ENTITY_KEYS:
+        for item in left[key]:
+            if item in right[key]:
+                hits.append("%s:%s" % (key, item))
+    return hits
+
+
+def map_wazuh_level(level) -> str:
+    try:
+        n = int(level)
+    except (TypeError, ValueError):
+        n = 0
+    if n >= 12:
+        return "critical"
+    if n >= 8:
+        return "high"
+    if n >= 5:
+        return "medium"
+    return "low"
 
 
 class Team:
@@ -990,6 +1088,306 @@ class Team:
                         (org_id, t.get("email", ""), t.get("domain", ""), t.get("created_by", ""), t.get("created_at") or _now()))
         return {"members": len(members), "suppliers": len(data.get("suppliers") or []),
                 "watches": len(data.get("watches") or []), "api_keys": len(data.get("api_keys") or [])}
+
+    # ------------------------------------------------------------ security desk
+    def _case_ref(self, now: str) -> str:
+        day = now[:10].replace("-", "")
+        for _ in range(20):
+            ref = "SC-%s-%s" % (day, secrets.token_hex(2).upper())
+            if not self._one("SELECT 1 AS x FROM org_cases WHERE ref=?", (ref,)):
+                return ref
+        raise TeamError("Could not make a case reference. Try again.", 500)
+
+    def _case_event(self, org_id: str, ref: str, kind: str, source: str, summary: str,
+                    meta: dict | None = None, actor_email: str = "", ext_id: str = "") -> int:
+        return self._insert(
+            "INSERT INTO org_case_events (org_id, ref, kind, source, ext_id, summary, meta, actor_email, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (org_id, ref, (kind or "finding")[:20], (source or "")[:20], (ext_id or "")[:200],
+             (summary or "")[:2000], json.dumps(meta or {}, sort_keys=True)[:4000], (actor_email or "")[:200], _now()),
+        )
+
+    def _iso_due(self, severity: str) -> str:
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + DUE_HOURS.get(severity, 72) * 3600))
+
+    def seccase_open_or_update(self, org_id: str, title: str, severity: str = "medium", source: str = "",
+                               entities=None, summary: str = "", meta: dict | None = None,
+                               actor_email: str = "", ext_id: str = "", auto: int = 0) -> dict:
+        """Open a case, or join one at the same linked item, and add the finding to its timeline."""
+        if not self.get_org(org_id):
+            raise TeamError("Workspace not found.", 404)
+        severity = (severity or "medium").strip().lower()
+        if severity not in SEVERITIES:
+            severity = "medium"
+        source = (source or "manual").strip().lower()[:20]
+        title = (title or "").strip()[:200] or "Untitled case"
+        ents = normalize_entities(entities)
+        now = _now()
+        if ext_id:
+            seen = self._one("SELECT ref FROM org_case_events WHERE org_id=? AND source=? AND ext_id=?",
+                             (org_id, source, ext_id[:200]))
+            if seen:
+                return {"ref": seen["ref"], "created": False, "duplicate": True, "severity": severity}
+        match = None
+        hits: list[str] = []
+        for row in self._all("SELECT * FROM org_cases WHERE org_id=? AND status!='closed' ORDER BY id DESC LIMIT 500", (org_id,)):
+            try:
+                row_ents = json.loads(row.get("entities") or "{}")
+            except Exception:
+                row_ents = {}
+            found = shared_entities(ents, row_ents)
+            if found:
+                match, hits = row, found
+                break
+        if match:
+            ref = match["ref"]
+            try:
+                prev_ents = json.loads(match.get("entities") or "{}")
+            except Exception:
+                prev_ents = {}
+            new_ents = merge_entities(prev_ents, ents)
+            new_sev = severity if SEV_RANK[severity] > SEV_RANK.get((match.get("severity") or "medium"), 2) else match.get("severity") or "medium"
+            due = match.get("due_at") or self._iso_due(new_sev)
+            if new_sev != match.get("severity"):
+                due = min(due, self._iso_due(new_sev)) if due else self._iso_due(new_sev)
+            self._write(
+                "UPDATE org_cases SET entities=?, severity=?, due_at=?, updated_at=? WHERE org_id=? AND ref=?",
+                (json.dumps(new_ents, sort_keys=True), new_sev, due, now, org_id, ref))
+            self._case_event(org_id, ref, "finding", source, summary or title, meta, actor_email, ext_id)
+            return {"ref": ref, "created": False, "duplicate": False, "severity": new_sev, "merged_on": hits[:5]}
+        ref = self._case_ref(now)
+        due = self._iso_due(severity)
+        self._write(
+            "INSERT INTO org_cases (org_id, ref, title, summary, severity, status, owner, due_at, source, entities, auto, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (org_id, ref, title, (summary or "")[:2000], severity, "new", "", due, source,
+             json.dumps(ents, sort_keys=True), 1 if auto else 0, now, now))
+        self._case_event(org_id, ref, "finding", source, summary or title, meta, actor_email, ext_id)
+        return {"ref": ref, "created": True, "duplicate": False, "severity": severity}
+
+    def _case_row(self, org_id: str, ref: str) -> dict:
+        row = self._one("SELECT * FROM org_cases WHERE org_id=? AND ref=?", (org_id, (ref or "").strip().upper()))
+        if not row:
+            raise TeamError("Case not found.", 404)
+        try:
+            row["ents"] = normalize_entities(json.loads(row.get("entities") or "{}"))
+        except Exception:
+            row["ents"] = normalize_entities({})
+        return row
+
+    def seccase_get(self, org_id: str, ref: str) -> dict:
+        row = self._case_row(org_id, ref)
+        events = self._all("SELECT * FROM org_case_events WHERE org_id=? AND ref=? ORDER BY id DESC LIMIT 300", (org_id, row["ref"]))
+        for e in events:
+            try:
+                e["meta_data"] = json.loads(e.get("meta") or "{}")
+            except Exception:
+                e["meta_data"] = {}
+        row["events"] = events
+        row["actions"] = self._all("SELECT * FROM org_actions WHERE org_id=? AND case_ref=? ORDER BY id DESC LIMIT 50", (org_id, row["ref"]))
+        return row
+
+    def _case_where(self, org_id: str, status: str = "", severity: str = "", owner: str = "", source: str = "", q: str = "") -> tuple[str, list]:
+        where = ["org_id=?"]
+        params: list = [org_id]
+        if status == "open":
+            where.append("status!='closed'")
+        elif status in CASE_STATUSES:
+            where.append("status=?")
+            params.append(status)
+        if severity in SEVERITIES:
+            where.append("severity=?")
+            params.append(severity)
+        if owner == "unassigned":
+            where.append("(owner='' OR owner IS NULL)")
+        elif owner:
+            where.append("owner=?")
+            params.append(owner.strip().lower())
+        if source in CASE_SOURCES:
+            where.append("source=?")
+            params.append(source)
+        q = (q or "").strip()[:80]
+        if q:
+            like = "%" + q + "%"
+            where.append("(ref LIKE ? OR title LIKE ? OR summary LIKE ? OR entities LIKE ?)")
+            params.extend([like, like, like, like])
+        return " AND ".join(where), params
+
+    def seccase_list(self, org_id: str, limit: int = 20, offset: int = 0, status: str = "",
+                     severity: str = "", owner: str = "", source: str = "", q: str = "") -> list[dict]:
+        where, params = self._case_where(org_id, status, severity, owner, source, q)
+        rows = self._all(
+            "SELECT * FROM org_cases WHERE %s ORDER BY CASE WHEN status='closed' THEN 1 ELSE 0 END, "
+            "updated_at DESC, id DESC LIMIT ? OFFSET ?" % where,
+            (*params, int(limit), max(0, int(offset or 0))))
+        for r in rows:
+            try:
+                r["ents"] = normalize_entities(json.loads(r.get("entities") or "{}"))
+            except Exception:
+                r["ents"] = normalize_entities({})
+        return rows
+
+    def seccase_count(self, org_id: str, status: str = "", severity: str = "", owner: str = "",
+                      source: str = "", q: str = "") -> int:
+        where, params = self._case_where(org_id, status, severity, owner, source, q)
+        row = self._one("SELECT COUNT(*) AS n FROM org_cases WHERE %s" % where, tuple(params))
+        return int(row["n"]) if row else 0
+
+    def seccase_counts(self, org_id: str) -> dict:
+        row = self._one(
+            "SELECT "
+            "SUM(CASE WHEN status!='closed' THEN 1 ELSE 0 END) AS open_n, "
+            "SUM(CASE WHEN status='new' THEN 1 ELSE 0 END) AS new_n, "
+            "SUM(CASE WHEN status='triaged' THEN 1 ELSE 0 END) AS triaged_n, "
+            "SUM(CASE WHEN status='contained' THEN 1 ELSE 0 END) AS contained_n, "
+            "SUM(CASE WHEN status='closed' THEN 1 ELSE 0 END) AS closed_n, "
+            "SUM(CASE WHEN status!='closed' AND severity='critical' THEN 1 ELSE 0 END) AS critical_n, "
+            "SUM(CASE WHEN status!='closed' AND severity='high' THEN 1 ELSE 0 END) AS high_n "
+            "FROM org_cases WHERE org_id=?", (org_id,))
+        row = row or {}
+        out = {k: int(row.get(k) or 0) for k in ("open_n", "new_n", "triaged_n", "contained_n", "closed_n", "critical_n", "high_n")}
+        out["all"] = out["open_n"] + out["closed_n"]
+        return out
+
+    def seccase_update(self, actor: dict, ref: str, status: str | None = None, severity: str | None = None,
+                       owner: str | None = None, due_at: str | None = None) -> dict:
+        self.require_write(actor)
+        org_id = actor["org_id"]
+        row = self._case_row(org_id, ref)
+        now = _now()
+        changes: list[str] = []
+        meta: dict = {}
+        new_status = (status or row.get("status") or "new").strip().lower()
+        new_severity = (severity or row.get("severity") or "medium").strip().lower()
+        new_owner = ((row.get("owner") or "") if owner is None else owner.strip().lower())
+        new_due = (row.get("due_at") or "") if due_at is None else due_at.strip()[:40]
+        if new_status not in CASE_STATUSES:
+            raise TeamError("Unknown case status.")
+        if new_severity not in SEVERITIES:
+            raise TeamError("Unknown severity.")
+        if new_owner:
+            member = self._one("SELECT id FROM org_users WHERE org_id=? AND email=?", (org_id, new_owner))
+            if not member:
+                raise TeamError("Assign the case to a team member or leave it unassigned.")
+        if new_due and not re.match(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?Z?)?$", new_due):
+            raise TeamError("Use a date like 2026-12-24 or leave it empty.")
+        if new_due and len(new_due) == 10:
+            new_due += "T23:59:00Z"
+        if new_status != row.get("status"):
+            changes.append("status %s to %s" % (row.get("status"), new_status))
+            meta["from_status"], meta["to_status"] = row.get("status"), new_status
+        if new_severity != row.get("severity"):
+            changes.append("severity %s to %s" % (row.get("severity"), new_severity))
+        if new_owner != (row.get("owner") or ""):
+            changes.append("owner %s to %s" % (row.get("owner") or "unassigned", new_owner or "unassigned"))
+        if new_due != (row.get("due_at") or ""):
+            changes.append("due time set to %s" % (new_due or "none"))
+        closed_at = row.get("closed_at") or ""
+        if new_status == "closed" and row.get("status") != "closed":
+            closed_at = now
+        elif new_status != "closed":
+            closed_at = ""
+        if changes:
+            self._write(
+                "UPDATE org_cases SET status=?, severity=?, owner=?, due_at=?, closed_at=?, updated_at=? WHERE org_id=? AND ref=?",
+                (new_status, new_severity, new_owner, new_due, closed_at, now, org_id, row["ref"]))
+            self._case_event(org_id, row["ref"], "status", "user", "; ".join(changes).capitalize() + ".",
+                             meta, actor.get("email", ""))
+        return self._case_row(org_id, row["ref"])
+
+    def seccase_note(self, actor: dict, ref: str, text: str) -> dict:
+        self.require_write(actor)
+        org_id = actor["org_id"]
+        row = self._case_row(org_id, ref)
+        note = (text or "").strip()
+        if not note:
+            raise TeamError("Type a note first.")
+        self._case_event(org_id, row["ref"], "note", "user", note[:2000], {}, actor.get("email", ""))
+        self._write("UPDATE org_cases SET updated_at=? WHERE org_id=? AND ref=?", (_now(), org_id, row["ref"]))
+        return row
+
+    def seccase_add_action(self, actor: dict | None, org_id: str, ref: str, action: str, target: str = "",
+                           params: dict | None = None) -> dict:
+        action = (action or "").strip().lower()
+        if action not in EDGE_ACTIONS:
+            raise TeamError("Unknown response action.")
+        row = self._case_row(org_id, ref)
+        who = (actor or {}).get("email", "") or "system"
+        aid = self._insert(
+            "INSERT INTO org_actions (org_id, case_ref, action, target, params, status, requested_by, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (org_id, row["ref"], action, (target or "").strip()[:200], json.dumps(params or {}, sort_keys=True)[:2000],
+             "queued", who[:200], _now()))
+        self._case_event(org_id, row["ref"], "action", "user", "Queued %s on %s." % (action, (target or "the company").strip()[:160]),
+                         {"action_id": aid, "action": action, "target": target or ""}, who)
+        return self._one("SELECT * FROM org_actions WHERE id=?", (aid,)) or {"id": aid}
+
+    def seccase_export(self, org_id: str, **filters) -> list[dict]:
+        rows = self.seccase_list(org_id, limit=100000, offset=0, **filters)
+        out = []
+        for r in rows:
+            out.append({"ref": r["ref"], "title": r["title"], "severity": r["severity"], "status": r["status"],
+                        "owner": r["owner"], "source": r["source"], "due_at": r["due_at"],
+                        "created_at": r["created_at"], "updated_at": r["updated_at"],
+                        "hosts": "; ".join(r["ents"]["hosts"]), "users": "; ".join(r["ents"]["users"]),
+                        "ips": "; ".join(r["ents"]["ips"]), "senders": "; ".join(r["ents"]["senders"]),
+                        "domains": "; ".join(r["ents"]["domains"]), "phones": "; ".join(r["ents"]["phones"])})
+        return out
+
+    # ---------------------------------------------------- edge agents and actions
+    def agent_heartbeat(self, org_id: str, agent_id: str, hostname: str = "", os_name: str = "",
+                        ip: str = "", version: str = "") -> dict:
+        agent_id = (agent_id or "").strip()[:120]
+        if not agent_id:
+            raise TeamError("agent_id is required.")
+        if not self.get_org(org_id):
+            raise TeamError("Workspace not found.", 404)
+        now = _now()
+        row = self._one("SELECT id FROM org_agents WHERE org_id=? AND agent_id=?", (org_id, agent_id))
+        vals = ((hostname or "")[:200], (os_name or "")[:120], (ip or "")[:64], (version or "")[:60], now)
+        if row:
+            self._write("UPDATE org_agents SET hostname=?, os=?, ip=?, version=?, status='online', last_seen=? WHERE org_id=? AND agent_id=?",
+                        vals + (org_id, agent_id))
+        else:
+            self._write("INSERT INTO org_agents (org_id, agent_id, hostname, os, ip, version, status, last_seen, created_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)",
+                        (org_id, agent_id) + vals[:4] + ("online", now, now))
+        return self._one("SELECT * FROM org_agents WHERE org_id=? AND agent_id=?", (org_id, agent_id)) or {}
+
+    def agents(self, org_id: str) -> list[dict]:
+        return self._all("SELECT * FROM org_agents WHERE org_id=? ORDER BY hostname, id", (org_id,))
+
+    def actions_pending(self, org_id: str, target: str = "") -> list[dict]:
+        target = (target or "").strip().lower()
+        rows = self._all("SELECT * FROM org_actions WHERE org_id=? AND status='queued' ORDER BY id LIMIT 50", (org_id,))
+        out = []
+        for r in rows:
+            row_target = (r.get("target") or "").strip().lower()
+            if row_target and target and row_target != target:
+                continue
+            self._write("UPDATE org_actions SET status='dispatched', dispatched_at=? WHERE id=? AND org_id=? AND status='queued'",
+                        (_now(), r["id"], org_id))
+            r["status"] = "dispatched"
+            try:
+                r["params_data"] = json.loads(r.get("params") or "{}")
+            except Exception:
+                r["params_data"] = {}
+            out.append(r)
+        return out
+
+    def action_result(self, org_id: str, action_id: int, ok: bool, result: str = "") -> dict:
+        row = self._one("SELECT * FROM org_actions WHERE id=? AND org_id=?", (int(action_id), org_id))
+        if not row:
+            raise TeamError("Action not found.", 404)
+        now = _now()
+        self._write("UPDATE org_actions SET status=?, done_at=?, result=? WHERE id=? AND org_id=?",
+                    ("done" if ok else "failed", now, (result or "")[:1000], int(action_id), org_id))
+        if row.get("case_ref"):
+            self._case_event(org_id, row["case_ref"], "action_result", "server",
+                             "%s %s on %s." % (row["action"], "done" if ok else "failed", row.get("target") or "company"),
+                             {"action_id": int(action_id), "action": row["action"], "ok": bool(ok), "result": (result or "")[:400]},
+                             "edge")
+        return self._one("SELECT * FROM org_actions WHERE id=?", (int(action_id),)) or row
 
     # ------------------------------------------------------------------ plans
     def request_upgrade(self, actor: dict, plan: str, note: str = "") -> int:
