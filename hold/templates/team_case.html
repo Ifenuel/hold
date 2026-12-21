@@ -24,7 +24,7 @@
       {% if case.events %}
       <div class="sc-timeline" id="timeline">
         {% for e in case.events %}
-        <div class="sc-ev {{ e.kind }}">
+        <div class="sc-ev sc-kind-{{ e.kind }}">
           <div class="sc-ev-head">
             <span class="k">{{ e.kind|replace('_', ' ') }}</span>
             {% if e.source %}<span>{{ e.source }}</span>{% endif %}
