@@ -1402,6 +1402,265 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             dest += "&page=%d" % int(page)
         return RedirectResponse(dest, status_code=303)
 
+    # ------------------------------------------------------- security desk cases
+    CASE_STATUSES = ("new", "triaged", "contained", "closed")
+    CASE_SEVERITIES = ("critical", "high", "medium", "low")
+    CASE_SOURCES = ("mail", "phone", "server", "signin", "network", "agent", "manual")
+
+    def _case_filters(request: Request) -> dict:
+        qp = request.query_params
+        status = (qp.get("status", "") or "").strip().lower()
+        if status not in ("", "open") + CASE_STATUSES:
+            status = ""
+        severity = (qp.get("severity", "") or "").strip().lower()
+        if severity not in CASE_SEVERITIES:
+            severity = ""
+        owner = (qp.get("owner", "") or "").strip().lower()[:200]
+        source = (qp.get("source", "") or "").strip().lower()
+        if source not in CASE_SOURCES:
+            source = ""
+        q = (qp.get("q", "") or "").strip()[:80]
+        return {"status": status, "severity": severity, "owner": owner, "source": source, "q": q}
+
+    def _case_query(filters: dict, **extra) -> str:
+        pairs = [(k, v) for k, v in {**filters, **extra}.items() if v not in ("", None)]
+        return ("?" + "&".join("%s=%s" % (k, quote_plus(str(v))) for k, v in pairs)) if pairs else ""
+
+    @app.get("/team/cases", response_class=HTMLResponse)
+    @app.get("/app/cases", response_class=HTMLResponse)
+    def team_cases_page(request: Request, msg: str = "", err: str = "", page: int = 1):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        filters = _case_filters(request)
+        size = 20
+        total = team.seccase_count(actor["org_id"], **filters)
+        pages = max(1, (total + size - 1) // size)
+        page = max(1, min(int(page or 1), pages))
+        rows = team.seccase_list(actor["org_id"], size, (page - 1) * size, **filters)
+        counts = team.seccase_counts(actor["org_id"])
+        pager_base = "/team/cases" + _case_query(filters)
+        return templates.TemplateResponse(request, "team_cases.html",
+                                          _team_ctx(request, actor, cases=rows, msg=msg, err=err,
+                                                    page=page, pages=pages, total_cases_rows=total,
+                                                    counts=counts, filters=filters, pager_base=pager_base,
+                                                    members=team.members(actor["org_id"]),
+                                                    agents=team.agents(actor["org_id"])))
+
+    @app.post("/team/cases/new")
+    @app.post("/app/cases/new")
+    def team_case_new(request: Request, title: str = Form(""), severity: str = Form("medium"),
+                      source: str = Form("manual"), summary: str = Form(""),
+                      hosts: str = Form(""), users: str = Form(""), ips: str = Form(""),
+                      senders: str = Form(""), domains: str = Form(""), phones: str = Form(""),
+                      csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.require_write(actor)
+            made = team.seccase_open_or_update(
+                actor["org_id"], title, severity, source if source in CASE_SOURCES else "manual",
+                {"hosts": hosts, "users": users, "ips": ips, "senders": senders, "domains": domains, "phones": phones},
+                summary, {}, actor.get("email", ""), "", 0)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases?err=" + quote_plus(str(exc)), status_code=303)
+        _audit(actor, "case.opened", made["ref"], {"title": title[:160], "severity": made.get("severity", severity), "source": source}, request)
+        note = "Case opened and linked to an existing case." if not made.get("created") else "Case opened."
+        return RedirectResponse("/team/cases/%s?msg=%s" % (made["ref"], quote_plus(note)), status_code=303)
+
+    @app.get("/team/cases.csv")
+    @app.get("/app/cases.csv")
+    def team_cases_csv(request: Request):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        filters = _case_filters(request)
+        rows = team.seccase_export(actor["org_id"], **filters)
+        buf = io.StringIO()
+        cols = ["ref", "title", "severity", "status", "owner", "source", "due_at", "created_at", "updated_at",
+                "hosts", "users", "ips", "senders", "domains", "phones"]
+        writer = csv.DictWriter(buf, fieldnames=cols)
+        writer.writeheader()
+        for r in rows:
+            writer.writerow(r)
+        _audit(actor, "cases.exported", "case list", {"format": "csv", "rows": len(rows), **filters}, request)
+        return Response(buf.getvalue(), media_type="text/csv; charset=utf-8", headers={
+            "content-disposition": 'attachment; filename="hold-cases.csv"', **SECURITY_HEADERS,
+            "Cache-Control": "no-store"})
+
+    @app.get("/team/cases/{ref}", response_class=HTMLResponse)
+    @app.get("/app/cases/{ref}", response_class=HTMLResponse)
+    def team_case_page(request: Request, ref: str, msg: str = "", err: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            case = team.seccase_get(actor["org_id"], ref)
+        except TeamError as exc:
+            raise HTTPException(exc.status, str(exc))
+        return templates.TemplateResponse(request, "team_case.html",
+                                          _team_ctx(request, actor, case=case, msg=msg, err=err,
+                                                    members=team.members(actor["org_id"]),
+                                                    statuses=CASE_STATUSES, severities=CASE_SEVERITIES))
+
+    @app.post("/team/cases/{ref}/update")
+    @app.post("/app/cases/{ref}/update")
+    def team_case_update(request: Request, ref: str, status: str = Form(""), severity: str = Form(""),
+                         owner: str = Form(""), due_at: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.seccase_update(actor, ref, status=status, severity=severity, owner=owner, due_at=due_at)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.updated", ref, {"status": status, "severity": severity, "owner": owner, "due_at": due_at}, request)
+        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus("Case updated.")), status_code=303)
+
+    @app.post("/team/cases/{ref}/note")
+    @app.post("/app/cases/{ref}/note")
+    def team_case_note(request: Request, ref: str, text: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.seccase_note(actor, ref, text)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.note", ref, {"chars": len(text or "")}, request)
+        return RedirectResponse("/team/cases/%s?msg=%s#timeline" % (ref, quote_plus("Note added to the case.")), status_code=303)
+
+    @app.post("/team/cases/{ref}/action")
+    @app.post("/app/cases/{ref}/action")
+    def team_case_action(request: Request, ref: str, action: str = Form(""), target: str = Form(""),
+                         csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.require_write(actor)
+            act = team.seccase_add_action(actor, actor["org_id"], ref, action, target)
+        except TeamError as exc:
+            return RedirectResponse("/team/cases/%s?err=%s" % (ref, quote_plus(str(exc))), status_code=303)
+        _audit(actor, "case.action_queued", ref, {"action": action, "target": target, "action_id": act.get("id")}, request)
+        return RedirectResponse("/team/cases/%s?msg=%s" % (ref, quote_plus("Action queued. The Edge host runs it and reports back.")), status_code=303)
+
+    # ----------------------------------------------------------- edge sensors
+    def _edge_org(request: Request):
+        org, _keyrow = team.api_key_org(request.headers.get("x-api-key", ""))
+        return org
+
+    @app.post("/api/v1/edge/heartbeat")
+    async def edge_heartbeat(request: Request):
+        org = _edge_org(request)
+        if not org:
+            return JSONResponse({"detail": "A valid workspace X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        try:
+            agent = team.agent_heartbeat(org["id"], str(body.get("agent_id", "")), str(body.get("hostname", "")),
+                                         str(body.get("os", "")), str(body.get("ip", "")), str(body.get("version", "")))
+        except TeamError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=SECURITY_HEADERS)
+        return JSONResponse({"ok": True, "org_id": org["id"], "agent_id": agent.get("agent_id", ""),
+                             "poll_seconds": 30}, headers=SECURITY_HEADERS)
+
+    @app.post("/api/v1/edge/findings")
+    async def edge_finding(request: Request):
+        org = _edge_org(request)
+        if not org:
+            return JSONResponse({"detail": "A valid workspace X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        title = str(body.get("title", "") or "").strip()
+        host = str(body.get("hostname", "") or body.get("agent_id", "") or "").strip()
+        if not title and not host:
+            return JSONResponse({"detail": "Send a finding title and a host name."}, status_code=422, headers=SECURITY_HEADERS)
+        level = body.get("level", body.get("severity", 0))
+        severity = str(body.get("severity", "") or "").strip().lower()
+        if severity not in CASE_SEVERITIES:
+            from .team import map_wazuh_level
+            severity = map_wazuh_level(level)
+        source = str(body.get("source", "server") or "server").strip().lower()
+        if source not in CASE_SOURCES:
+            source = "server"
+        raw_entities = body.get("entities") if isinstance(body.get("entities"), dict) else {}
+        ent = {k: list(raw_entities.get(k) or []) if isinstance(raw_entities.get(k), (list, tuple)) else [] for k in ("users", "hosts", "ips", "senders", "domains", "phones")}
+        if host:
+            ent["hosts"] = list(dict.fromkeys([host] + ent["hosts"]))
+        summary = str(body.get("summary", "") or "").strip()
+        rule = str(body.get("rule_id", "") or "").strip()
+        ext = str(body.get("external_id", "") or body.get("raw_ref", "") or "").strip()[:200]
+        occurred = str(body.get("occurred_at", "") or "").strip()[:40]
+        full_title = ("%s: %s" % (host, title)) if host and host not in title else title
+        if not full_title:
+            full_title = "Server finding"
+        detail = summary or title
+        if rule:
+            detail = "%s Rule %s." % (detail, rule)
+        if occurred:
+            detail = "%s Time %s." % (detail, occurred)
+        made = team.seccase_open_or_update(org["id"], full_title, severity, source, ent, detail,
+                                           {"rule_id": rule, "raw_ref": body.get("raw_ref", ""), "origin": "edge"},
+                                           "edge", ext, 1)
+        alerted = False
+        if made.get("created") and made.get("severity") in ("critical", "high"):
+            team.add_alert(org["id"], "", source, made["severity"], ("Server: " + full_title)[:300],
+                           (detail + " Case %s." % made["ref"])[:4000])
+            alerted = True
+        return JSONResponse({"ok": True, "case_ref": made["ref"], "created": bool(made.get("created")),
+                             "duplicate": bool(made.get("duplicate")), "severity": made.get("severity", severity),
+                             "alerted": alerted}, headers=SECURITY_HEADERS)
+
+    @app.get("/api/v1/edge/actions")
+    def edge_actions(request: Request, target: str = ""):
+        org = _edge_org(request)
+        if not org:
+            return JSONResponse({"detail": "A valid workspace X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        rows = team.actions_pending(org["id"], target)
+        return JSONResponse({"actions": [{"id": r["id"], "case_ref": r.get("case_ref", ""), "action": r["action"],
+                                           "target": r.get("target", ""), "params": r.get("params_data", {}),
+                                           "requested_by": r.get("requested_by", ""), "created_at": r.get("created_at", "")} for r in rows]},
+                             headers=SECURITY_HEADERS)
+
+    @app.post("/api/v1/edge/actions/{action_id}/result")
+    async def edge_action_result(request: Request, action_id: int):
+        org = _edge_org(request)
+        if not org:
+            return JSONResponse({"detail": "A valid workspace X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        try:
+            row = team.action_result(org["id"], action_id, bool(body.get("ok")), str(body.get("result", "")))
+        except TeamError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=SECURITY_HEADERS)
+        return JSONResponse({"ok": True, "id": row.get("id"), "status": row.get("status")}, headers=SECURITY_HEADERS)
+
     @app.get("/team/members", response_class=HTMLResponse)
     @app.get("/app/members", response_class=HTMLResponse)
     def team_members_page(request: Request, msg: str = "", err: str = "", page: int = 1):
