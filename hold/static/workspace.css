@@ -230,6 +230,9 @@
 .ws-body .sec-rule-desc{font-size:12px;line-height:1.55;color:var(--ws-muted)!important;margin-top:4px}
 .ws-body .sec-events{gap:8px}
 .ws-body .sec-event{padding:13px 15px;border-radius:13px}
+.ws-body .backup-row{background:rgba(6,11,21,.45);border-color:var(--ws-line);color:var(--ws-text)}
+.ws-body .backup-row .br-main strong{color:var(--ws-text)}
+.ws-body .backup-row .br-meta{color:var(--ws-muted)}
 .ws-body .sec-event::before{background:rgba(132,166,255,.3)}
 .ws-body .sec-event-title{font-size:13.5px}
 .ws-body .sec-time{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--ws-dim)!important;white-space:nowrap;flex:0 0 auto;padding-top:3px}
