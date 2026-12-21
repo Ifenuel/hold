@@ -134,3 +134,9 @@
   .sc-grid-2{grid-template-columns:minmax(0,1fr)}
   .sc-stats-3{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+/* Desk setup form fields: match the dark workspace inputs on phone and desktop. */
+.sc-field input[type=number], .sc-field input[type=password], .sc-field input[type=text], .sc-field input[type=email], .sc-field select, .sc-field textarea{width:100%;min-height:46px;background:rgba(6,11,21,.78);color:var(--ws-text);border:1px solid var(--ws-line2);border-radius:12px;padding:11px 13px;font-size:14.5px;font-family:'Inter',sans-serif}
+.sc-field textarea{min-height:96px;line-height:1.5;resize:vertical}
+.sc-field input[type=number]:focus, .sc-field input[type=password]:focus, .sc-field input[type=text]:focus, .sc-field input[type=email]:focus, .sc-field select:focus, .sc-field textarea:focus{outline:none;border-color:var(--ws-cyan);box-shadow:0 0 0 3px rgba(98,228,255,.13)}
+.sc-field label.sc-check{display:flex;align-items:center;gap:8px;font-family:'Inter',sans-serif;font-size:13.5px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ws-text);margin:0;min-height:44px;cursor:pointer}
+.sc-field label.sc-check input{width:18px;height:18px;min-height:0;margin:0;padding:0;accent-color:#3D63FF}
