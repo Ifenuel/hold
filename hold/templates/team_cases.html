@@ -1,0 +1,176 @@
+{% extends "team_base.html" %}
+{% from "_pager.html" import pager %}
+{% block title %}Cases — {{ org.name }}{% endblock %}
+{% block team_body %}
+{% macro qs(status='') -%}
+{%- set items = [] -%}
+{%- if status -%}{%- set _ = items.append('status=' ~ status) -%}{%- endif -%}
+{%- if filters.severity -%}{%- set _ = items.append('severity=' ~ filters.severity) -%}{%- endif -%}
+{%- if filters.owner -%}{%- set _ = items.append('owner=' ~ filters.owner|urlencode) -%}{%- endif -%}
+{%- if filters.source -%}{%- set _ = items.append('source=' ~ filters.source) -%}{%- endif -%}
+{%- if filters.q -%}{%- set _ = items.append('q=' ~ filters.q|urlencode) -%}{%- endif -%}
+{{ '?' ~ items|join('&') if items else '' }}
+{%- endmacro %}
+<div class="ws-page-head">
+  <div>
+    <div class="wph-eyebrow">Security desk</div>
+    <h1>Cases</h1>
+    <p class="wph-sub">One queue for mail, phone, server and sign-in findings. Hold links a new finding to an open case that shares a host, user, IP, sender, domain or phone number.</p>
+  </div>
+</div>
+
+<div class="sc-stats" aria-label="Case counts">
+  <div class="sc-stat"><div class="n">{{ counts.open_n }}</div><div class="l">Open</div></div>
+  <div class="sc-stat newc"><div class="n">{{ counts.new_n }}</div><div class="l">New</div></div>
+  <div class="sc-stat crit"><div class="n">{{ counts.critical_n }}</div><div class="l">Critical open</div></div>
+  <div class="sc-stat high"><div class="n">{{ counts.high_n }}</div><div class="l">High open</div></div>
+  <div class="sc-stat"><div class="n">{{ counts.closed_n }}</div><div class="l">Closed</div></div>
+</div>
+
+<div class="alert-toolbar">
+  <nav class="alert-tabs" aria-label="Case views">
+    <a class="alert-tab{% if filters.status == 'open' %} on{% endif %}" href="/team/cases{{ qs('open') }}">Open <span>{{ counts.open_n }}</span></a>
+    <a class="alert-tab{% if filters.status == 'new' %} on{% endif %}" href="/team/cases{{ qs('new') }}">New <span>{{ counts.new_n }}</span></a>
+    <a class="alert-tab{% if filters.status == 'triaged' %} on{% endif %}" href="/team/cases{{ qs('triaged') }}">Triaged <span>{{ counts.triaged_n }}</span></a>
+    <a class="alert-tab{% if filters.status == 'contained' %} on{% endif %}" href="/team/cases{{ qs('contained') }}">Contained <span>{{ counts.contained_n }}</span></a>
+    <a class="alert-tab{% if filters.status == 'closed' %} on{% endif %}" href="/team/cases{{ qs('closed') }}">Closed <span>{{ counts.closed_n }}</span></a>
+    <a class="alert-tab{% if not filters.status %} on{% endif %}" href="/team/cases">All</a>
+  </nav>
+  <a class="btn small" href="/team/cases.csv{{ qs('') }}">Export CSV</a>
+</div>
+
+<form class="ws-panel sc-filters" method="get" action="/team/cases" role="search" aria-label="Filter cases">
+  {% if filters.status %}<input type="hidden" name="status" value="{{ filters.status }}">{% endif %}
+  <div class="f">
+    <label for="sc-sev">Severity</label>
+    <select id="sc-sev" name="severity">
+      <option value="">All</option>
+      {% for s in ['critical','high','medium','low'] %}<option value="{{ s }}"{% if filters.severity == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="f">
+    <label for="sc-owner">Owner</label>
+    <select id="sc-owner" name="owner">
+      <option value="">Anyone</option>
+      <option value="unassigned"{% if filters.owner == 'unassigned' %} selected{% endif %}>Unassigned</option>
+      {% for m in members %}<option value="{{ m.email }}"{% if filters.owner == m.email %} selected{% endif %}>{{ m.name or m.email }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="f">
+    <label for="sc-src">Source</label>
+    <select id="sc-src" name="source">
+      <option value="">All sources</option>
+      {% for s in ['mail','phone','server','signin','network','agent','manual'] %}<option value="{{ s }}"{% if filters.source == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="f">
+    <label for="sc-q">Search</label>
+    <input id="sc-q" type="search" name="q" value="{{ filters.q }}" placeholder="Ref, title, host, sender">
+  </div>
+  <div class="acts">
+    <button class="btn primary small" type="submit">Apply</button>
+    <a class="btn small" href="/team/cases">Reset</a>
+  </div>
+</form>
+
+<details class="sc-new">
+  <summary><span>Open a case by hand</span><span class="plus">New</span></summary>
+  <div class="sc-new-body">
+    <form method="post" action="/team/cases/new" class="sc-form-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="full">
+        <label for="nc-title">Title</label>
+        <input id="nc-title" type="text" name="title" maxlength="200" required placeholder="Example: Suspicious supplier call changed account number">
+      </div>
+      <div>
+        <label for="nc-sev">Severity</label>
+        <select id="nc-sev" name="severity">
+          {% for s in ['low','medium','high','critical'] %}<option value="{{ s }}"{% if s == 'medium' %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="nc-src">Source</label>
+        <select id="nc-src" name="source">
+          {% for s in ['manual','mail','phone','server','signin','network'] %}<option value="{{ s }}">{{ s|capitalize }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="full">
+        <label for="nc-sum">What happened</label>
+        <textarea id="nc-sum" name="summary" rows="3" maxlength="2000" placeholder="Short facts only. Hold adds the time and your name."></textarea>
+      </div>
+      <div class="sc-entities full">
+        <div><label for="nc-hosts">Servers or hosts</label><input id="nc-hosts" type="text" name="hosts" placeholder="Comma separated"></div>
+        <div><label for="nc-users">Staff users</label><input id="nc-users" type="text" name="users" placeholder="Comma separated"></div>
+        <div><label for="nc-ips">IP addresses</label><input id="nc-ips" type="text" name="ips" placeholder="Comma separated"></div>
+        <div><label for="nc-senders">Senders</label><input id="nc-senders" type="text" name="senders" placeholder="name@example.com"></div>
+        <div><label for="nc-domains">Domains</label><input id="nc-domains" type="text" name="domains" placeholder="example.com"></div>
+        <div><label for="nc-phones">Phone numbers</label><input id="nc-phones" type="text" name="phones" placeholder="Comma separated"></div>
+      </div>
+      <div class="full sc-actions-row">
+        <button class="btn primary" type="submit">Open case</button>
+        <span class="sc-help">Hold uses server names, users, IPs, senders, domains and phone numbers to link findings to the right case.</span>
+      </div>
+    </form>
+  </div>
+</details>
+
+{% if cases %}
+<div class="sc-list" data-case-list>
+  {% for c in cases %}
+  <article class="sc-row sev-{{ c.severity }}{% if c.status == 'closed' %} closed{% endif %}">
+    <div class="sc-main">
+      <div class="sc-top">
+        <span class="sc-ref">{{ c.ref }}</span>
+        <span class="chip sc-{{ c.severity }}">{{ c.severity }}</span>
+        <span class="chip sc-st {{ c.status }}">{{ c.status }}</span>
+        <span class="chip sc-src">{{ c.source }}</span>
+      </div>
+      <a class="sc-title" href="/team/cases/{{ c.ref }}">{{ c.title }}</a>
+      {% if c.summary %}<p class="sc-sum">{{ c.summary }}</p>{% endif %}
+      {% set ent = c.ents %}
+      {% if ent.hosts or ent.users or ent.ips or ent.senders or ent.domains or ent.phones %}
+      <div class="sc-ents">
+        {% for h in ent.hosts[:3] %}<span class="sc-ent"><b>host</b>{{ h }}</span>{% endfor %}
+        {% for u in ent.users[:3] %}<span class="sc-ent"><b>user</b>{{ u }}</span>{% endfor %}
+        {% for i in ent.ips[:2] %}<span class="sc-ent"><b>ip</b>{{ i }}</span>{% endfor %}
+        {% for s in ent.senders[:2] %}<span class="sc-ent"><b>sender</b>{{ s }}</span>{% endfor %}
+        {% for d in ent.domains[:2] %}<span class="sc-ent"><b>domain</b>{{ d }}</span>{% endfor %}
+        {% for p in ent.phones[:2] %}<span class="sc-ent"><b>phone</b>{{ p }}</span>{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="sc-side">
+      <div class="sc-due">
+        {% if c.due_at %}<div>Due {{ (c.due_at|string)[:16]|replace('T', ' ') }} UTC</div>{% endif %}
+        <div>{{ (c.updated_at|string)[:16]|replace('T', ' ') }} UTC</div>
+      </div>
+      <div class="sc-owner">{{ c.owner or 'Unassigned' }}</div>
+      <a class="btn small primary" href="/team/cases/{{ c.ref }}">Open case</a>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{{ pager(page, pages, total_cases_rows, pager_base, per_page=20) }}
+{% else %}
+<div class="ws-panel"><p class="wp-sub m-0">
+  {% if filters.q or filters.severity or filters.owner or filters.source or filters.status %}
+  No cases match this filter. Clear a filter or open a case by hand.
+  {% else %}
+  No cases yet. Server findings from Hold Edge and cases you open by hand appear here.
+  {% endif %}
+</p></div>
+{% endif %}
+
+{% if agents %}
+<div class="ws-section">
+  <div class="ws-section-head"><h2>Edge sensors</h2><span class="wsh-more">{{ agents|length }} connected</span></div>
+  <div class="ws-panel">
+    <div class="sc-kv">
+      {% for a in agents %}
+      <div class="row"><span>{{ a.hostname or 'host' }} <span class="sc-ref">{{ a.agent_id }} · {{ a.os or 'linux' }}</span></span><b>{{ a.status }} · {{ (a.last_seen|string)[:16]|replace('T', ' ') }} UTC</b></div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

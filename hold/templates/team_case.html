@@ -1,0 +1,154 @@
+{% extends "team_base.html" %}
+{% block title %}{{ case.ref }} — {{ org.name }}{% endblock %}
+{% block team_body %}
+<div class="sc-case-head">
+  <div>
+    <div class="wph-eyebrow">Case {{ case.ref }}</div>
+    <h1>{{ case.title }}</h1>
+    <div class="sc-case-chips">
+      <span class="chip sc-{{ case.severity }}">{{ case.severity }}</span>
+      <span class="chip sc-st {{ case.status }}">{{ case.status }}</span>
+      <span class="chip sc-src">{{ case.source }}</span>
+      <span class="chip sc-src">{{ case.owner or 'Unassigned' }}</span>
+      {% if case.due_at %}<span class="chip sc-src">Due {{ (case.due_at|string)[:16]|replace('T', ' ') }} UTC</span>{% endif %}
+    </div>
+  </div>
+  <a class="btn small" href="/team/cases">Back to cases</a>
+</div>
+
+<div class="sc-layout">
+  <div>
+    <section class="sc-card" aria-labelledby="tl-h">
+      <h2 id="tl-h">Timeline</h2>
+      <p class="sub">Every finding, note, status change and response action stays on this case.</p>
+      {% if case.events %}
+      <div class="sc-timeline" id="timeline">
+        {% for e in case.events %}
+        <div class="sc-ev {{ e.kind }}">
+          <div class="sc-ev-head">
+            <span class="k">{{ e.kind|replace('_', ' ') }}</span>
+            {% if e.source %}<span>{{ e.source }}</span>{% endif %}
+            <span>{{ (e.created_at|string)[:16]|replace('T', ' ') }} UTC</span>
+          </div>
+          <p class="sc-ev-body">{{ e.summary }}</p>
+          {% if e.actor_email %}<p class="sc-ev-by">by {{ e.actor_email }}</p>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="sub m-0">No events recorded on this case yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="sc-card" aria-labelledby="note-h">
+      <h2 id="note-h">Add a note</h2>
+      <p class="sub">Write what you checked, who you called and what you decided. Your name and the time are added.</p>
+      <form method="post" action="/team/cases/{{ case.ref }}/note" class="sc-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grow">
+          <label class="sr-only" for="case-note">Note</label>
+          <textarea id="case-note" name="text" rows="3" maxlength="2000" required placeholder="Example: Called the supplier on the number I saved last month. Bank account did not change."></textarea>
+        </div>
+        <button class="btn primary" type="submit">Add note</button>
+      </form>
+    </section>
+  </div>
+
+  <aside>
+    <section class="sc-card" aria-labelledby="set-h">
+      <h2 id="set-h">Case settings</h2>
+      <p class="sub">Set the status, owner and due time. Every change is saved to the timeline and audit log.</p>
+      <form method="post" action="/team/cases/{{ case.ref }}/update">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="sc-meta-row">
+          <div class="sc-field">
+            <label for="cs-status">Status</label>
+            <select id="cs-status" name="status">
+              {% for s in statuses %}<option value="{{ s }}"{% if case.status == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="sc-field">
+            <label for="cs-sev">Severity</label>
+            <select id="cs-sev" name="severity">
+              {% for s in severities %}<option value="{{ s }}"{% if case.severity == s %} selected{% endif %}>{{ s|capitalize }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="sc-meta-row">
+          <div class="sc-field">
+            <label for="cs-owner">Owner</label>
+            <select id="cs-owner" name="owner">
+              <option value="">Unassigned</option>
+              {% for m in members %}<option value="{{ m.email }}"{% if case.owner == m.email %} selected{% endif %}>{{ m.name or m.email }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="sc-field">
+            <label for="cs-due">Due date</label>
+            <input id="cs-due" type="date" name="due_at" value="{{ (case.due_at|string)[:10] if case.due_at else '' }}">
+          </div>
+        </div>
+        <button class="btn primary small mt-12" type="submit">Save changes</button>
+      </form>
+    </section>
+
+    <section class="sc-card" aria-labelledby="link-h">
+      <h2 id="link-h">Linked items</h2>
+      <p class="sub">A new finding that shares any of these joins this case.</p>
+      {% set ent = case.ents %}
+      {% if ent.hosts or ent.users or ent.ips or ent.senders or ent.domains or ent.phones %}
+      <div class="sc-kv">
+        {% for h in ent.hosts %}<div class="row"><span>Host</span><b>{{ h }}</b></div>{% endfor %}
+        {% for u in ent.users %}<div class="row"><span>User</span><b>{{ u }}</b></div>{% endfor %}
+        {% for i in ent.ips %}<div class="row"><span>IP</span><b>{{ i }}</b></div>{% endfor %}
+        {% for s in ent.senders %}<div class="row"><span>Sender</span><b>{{ s }}</b></div>{% endfor %}
+        {% for d in ent.domains %}<div class="row"><span>Domain</span><b>{{ d }}</b></div>{% endfor %}
+        {% for p in ent.phones %}<div class="row"><span>Phone</span><b>{{ p }}</b></div>{% endfor %}
+      </div>
+      {% else %}
+      <p class="sub m-0">No linked items yet. Findings from Hold Edge add the server name, user and IP.</p>
+      {% endif %}
+      <div class="sc-block">
+        <div class="sc-block-title">Record</div>
+        <div class="sc-kv">
+          <div class="row"><span>Opened</span><b>{{ (case.created_at|string)[:16]|replace('T', ' ') }} UTC</b></div>
+          <div class="row"><span>Updated</span><b>{{ (case.updated_at|string)[:16]|replace('T', ' ') }} UTC</b></div>
+          {% if case.closed_at %}<div class="row"><span>Closed</span><b>{{ (case.closed_at|string)[:16]|replace('T', ' ') }} UTC</b></div>{% endif %}
+          <div class="row"><span>Origin</span><b>{{ 'Automatic' if case.auto else 'Opened by hand' }}</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sc-card" aria-labelledby="act-h">
+      <h2 id="act-h">Response action</h2>
+      <p class="sub">Queue one action. The Edge host runs server actions and sends the result back here. Every action is logged.</p>
+      <form method="post" action="/team/cases/{{ case.ref }}/action" class="sc-inline-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="grow sc-field">
+          <label for="ac-action">Action</label>
+          <select id="ac-action" name="action">
+            <option value="block_ip">Block IP on host firewall</option>
+            <option value="kill_process">Stop a process</option>
+            <option value="disable_user">Disable a local host user</option>
+            <option value="isolate_host">Isolate host with firewall rules</option>
+          </select>
+        </div>
+        <div class="grow sc-field">
+          <label for="ac-target">Target</label>
+          <input id="ac-target" type="text" name="target" placeholder="Host name or IP">
+        </div>
+        <button class="btn small" type="submit">Queue action</button>
+      </form>
+      {% if case.actions %}
+      <div class="sc-block">
+        <div class="sc-block-title">Actions on this case</div>
+        <div class="sc-kv">
+          {% for a in case.actions %}
+          <div class="row"><span>{{ a.action }} · {{ a.target or 'company' }}</span><b>{{ a.status }}{% if a.result %} · {{ a.result[:60] }}{% endif %}</b></div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

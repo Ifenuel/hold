@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/static/team.css">
 <link rel="stylesheet" href="/static/design.css">
 <link rel="stylesheet" href="/static/workspace.css">
+<link rel="stylesheet" href="/static/seccase.css">
 </head>
 <body class="ws-body">
 {% set p = request.url.path %}
@@ -27,6 +28,7 @@
     <nav class="ws-nav" aria-label="Workspace links">
       <a href="/team" class="{% if p in ('/team', '/app') %}on{% endif %}"{% if p in ('/team', '/app') %} aria-current="page"{% endif %}>Overview</a>
       <a href="/team/alerts" class="{% if p.startswith('/team/alerts') %}on{% endif %}"{% if p.startswith('/team/alerts') %} aria-current="page"{% endif %}>Alerts{% if unread_alerts %}<span class="wn-count">{{ unread_alerts }}</span>{% endif %}</a>
+      <a href="/team/cases" class="{% if p.startswith('/team/cases') or p.startswith('/app/cases') %}on{% endif %}"{% if p.startswith('/team/cases') or p.startswith('/app/cases') %} aria-current="page"{% endif %}>Cases</a>
       <a href="/team/security" class="{% if p.startswith('/team/security') %}on{% endif %}"{% if p.startswith('/team/security') %} aria-current="page"{% endif %}>Security</a>
       <a href="/team/suppliers" class="{% if p.startswith('/team/suppliers') or p.startswith('/suppliers') %}on{% endif %}"{% if p.startswith('/team/suppliers') %} aria-current="page"{% endif %}>Suppliers</a>
       <a href="/team/watches" class="{% if p.startswith('/team/watches') %}on{% endif %}"{% if p.startswith('/team/watches') %} aria-current="page"{% endif %}>Watches</a>
@@ -54,6 +56,7 @@
       <nav class="ws-nav" aria-label="Workspace links">
         <a href="/team" class="{% if p in ('/team', '/app') %}on{% endif %}">Overview</a>
         <a href="/team/alerts" class="{% if p.startswith('/team/alerts') %}on{% endif %}">Alerts{% if unread_alerts %} ({{ unread_alerts }}){% endif %}</a>
+        <a href="/team/cases" class="{% if p.startswith('/team/cases') or p.startswith('/app/cases') %}on{% endif %}">Cases</a>
         <a href="/team/security" class="{% if p.startswith('/team/security') %}on{% endif %}">Security</a>
         <a href="/team/suppliers" class="{% if p.startswith('/team/suppliers') or p.startswith('/suppliers') %}on{% endif %}">Suppliers</a>
         <a href="/team/watches" class="{% if p.startswith('/team/watches') %}on{% endif %}">Watches</a>
@@ -75,6 +78,7 @@
   <main class="ws-main" id="main">
     <div class="ws-main-inner">
       {% if p.startswith('/team/watches/') or p.startswith('/app/watches/') %}{% set back_fallback = '/team/watches' %}
+      {% elif p.startswith('/team/cases/') or p.startswith('/app/cases/') %}{% set back_fallback = '/team/cases' %}
       {% elif p.startswith('/team/alerts') or p.startswith('/app/alerts') %}{% set back_fallback = '/team' %}
       {% elif p.startswith('/team/suppliers') or p.startswith('/app/suppliers') %}{% set back_fallback = '/team' %}
       {% elif p.startswith('/team/security') or p.startswith('/team/members') or p.startswith('/team/keys') or p.startswith('/team/settings') or p.startswith('/team/audit') %}{% set back_fallback = '/team' %}
