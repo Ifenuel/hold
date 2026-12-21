@@ -167,9 +167,26 @@ def test_workspace_backup_restore_audit_csv_and_test_alert(tmp_path, monkeypatch
     b = re.search(r'href="/team/backup/(\d+)"', audit)
     assert b
     data = c.get("/team/backup/" + b.group(1))
-    assert data.status_code == 200 and data.headers["content-type"].startswith("application/json")
-    saved = data.json()
-    assert saved["version"] == 1 and any(x["name"] == "Zeta Supplies" for x in saved["suppliers"])
+    assert data.status_code == 200 and data.headers["content-type"].startswith("application/pdf")
+    assert ".pdf" in data.headers["content-disposition"] and "attachment" in data.headers["content-disposition"]
+    from io import BytesIO
+    from pypdf import PdfReader
+    text = "\n".join((pg.extract_text() or "") for pg in PdfReader(BytesIO(data.content)).pages)
+    assert "Harbour Foods" in text and "Before supplier removal" in text and "Zeta Supplies" in text
+    assert "Zenith Bank" in text and "0123456789" in text and "Ada Obi" in text
+    assert "pw_hash" not in text and "salt" not in text.lower() and "key_hash" not in text
+    manual = c.get("/team/backup/1")
+    mtext = "\n".join((pg.extract_text() or "") for pg in PdfReader(BytesIO(manual.content)).pages)
+    assert "Before payroll" in mtext and "Zeta Supplies" in mtext
+    # audit log exports as a readable PDF
+    pdf = c.get("/team/audit.pdf")
+    assert pdf.status_code == 200 and pdf.headers["content-type"].startswith("application/pdf")
+    assert ".pdf" in pdf.headers["content-disposition"]
+    atext = "\n".join((pg.extract_text() or "") for pg in PdfReader(BytesIO(pdf.content)).pages)
+    assert "Audit log" in atext and "Harbour Foods" in atext and "Supplier saved" in atext and "Backup created" in atext
+    assert "supplier.created" not in atext and "Before payroll" in atext
+    page = c.get("/team/audit").text
+    assert "Download PDF report" in page and "Export PDF report" in page and "never shows passwords" in page
     # restore the automatic snapshot from before supplier removal
     auto = re.search(r'<strong>Before supplier removal</strong>.*?name="csrf_token"[^>]*>\s*<button[^>]*>Restore', audit, re.S)
     assert auto
