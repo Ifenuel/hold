@@ -31,7 +31,7 @@ from .desk_pdf import ACTION_LABELS, build_audit_pdf, build_backup_pdf, describe
 from .service import Hold, DailyLimitError
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
-from .team import Team, TeamError, PLANS
+from .team import (Team, TeamError, PLANS, ACTION_NAMES, ACTION_STATUS, ACTION_EFFECT, ACTION_PHRASES)
 from .watches import browse_mailbox_page, check_mailbox_uid, friendly_imap_error
 
 HERE = Path(__file__).resolve().parent
@@ -67,6 +67,31 @@ def _paginate(items: list, page: int = 1, size: int = 10):
     num = max(1, min(num, pages))
     start = (num - 1) * size
     return items[start:start + size], num, pages, total
+
+
+def _plain_action_words(text: str) -> str:
+    out = text or ""
+    for code, phrase in ACTION_PHRASES.items():
+        out = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(code) + r"(?![A-Za-z0-9_])", phrase, out)
+    return out
+
+
+def _clean_watch_message(msg: str) -> str:
+    text = (msg or "").strip()
+    low = text.lower()
+    if any(x in low for x in ("authenticationfailed", "authentication failed", "invalid credentials", "invalid login")):
+        return "Mail server refused the sign-in. Check the username and app password."
+    if text.startswith("error: b'") or text.startswith('error: b"'):
+        text = text[8:].strip("'\"")
+    return text[:220]
+
+
+WATCH_KIND_LABELS = {
+    "mailbox": "Mailbox over IMAP", "microsoft": "Microsoft 365 mailbox", "workspace": "Google Workspace mailbox",
+    "domain": "Domain watch", "lookalike": "Lookalike domain watch", "entra_signin": "Microsoft sign-in watch",
+    "workspace_audit": "Google Workspace sign-in watch",
+}
+WATCH_STATUS_LABELS = {"ok": "OK", "limit": "Limit reached", "error": "Needs attention"}
 
 
 def create_app(data_dir: str | None = None, online: bool | None = None) -> FastAPI:
@@ -1103,6 +1128,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         if not actor:
             return RedirectResponse("/team", status_code=303)
         all_watchers = team.watchers(actor["org_id"])
+        for w in all_watchers:
+            w["kind_label"] = WATCH_KIND_LABELS.get(w.get("kind") or "", (w.get("kind") or "Watch").replace("_", " ").capitalize())
+            w["status_label"] = WATCH_STATUS_LABELS.get(w.get("last_status") or "", w.get("last_status") or "")
+            if w.get("last_message"):
+                w["last_message_display"] = _clean_watch_message(w.get("last_message") or "")
         watchers, page, pages, total_watches = _paginate(all_watchers, page)
         return templates.TemplateResponse(request, "team_watches.html",
                                           _team_ctx(request, actor, watchers=watchers, msg=msg, err=err,
@@ -1522,6 +1552,13 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except TeamError as exc:
             raise HTTPException(exc.status, str(exc))
         desk = team.desk_settings(actor["org_id"])
+        for ev in case.get("events") or []:
+            ev["summary"] = _plain_action_words(ev.get("summary") or "")
+        for a in case.get("actions") or []:
+            code = a.get("action") or ""
+            a["action_label"] = ACTION_NAMES.get(code, code.replace("_", " ").capitalize())
+            a["status_label"] = ACTION_STATUS.get(a.get("status") or "", (a.get("status") or "").replace("_", " ").capitalize())
+            a["effect"] = ACTION_EFFECT.get(code, "")
         return templates.TemplateResponse(request, "team_case.html",
                                           _team_ctx(request, actor, case=case, msg=msg, err=err,
                                                     members=team.members(actor["org_id"]),

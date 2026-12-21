@@ -216,6 +216,30 @@ EDGE_ACTIONS = ("block_ip", "kill_process", "disable_user", "isolate_host")
 CLOUD_ACTIONS = ("quarantine_mail", "block_sender", "disable_account", "revoke_sessions")
 ALL_ACTIONS = EDGE_ACTIONS + CLOUD_ACTIONS
 APPROVAL_ACTIONS = ("block_sender", "disable_account", "revoke_sessions", "isolate_host")
+ACTION_NAMES = {
+    "block_ip": "Block IP address", "kill_process": "Stop process", "disable_user": "Disable local user",
+    "isolate_host": "Isolate server", "quarantine_mail": "Move message to spam", "block_sender": "Block sender",
+    "disable_account": "Disable mail account", "revoke_sessions": "Sign user out of all sessions",
+}
+ACTION_PHRASES = {
+    "block_ip": "block IP address", "kill_process": "stop process", "disable_user": "disable local user",
+    "isolate_host": "isolate server", "quarantine_mail": "move message to spam", "block_sender": "block sender",
+    "disable_account": "disable mail account", "revoke_sessions": "sign user out of all sessions",
+}
+ACTION_STATUS = {
+    "queued": "Queued", "pending_approval": "Waiting for approval", "dispatched": "Sent to server",
+    "done": "Done", "failed": "Failed", "rejected": "Rejected",
+}
+ACTION_EFFECT = {
+    "quarantine_mail": "Move one message out of the inbox to Spam or Junk. The message stays in the mailbox and can be moved back.",
+    "block_sender": "Block a sender for the whole company. Microsoft 365 needs an Exchange admin for this. Google Workspace uses a Gmail filter.",
+    "disable_account": "Stop a mail account from signing in. Reversible only by an admin.",
+    "revoke_sessions": "Sign the user out of all active sessions.",
+    "block_ip": "Block an IP address on the server firewall. Remove the rule on the server to undo it.",
+    "kill_process": "Stop one process on a server. The service starts again on the next restart if it is enabled.",
+    "disable_user": "Disable one local user on a server. An admin can enable the user again.",
+    "isolate_host": "Cut a server off the network with local firewall rules. An admin must remove the rules on the server to restore access.",
+}
 
 
 def normalize_entities(raw) -> dict:
@@ -1388,12 +1412,13 @@ class Team:
             (org_id, row["ref"], action, (target or "").strip()[:200], json.dumps(data, sort_keys=True)[:2000],
              status, who[:200], _now()))
         where = (target or "the company").strip()[:160]
+        phrase = ACTION_PHRASES.get(action, action.replace("_", " "))
         if needs:
-            text = "Approval needed: %s on %s." % (action, where)
+            text = "Approval needed: %s on %s." % (phrase, where)
         elif channel == "cloud":
-            text = "Running %s on %s." % (action, where)
+            text = "Running: %s on %s." % (phrase, where)
         else:
-            text = "Queued %s on %s." % (action, where)
+            text = "Queued: %s on %s." % (phrase, where)
         self._case_event(org_id, row["ref"], "action", "user", text,
                          {"action_id": aid, "action": action, "target": target or "", "status": status, "channel": channel}, who)
         return self._one("SELECT * FROM org_actions WHERE id=?", (aid,)) or {"id": aid}
@@ -1424,13 +1449,14 @@ class Team:
                 self._write("UPDATE org_actions SET status='queued', result=? WHERE id=? AND org_id=?",
                             ("Approved by %s." % by, int(action_id), actor["org_id"]))
             self._case_event(actor["org_id"], row.get("case_ref") or "", "approval", "user",
-                             "Approved %s on %s." % (row["action"], where), {"action_id": int(action_id), "approved": True}, by)
+                             "Approved: %s on %s." % (ACTION_PHRASES.get(row["action"], row["action"]), where),
+                             {"action_id": int(action_id), "approved": True}, by)
         else:
             why = (reason or "No reason given").strip()[:300]
             self._write("UPDATE org_actions SET status='rejected', done_at=?, result=? WHERE id=? AND org_id=?",
                         (_now(), ("Rejected by %s: %s" % (by, why))[:1000], int(action_id), actor["org_id"]))
             self._case_event(actor["org_id"], row.get("case_ref") or "", "approval", "user",
-                             "Rejected %s on %s: %s" % (row["action"], row.get("target") or "the company", why),
+                             "Rejected: %s on %s: %s" % (ACTION_PHRASES.get(row["action"], row["action"]), row.get("target") or "the company", why),
                              {"action_id": int(action_id), "approved": False}, by)
         return self.action_get(actor["org_id"], action_id)
 
@@ -1442,7 +1468,8 @@ class Team:
                     ("done" if ok else "failed", now, (result or "")[:1000], int(action_id), org_id))
         if row.get("case_ref"):
             self._case_event(org_id, row["case_ref"], "action_result", "server",
-                             "%s %s on %s. %s" % (row["action"], "done" if ok else "failed", row.get("target") or "company",
+                             "%s on %s: %s. %s" % (ACTION_NAMES.get(row["action"], row["action"].replace("_", " ")),
+                                                  row.get("target") or "company", "done" if ok else "failed",
                                                   (result or "")[:300]),
                              {"action_id": int(action_id), "action": row["action"], "ok": bool(ok), "result": (result or "")[:400]},
                              "hold")
@@ -1512,7 +1539,8 @@ class Team:
                     ("done" if ok else "failed", now, (result or "")[:1000], int(action_id), org_id))
         if row.get("case_ref"):
             self._case_event(org_id, row["case_ref"], "action_result", "server",
-                             "%s %s on %s." % (row["action"], "done" if ok else "failed", row.get("target") or "company"),
+                             "%s on %s: %s." % (ACTION_NAMES.get(row["action"], row["action"].replace("_", " ")),
+                                                  row.get("target") or "company", "done" if ok else "failed"),
                              {"action_id": int(action_id), "action": row["action"], "ok": bool(ok), "result": (result or "")[:400]},
                              "edge")
         return self._one("SELECT * FROM org_actions WHERE id=?", (int(action_id),)) or row

@@ -1,18 +1,9 @@
 """Run response actions on company mail and identity accounts with Hold Cloud."""
 from __future__ import annotations
 
-from .team import TeamError, CLOUD_ACTIONS, APPROVAL_ACTIONS
+from .team import TeamError, CLOUD_ACTIONS, APPROVAL_ACTIONS, ACTION_EFFECT
 
-ACTION_TEXT = {
-    "quarantine_mail": "Move one message out of the inbox to Spam or Junk. The message stays in the mailbox and can be moved back.",
-    "block_sender": "Block a sender for the whole company. Microsoft 365 needs an Exchange admin for this. Google Workspace uses a Gmail filter.",
-    "disable_account": "Stop a mail account from signing in. Reversible only by an admin.",
-    "revoke_sessions": "Sign the user out of all active sessions.",
-    "block_ip": "Block an IP address on the server firewall.",
-    "kill_process": "Stop one process on a server.",
-    "disable_user": "Disable one local user on a server.",
-    "isolate_host": "Cut a server off the network with local firewall rules.",
-}
+ACTION_TEXT = dict(ACTION_EFFECT)
 
 
 def _provider_watch(team, org_id: str, provider: str = ""):
