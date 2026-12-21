@@ -32,6 +32,7 @@ class Config:
         self.wazuh_user = env.get("WAZUH_USER", "admin")
         self.wazuh_password = env.get("WAZUH_PASSWORD", "")
         self.wazuh_index = env.get("WAZUH_ALERTS_INDEX", "wazuh-alerts-*")
+        self.wazuh_vuln_index = env.get("WAZUH_VULN_INDEX", "wazuh-states-vulnerabilities-*")
         default_host = os.uname().nodename if hasattr(os, "uname") else env.get("HOSTNAME", "edge-host")
         self.edge_host = (env.get("HOLD_EDGE_HOST") or default_host).strip()
         self.agent_id = (env.get("HOLD_EDGE_AGENT_ID") or ("edge-" + self.edge_host)).strip()
@@ -93,6 +94,9 @@ class HoldClient:
     def action_result(self, action_id: int, ok: bool, result: str) -> dict:
         return self._call("POST", "/api/v1/edge/actions/%s/result" % int(action_id), {"ok": bool(ok), "result": result})
 
+    def send_vulnerabilities(self, rows: list[dict]) -> dict:
+        return self._call("POST", "/api/v1/edge/vulnerabilities", {"vulnerabilities": rows})
+
 
 def wazuh_search(cfg: Config, since_iso: str = "", size: int = MAX_FINDINGS_PER_CYCLE) -> list[dict]:
     """Pull alerts from the Wazuh indexer newer than since_iso. Returns _source dicts, oldest first."""
@@ -106,6 +110,40 @@ def wazuh_search(cfg: Config, since_iso: str = "", size: int = MAX_FINDINGS_PER_
                      headers={"Authorization": _auth_header(cfg.wazuh_user, cfg.wazuh_password)})
     hits = ((out.get("hits") or {}).get("hits")) or []
     return [h.get("_source") or {} for h in hits if isinstance(h, dict)]
+
+
+def wazuh_vulns(cfg: Config, size: int = 500) -> list[dict]:
+    """Pull the vulnerability detector list from the Wazuh indexer."""
+    query = {"size": size, "query": {"match_all": {}}}
+    url = "%s/%s/_search" % (cfg.wazuh_url, urllib.parse.quote(cfg.wazuh_vuln_index, safe="*,-"))
+    out = _http_json("POST", url, body=query, context=_ssl_context(cfg, wazuh=True),
+                     headers={"Authorization": _auth_header(cfg.wazuh_user, cfg.wazuh_password)})
+    hits = ((out.get("hits") or {}).get("hits")) or []
+    return [h.get("_source") or {} for h in hits if isinstance(h, dict)]
+
+
+def map_wazuh_vuln(src: dict, edge_host: str = "") -> dict | None:
+    """Turn one Wazuh vulnerability state row into the Hold Cloud row."""
+    if not isinstance(src, dict):
+        return None
+    host = _first(src.get("host", {}).get("hostname") if isinstance(src.get("host"), dict) else "",
+                  src.get("host", {}).get("name") if isinstance(src.get("host"), dict) else "",
+                  src.get("agent", {}).get("name") if isinstance(src.get("agent"), dict) else "", edge_host).lower()
+    vuln = src.get("vulnerability") if isinstance(src.get("vulnerability"), dict) else {}
+    pkg = src.get("package") if isinstance(src.get("package"), dict) else {}
+    cve = _first(vuln.get("id"), vuln.get("cve"))
+    name = _first(pkg.get("name"), src.get("package_name"))
+    if not host or not (cve or name):
+        return None
+    sev = (_first(vuln.get("severity"), vuln.get("scanner", {}).get("vendor")) or "medium").lower()
+    if sev not in ("critical", "high", "medium", "low"):
+        sev = "medium"
+    version = _first(pkg.get("version"), vuln.get("package", {}).get("version") if isinstance(vuln.get("package"), dict) else "")
+    detected = _first(vuln.get("detected_at"), src.get("@timestamp"))
+    arch = _first(pkg.get("architecture"))
+    ext = "|".join(x for x in (host, cve, name, version, arch) if x)[:300]
+    return {"host": host, "cve": cve, "package": name, "version": version, "severity": sev,
+            "status": "open", "detected_at": detected, "ext_id": ext}
 
 
 def _first(*values):
@@ -210,9 +248,10 @@ def save_state(path: Path, state: dict) -> None:
     tmp.replace(path)
 
 
-def run_cycle(cfg: Config, client, search=wazuh_search, runner=executor.run_action, state: dict | None = None) -> dict:
-    """One bridge pass: heartbeat, send new findings, run queued actions. Returns a small report."""
-    report = {"heartbeat": False, "findings": 0, "cases": [], "actions": 0, "errors": []}
+def run_cycle(cfg: Config, client, search=wazuh_search, runner=executor.run_action, state: dict | None = None,
+              vuln_search=wazuh_vulns) -> dict:
+    """One bridge pass: heartbeat, send new findings, send patch list, run queued actions."""
+    report = {"heartbeat": False, "findings": 0, "cases": [], "actions": 0, "vulnerabilities": 0, "errors": []}
     info = {"agent_id": cfg.agent_id, "hostname": cfg.edge_host, "os": sys.platform, "version": "1.0"}
     try:
         client.heartbeat(info)
@@ -253,6 +292,15 @@ def run_cycle(cfg: Config, client, search=wazuh_search, runner=executor.run_acti
         save_state(cfg.state_file, state)
     except Exception as exc:
         report["errors"].append("state: %s" % exc)
+    if hasattr(client, "send_vulnerabilities"):
+        try:
+            rows = [map_wazuh_vuln(v, cfg.edge_host) for v in (vuln_search(cfg) or [])]
+            rows = [r for r in rows if r]
+            if rows:
+                client.send_vulnerabilities(rows)
+                report["vulnerabilities"] = len(rows)
+        except Exception as exc:
+            report["errors"].append("vulnerabilities: %s" % exc)
     try:
         actions = client.pending_actions(cfg.edge_host)
     except Exception as exc:
