@@ -430,8 +430,43 @@ def _run_cloud(hold, team, org, watch, provider: str, client_factory=None) -> di
     return {"checked": checked, "alerts": alerts, "limited": limited}
 
 
+def _run_lookalike(team, org, watch, lookup=None) -> dict:
+    from .radar import radar as radar_scan
+
+    cfg = watch.get("config_data") or {}
+    domain = (cfg.get("domain") or "").strip().lower()
+    if not domain:
+        raise TeamError("The lookalike watch has no domain.")
+    try:
+        state = json.loads(watch.get("state") or "{}")
+    except Exception:
+        state = {}
+    seen = list(state.get("seen") or [])
+    res = radar_scan(domain, lookup=lookup)
+    new = []
+    for item in res.get("found") or []:
+        v = item.get("domain", "")
+        if v and v not in seen:
+            seen.append(v)
+            new.append(item)
+    hits = 0
+    for item in new:
+        made = team.seccase_open_or_update(
+            org["id"], "Lookalike domain registered: %s" % item["domain"], "high", "network",
+            {"domains": [item["domain"]]},
+            "A domain close to %s is registered. Created %s. Check it before you act." % (domain, item.get("created") or "date unknown"),
+            {"registrar": item.get("registrar", ""), "age_days": item.get("age_days")}, "watch", "look:" + item["domain"], 1)
+        if made.get("created"):
+            hits += 1
+            team.add_alert(org["id"], "", "lookalike", "high", ("Lookalike domain: " + item["domain"])[:300],
+                           "Registered close to %s. Case %s." % (domain, made["ref"]))
+    msg = "Checked %d lookalike domains, %d new." % (res.get("checked", 0), len(new))
+    team.update_watch(watch["id"], "ok", msg, state={"seen": seen[-300:]})
+    return {"checked": res.get("checked", 0), "new": len(new)}
+
+
 def run_watch(hold, team, org, watch: dict, online: bool = True, imap_factory=None, lookup=None,
-              cloud_factory=None) -> dict:
+              cloud_factory=None, client_factory=None) -> dict:
     kind = watch.get("kind")
     if kind == "mailbox":
         return _run_mailbox(hold, team, org, watch, imap_factory=imap_factory)
@@ -441,4 +476,13 @@ def run_watch(hold, team, org, watch: dict, online: bool = True, imap_factory=No
         if lookup is None and not online:
             raise TeamError("Network checks are off, so the domain watch cannot run.")
         return _run_domain(team, org, watch, lookup=lookup)
+    if kind in ("entra_signin", "workspace_audit"):
+        from .identity import run_identity
+        provider = "microsoft" if kind == "entra_signin" else "workspace"
+        factory = cloud_factory
+        if factory is None and hasattr(client_factory, "signin_logs"):
+            factory = client_factory
+        return run_identity(team, org, watch, provider, client_factory=factory)
+    if kind == "lookalike":
+        return _run_lookalike(team, org, watch, lookup=lookup)
     raise TeamError("Unknown watch type: %s" % kind)

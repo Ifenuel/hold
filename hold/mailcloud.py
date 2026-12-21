@@ -127,6 +127,54 @@ class GraphClient:
         return r.content or b""
 
 
+    def _graph(self, method: str, path: str, body=None, params=None):
+        headers = self._headers()
+        headers["Content-Type"] = "application/json"
+        try:
+            r = self.http.request(method, GRAPH + path, headers=headers, json=body, params=params, timeout=self.timeout)
+        except Exception as exc:
+            raise TeamError("Could not reach Microsoft 365. Check the internet connection and try again.") from exc
+        if r.status_code == 403:
+            raise TeamError("Microsoft refused the action. The app needs admin consent for this permission.")
+        if r.status_code == 401:
+            raise TeamError("Microsoft refused the sign-in for this action. Check the app secret and consent.")
+        if r.status_code >= 400:
+            raise TeamError("Microsoft refused the action (error %s)." % r.status_code)
+        return r
+
+    def move_message(self, message_id: str, folder: str = "junkemail", mailbox: str = "") -> str:
+        mb = mailbox or self.mailbox
+        self._graph("POST", "/users/%s/messages/%s/move" % (urllib.parse.quote(mb, safe=""), urllib.parse.quote(str(message_id), safe="")),
+                    {"destinationId": folder})
+        return "Moved to %s." % folder
+
+    def block_sender(self, sender: str) -> str:
+        raise TeamError("Company-wide sender block on Microsoft 365 needs Exchange admin rights (transport rule or tenant block list). The mail app cannot change the tenant.")
+
+    def disable_account(self, user: str) -> str:
+        self._graph("PATCH", "/users/%s" % urllib.parse.quote(user, safe=""), {"accountEnabled": False})
+        return "Account disabled."
+
+    def revoke_sessions(self, user: str) -> str:
+        self._graph("POST", "/users/%s/revokeSignInSessions" % urllib.parse.quote(user, safe=""))
+        return "Sessions revoked."
+
+    def signin_logs(self, since_iso: str = "", top: int = 50) -> list[dict]:
+        params = {"$top": str(max(1, min(int(top or 50), 100)))}
+        if since_iso:
+            params["$filter"] = "createdDateTime ge " + since_iso
+        try:
+            r = self._graph("GET", "/auditLogs/signIns", params=params)
+        except TeamError as exc:
+            if "permission" in str(exc).lower():
+                raise TeamError("Microsoft refused the sign-in log API. The tenant needs an Entra ID P1 or P2 licence, and the app needs AuditLog.Read.All with admin consent.") from exc
+            raise
+        try:
+            return r.json().get("value") or []
+        except Exception:
+            return []
+
+
 class WorkspaceClient:
     """Read a Google Workspace mailbox with a service account and domain-wide delegation."""
 
@@ -143,8 +191,9 @@ class WorkspaceClient:
         self.timeout = timeout
         self._token = ""
         self._expires = 0.0
+        self._tokens: dict = {}
 
-    def _assertion(self) -> str:
+    def _assertion(self, scope: str = "") -> str:
         from cryptography.hazmat.primitives import hashes, serialization
         from cryptography.hazmat.primitives.asymmetric import padding
 
@@ -152,7 +201,7 @@ class WorkspaceClient:
         now = int(time.time())
         claims = {
             "iss": self.client_email,
-            "scope": GOOGLE_SCOPE,
+            "scope": scope or GOOGLE_SCOPE,
             "aud": GOOGLE_TOKEN_URL,
             "iat": now,
             "exp": now + 3600,
@@ -167,18 +216,22 @@ class WorkspaceClient:
             raise TeamError("The service account private key could not be read. Paste the full JSON key file again.") from exc
         return signing_input + "." + _b64url(signature)
 
-    def _access_token(self) -> str:
-        if self._token and self._expires > time.time() + 60:
+    def _access_token(self, scope: str = "", sub: str | None = None) -> str:
+        scope = scope or GOOGLE_SCOPE
+        if scope == GOOGLE_SCOPE and sub is None and self._token and self._expires > time.time() + 60:
             return self._token
+        cached = self._tokens.get((scope, sub))
+        if cached and cached[1] > time.time() + 60:
+            return cached[0]
         try:
             r = self.http.post(GOOGLE_TOKEN_URL, data={
                 "grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer",
-                "assertion": self._assertion(),
+                "assertion": self._assertion_for(scope, sub),
             }, timeout=self.timeout)
         except Exception as exc:
             raise TeamError("Could not reach Google sign-in. Check the internet connection and try again.") from exc
         if r.status_code != 200:
-            raise TeamError("Google refused the sign-in. Check domain-wide delegation for the service account and its client ID.")
+            raise TeamError("Google refused the sign-in. Check domain-wide delegation for the service account client ID and the scopes the admin allowed.")
         try:
             data = r.json()
         except Exception:
@@ -186,12 +239,76 @@ class WorkspaceClient:
         token = str(data.get("access_token") or "")
         if not token:
             raise TeamError("Google did not send a sign-in token. Try again.")
-        self._token = token
-        self._expires = time.time() + int(data.get("expires_in") or 3600)
+        if scope == GOOGLE_SCOPE and sub is None:
+            self._token = token
+            self._expires = time.time() + int(data.get("expires_in") or 3600)
+        self._tokens[(scope, sub)] = (token, time.time() + int(data.get("expires_in") or 3600))
         return token
 
-    def _headers(self) -> dict:
-        return {"Authorization": "Bearer " + self._access_token(), "Accept": "application/json"}
+    def _assertion_for(self, scope: str, sub: str | None = None) -> str:
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import padding
+
+        header = {"alg": "RS256", "typ": "JWT"}
+        now = int(time.time())
+        claims = {
+            "iss": self.client_email, "scope": scope, "aud": GOOGLE_TOKEN_URL,
+            "iat": now, "exp": now + 3600, "sub": sub or self.admin_email,
+        }
+        signing_input = (_b64url(json.dumps(header, separators=(",", ":")).encode("utf-8")) + "." +
+                         _b64url(json.dumps(claims, separators=(",", ":")).encode("utf-8")))
+        try:
+            key = serialization.load_pem_private_key(self.private_key.encode("utf-8"), password=None)
+            signature = key.sign(signing_input.encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
+        except Exception as exc:
+            raise TeamError("The service account private key could not be read. Paste the full JSON key file again.") from exc
+        return signing_input + "." + _b64url(signature)
+
+    def _headers(self, scope: str = "", extra_accept: str = "") -> dict:
+        return {"Authorization": "Bearer " + self._access_token(scope), "Accept": extra_accept or "application/json"}
+
+    def _g(self, method: str, url: str, body=None, params=None, scope: str = "") -> object:
+        try:
+            r = self.http.request(method, url, headers=self._headers(scope), json=body, params=params, timeout=self.timeout)
+        except Exception as exc:
+            raise TeamError("Could not reach Google Workspace. Check the internet connection and try again.") from exc
+        if r.status_code == 403:
+            raise TeamError("Google refused the action. The Workspace admin must allow this scope for the service account client ID: %s." % (scope or GOOGLE_SCOPE))
+        if r.status_code == 401:
+            raise TeamError("Google refused the sign-in for this action. Check the service account key and domain-wide delegation.")
+        if r.status_code >= 400:
+            raise TeamError("Google refused the action (error %s)." % r.status_code)
+        return r
+
+    def quarantine_message(self, message_id: str, mailbox: str = "") -> str:
+        mb = mailbox or self.mailbox
+        url = GMAIL_API + "/" + urllib.parse.quote(mb, safe="") + "/messages/" + urllib.parse.quote(str(message_id), safe="") + "/modify"
+        self._g("POST", url, {"addLabelIds": ["SPAM"], "removeLabelIds": ["INBOX"]},
+                scope="https://www.googleapis.com/auth/gmail.modify")
+        return "Moved to Spam."
+
+    def block_sender(self, sender: str) -> str:
+        url = GMAIL_API + "/" + urllib.parse.quote(self.admin_email, safe="") + "/settings/filters"
+        self._g("POST", url, {"criteria": {"from": sender}, "action": {"addLabelIds": ["SPAM"]}},
+                scope="https://www.googleapis.com/auth/gmail.settings.basic")
+        return "Gmail filter added for the company."
+
+    def disable_account(self, user: str) -> str:
+        url = "https://admin.googleapis.com/admin/directory/v1/users/" + urllib.parse.quote(user, safe="")
+        self._g("PATCH", url, {"suspended": True}, scope="https://www.googleapis.com/auth/admin.directory.user")
+        return "Account suspended."
+
+    def revoke_sessions(self, user: str) -> str:
+        raise TeamError("Google Workspace has no API call to sign out all sessions in this setup. Suspend the user or reset the password in the Admin console.")
+
+    def login_activities(self, limit: int = 50) -> list[dict]:
+        url = "https://admin.googleapis.com/admin/reports/v1/activity/users/all/applications/login"
+        r = self._g("GET", url, params={"maxResults": str(max(1, min(int(limit or 50), 100)))},
+                    scope="https://www.googleapis.com/auth/admin.reports.audit.readonly")
+        try:
+            return r.json().get("items") or []
+        except Exception:
+            return []
 
     def list_ids(self, scope: str = "unread", limit: int = 20) -> list[str]:
         url = GMAIL_API + "/" + urllib.parse.quote(self.mailbox, safe="") + "/messages"

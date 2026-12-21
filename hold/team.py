@@ -90,6 +90,25 @@ CREATE TABLE IF NOT EXISTS org_actions (
     target TEXT DEFAULT '', params TEXT DEFAULT '{}', status TEXT DEFAULT 'queued', requested_by TEXT DEFAULT '',
     created_at TEXT NOT NULL, dispatched_at TEXT DEFAULT '', done_at TEXT DEFAULT '', result TEXT DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS org_desk (
+    org_id TEXT PRIMARY KEY, dry_run INTEGER DEFAULT 1, on_call_email TEXT DEFAULT '',
+    escalation_minutes INTEGER DEFAULT 15, digest_hour INTEGER DEFAULT 8, leak_terms TEXT DEFAULT '',
+    github_token TEXT DEFAULT '', updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS org_vulns (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, ext_id TEXT NOT NULL, host TEXT DEFAULT '',
+    cve TEXT DEFAULT '', package TEXT DEFAULT '', version TEXT DEFAULT '', severity TEXT DEFAULT 'medium',
+    status TEXT DEFAULT 'open', detected_at TEXT DEFAULT '', updated_at TEXT NOT NULL, UNIQUE(org_id, ext_id)
+);
+CREATE TABLE IF NOT EXISTS org_leaks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, term TEXT NOT NULL, repo TEXT DEFAULT '',
+    path TEXT DEFAULT '', url TEXT DEFAULT '', excerpt TEXT DEFAULT '', status TEXT DEFAULT 'new',
+    case_ref TEXT DEFAULT '', found_at TEXT NOT NULL, UNIQUE(org_id, term, repo, path)
+);
+CREATE TABLE IF NOT EXISTS org_digests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, day TEXT NOT NULL, summary TEXT DEFAULT '{}',
+    delivery TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(org_id, day)
+);
 """
 
 PG_SCHEMA = [
@@ -141,6 +160,21 @@ PG_SCHEMA = [
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, case_ref TEXT DEFAULT '', action TEXT NOT NULL,
         target TEXT DEFAULT '', params TEXT DEFAULT '{}', status TEXT DEFAULT 'queued', requested_by TEXT DEFAULT '',
         created_at TEXT NOT NULL, dispatched_at TEXT DEFAULT '', done_at TEXT DEFAULT '', result TEXT DEFAULT '')""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_desk (
+        org_id TEXT PRIMARY KEY, dry_run INTEGER DEFAULT 1, on_call_email TEXT DEFAULT '',
+        escalation_minutes INTEGER DEFAULT 15, digest_hour INTEGER DEFAULT 8, leak_terms TEXT DEFAULT '',
+        github_token TEXT DEFAULT '', updated_at TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_vulns (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, ext_id TEXT NOT NULL, host TEXT DEFAULT '',
+        cve TEXT DEFAULT '', package TEXT DEFAULT '', version TEXT DEFAULT '', severity TEXT DEFAULT 'medium',
+        status TEXT DEFAULT 'open', detected_at TEXT DEFAULT '', updated_at TEXT NOT NULL, UNIQUE(org_id, ext_id))""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_leaks (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, term TEXT NOT NULL, repo TEXT DEFAULT '',
+        path TEXT DEFAULT '', url TEXT DEFAULT '', excerpt TEXT DEFAULT '', status TEXT DEFAULT 'new',
+        case_ref TEXT DEFAULT '', found_at TEXT NOT NULL, UNIQUE(org_id, term, repo, path))""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_digests (
+        id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, day TEXT NOT NULL, summary TEXT DEFAULT '{}',
+        delivery TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(org_id, day))""",
 ]
 
 
@@ -163,7 +197,7 @@ def _hash_pw(password: str, salt: bytes) -> bytes:
 
 
 _TEAM_TABLE_RE = re.compile(
-    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers|org_cases|org_case_events|org_agents|org_actions)\b",
+    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers|org_cases|org_case_events|org_agents|org_actions|org_desk|org_vulns|org_leaks|org_digests)\b",
     re.I,
 )
 
@@ -175,10 +209,13 @@ def _app_sql(sql: str) -> str:
 SEVERITIES = ("critical", "high", "medium", "low")
 SEV_RANK = {"low": 1, "medium": 2, "high": 3, "critical": 4}
 CASE_STATUSES = ("new", "triaged", "contained", "closed")
-CASE_SOURCES = ("mail", "phone", "server", "signin", "network", "agent", "manual")
+CASE_SOURCES = ("mail", "phone", "server", "signin", "network", "agent", "leak", "manual")
 ENTITY_KEYS = ("users", "hosts", "ips", "senders", "domains", "phones")
 DUE_HOURS = {"critical": 4, "high": 24, "medium": 72, "low": 168}
-EDGE_ACTIONS = ("block_ip", "kill_process", "disable_user", "quarantine_mail", "block_sender", "isolate_host")
+EDGE_ACTIONS = ("block_ip", "kill_process", "disable_user", "isolate_host")
+CLOUD_ACTIONS = ("quarantine_mail", "block_sender", "disable_account", "revoke_sessions")
+ALL_ACTIONS = EDGE_ACTIONS + CLOUD_ACTIONS
+APPROVAL_ACTIONS = ("block_sender", "disable_account", "revoke_sessions", "isolate_host")
 
 
 def normalize_entities(raw) -> dict:
@@ -677,6 +714,33 @@ class Team:
             "client_email": str(acct.get("client_email")).strip(), "private_key": private_key,
             "admin_email": admin_email, "mailbox": mailbox, "scope": scope,
         })
+
+    def add_signin_watch(self, actor: dict, provider: str, cfg: dict, label: str = "") -> dict:
+        """Watch Entra ID or Google Workspace sign-in logs with the same app credentials as mail."""
+        self.require_write(actor)
+        provider = (provider or "").strip().lower()
+        cfg = dict(cfg or {})
+        if provider == "microsoft":
+            for k in ("tenant_id", "client_id", "client_secret"):
+                if not str(cfg.get(k) or "").strip():
+                    raise TeamError("Microsoft sign-in watch needs the tenant ID, client ID and client secret.")
+            cfg.setdefault("mailbox", "signin@noreply.local")
+            return self._add_watch(actor, "entra_signin", label or "Microsoft sign-in", cfg)
+        if provider == "workspace":
+            if not str(cfg.get("client_email") or "").strip() or "BEGIN PRIVATE KEY" not in str(cfg.get("private_key") or ""):
+                raise TeamError("Google sign-in watch needs the service account key.")
+            if "@" not in str(cfg.get("admin_email") or ""):
+                raise TeamError("Google sign-in watch needs the Workspace admin email.")
+            cfg.setdefault("mailbox", cfg.get("admin_email"))
+            return self._add_watch(actor, "workspace_audit", label or "Google sign-in", cfg)
+        raise TeamError("Choose Microsoft 365 or Google Workspace for the sign-in watch.")
+
+    def add_lookalike_watch(self, actor: dict, domain: str, label: str = "") -> dict:
+        self.require_write(actor)
+        domain = (domain or "").strip().lower()
+        if not re.match(r"^[a-z0-9.-]+\.[a-z]{2,}$", domain):
+            raise TeamError("Type a valid domain, such as clinic.com.")
+        return self._add_watch(actor, "lookalike", label or domain, {"domain": domain})
 
     def _add_watch(self, actor: dict, kind: str, label: str, cfg: dict) -> dict:
         usage = self.usage(actor["org_id"])
@@ -1309,18 +1373,80 @@ class Team:
     def seccase_add_action(self, actor: dict | None, org_id: str, ref: str, action: str, target: str = "",
                            params: dict | None = None) -> dict:
         action = (action or "").strip().lower()
-        if action not in EDGE_ACTIONS:
+        if action not in ALL_ACTIONS:
             raise TeamError("Unknown response action.")
         row = self._case_row(org_id, ref)
         who = (actor or {}).get("email", "") or "system"
+        channel = "cloud" if action in CLOUD_ACTIONS else "edge"
+        data = dict(params or {})
+        data["channel"] = channel
+        needs = action in APPROVAL_ACTIONS
+        status = "pending_approval" if needs else "queued"
         aid = self._insert(
             "INSERT INTO org_actions (org_id, case_ref, action, target, params, status, requested_by, created_at) "
             "VALUES (?,?,?,?,?,?,?,?)",
-            (org_id, row["ref"], action, (target or "").strip()[:200], json.dumps(params or {}, sort_keys=True)[:2000],
-             "queued", who[:200], _now()))
-        self._case_event(org_id, row["ref"], "action", "user", "Queued %s on %s." % (action, (target or "the company").strip()[:160]),
-                         {"action_id": aid, "action": action, "target": target or ""}, who)
+            (org_id, row["ref"], action, (target or "").strip()[:200], json.dumps(data, sort_keys=True)[:2000],
+             status, who[:200], _now()))
+        where = (target or "the company").strip()[:160]
+        if needs:
+            text = "Approval needed: %s on %s." % (action, where)
+        elif channel == "cloud":
+            text = "Running %s on %s." % (action, where)
+        else:
+            text = "Queued %s on %s." % (action, where)
+        self._case_event(org_id, row["ref"], "action", "user", text,
+                         {"action_id": aid, "action": action, "target": target or "", "status": status, "channel": channel}, who)
         return self._one("SELECT * FROM org_actions WHERE id=?", (aid,)) or {"id": aid}
+
+    def action_get(self, org_id: str, action_id: int) -> dict:
+        row = self._one("SELECT * FROM org_actions WHERE id=? AND org_id=?", (int(action_id), org_id))
+        if not row:
+            raise TeamError("Action not found.", 404)
+        try:
+            row["params_data"] = json.loads(row.get("params") or "{}")
+        except Exception:
+            row["params_data"] = {}
+        return row
+
+    def action_approve(self, actor: dict, action_id: int, approve: bool = True, reason: str = "") -> dict:
+        """Owner or admin approves or rejects a pending action. Returns the updated row."""
+        self.require_manage(actor)
+        row = self.action_get(actor["org_id"], action_id)
+        if row.get("status") != "pending_approval":
+            raise TeamError("This action is not waiting for approval.")
+        by = (actor.get("email") or "")[:200]
+        where = (row.get("target") or "the company")
+        if approve:
+            if row["action"] in EDGE_ACTIONS:
+                self._write("UPDATE org_actions SET status='queued', result=? WHERE id=? AND org_id=?",
+                            ("Approved by %s." % by, int(action_id), actor["org_id"]))
+            else:
+                self._write("UPDATE org_actions SET status='queued', result=? WHERE id=? AND org_id=?",
+                            ("Approved by %s." % by, int(action_id), actor["org_id"]))
+            self._case_event(actor["org_id"], row.get("case_ref") or "", "approval", "user",
+                             "Approved %s on %s." % (row["action"], where), {"action_id": int(action_id), "approved": True}, by)
+        else:
+            why = (reason or "No reason given").strip()[:300]
+            self._write("UPDATE org_actions SET status='rejected', done_at=?, result=? WHERE id=? AND org_id=?",
+                        (_now(), ("Rejected by %s: %s" % (by, why))[:1000], int(action_id), actor["org_id"]))
+            self._case_event(actor["org_id"], row.get("case_ref") or "", "approval", "user",
+                             "Rejected %s on %s: %s" % (row["action"], row.get("target") or "the company", why),
+                             {"action_id": int(action_id), "approved": False}, by)
+        return self.action_get(actor["org_id"], action_id)
+
+    def action_finish(self, org_id: str, action_id: int, ok: bool, result: str = "") -> dict:
+        """Record the result of a cloud action (or an Edge action executed after approval)."""
+        row = self.action_get(org_id, action_id)
+        now = _now()
+        self._write("UPDATE org_actions SET status=?, done_at=?, result=? WHERE id=? AND org_id=?",
+                    ("done" if ok else "failed", now, (result or "")[:1000], int(action_id), org_id))
+        if row.get("case_ref"):
+            self._case_event(org_id, row["case_ref"], "action_result", "server",
+                             "%s %s on %s. %s" % (row["action"], "done" if ok else "failed", row.get("target") or "company",
+                                                  (result or "")[:300]),
+                             {"action_id": int(action_id), "action": row["action"], "ok": bool(ok), "result": (result or "")[:400]},
+                             "hold")
+        return self.action_get(org_id, action_id)
 
     def seccase_export(self, org_id: str, **filters) -> list[dict]:
         rows = self.seccase_list(org_id, limit=100000, offset=0, **filters)
@@ -1362,6 +1488,8 @@ class Team:
         rows = self._all("SELECT * FROM org_actions WHERE org_id=? AND status='queued' ORDER BY id LIMIT 50", (org_id,))
         out = []
         for r in rows:
+            if r.get("action") not in EDGE_ACTIONS:
+                continue
             row_target = (r.get("target") or "").strip().lower()
             if row_target and target and row_target != target:
                 continue
@@ -1388,6 +1516,375 @@ class Team:
                              {"action_id": int(action_id), "action": row["action"], "ok": bool(ok), "result": (result or "")[:400]},
                              "edge")
         return self._one("SELECT * FROM org_actions WHERE id=?", (int(action_id),)) or row
+
+    # ------------------------------------------------------------ security desk extras
+    def desk_settings(self, org_id: str) -> dict:
+        row = self._one("SELECT * FROM org_desk WHERE org_id=?", (org_id,)) or {}
+        token = ""
+        if row.get("github_token"):
+            try:
+                token = self._decrypt_config(row["github_token"]).get("token", "")
+            except Exception:
+                token = ""
+        return {
+            "org_id": org_id,
+            "dry_run": True if not row else bool(int(row.get("dry_run") if row.get("dry_run") is not None else 1)),
+            "on_call_email": row.get("on_call_email", "") or "",
+            "escalation_minutes": int(row.get("escalation_minutes") or 15),
+            "digest_hour": int(row.get("digest_hour") if row.get("digest_hour") is not None else 8),
+            "leak_terms": row.get("leak_terms", "") or "",
+            "github_token_set": bool(token),
+            "github_token": token,
+            "updated_at": row.get("updated_at", "") or "",
+        }
+
+    def desk_update(self, actor: dict, dry_run=None, on_call_email: str | None = None,
+                    escalation_minutes=None, digest_hour=None, leak_terms: str | None = None,
+                    github_token: str | None = None) -> dict:
+        self.require_write(actor)
+        org_id = actor["org_id"]
+        cur = self.desk_settings(org_id)
+        if dry_run is not None:
+            cur["dry_run"] = bool(dry_run)
+        if on_call_email is not None:
+            email = (on_call_email or "").strip()[:200]
+            if email and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
+                raise TeamError("Type a valid on-call email address.")
+            cur["on_call_email"] = email
+        if escalation_minutes is not None:
+            try:
+                mins = int(escalation_minutes)
+            except (TypeError, ValueError):
+                raise TeamError("Escalation delay must be a number of minutes.")
+            if mins < 1 or mins > 1440:
+                raise TeamError("Escalation delay must be between 1 and 1440 minutes.")
+            cur["escalation_minutes"] = mins
+        if digest_hour is not None:
+            try:
+                hr = int(digest_hour)
+            except (TypeError, ValueError):
+                raise TeamError("Digest hour must be a number from 0 to 23.")
+            if hr < 0 or hr > 23:
+                raise TeamError("Digest hour must be a number from 0 to 23.")
+            cur["digest_hour"] = hr
+        if leak_terms is not None:
+            terms = [t.strip().lower() for t in re.split(r"[,\n]", leak_terms or "") if t.strip()]
+            cur["leak_terms"] = ", ".join(dict.fromkeys(terms))[:1000]
+        token = cur.get("github_token", "")
+        if github_token is not None and (github_token or "").strip():
+            token = (github_token or "").strip()
+        enc = self._encrypt_config({"token": token}) if token else ""
+        now = _now()
+        exists = self._one("SELECT org_id FROM org_desk WHERE org_id=?", (org_id,))
+        vals = (1 if cur["dry_run"] else 0, cur["on_call_email"], cur["escalation_minutes"], cur["digest_hour"],
+                cur["leak_terms"], enc, now)
+        if exists:
+            self._write("UPDATE org_desk SET dry_run=?, on_call_email=?, escalation_minutes=?, digest_hour=?, leak_terms=?, github_token=?, updated_at=? WHERE org_id=?",
+                        vals + (org_id,))
+        else:
+            self._write("INSERT INTO org_desk (dry_run, on_call_email, escalation_minutes, digest_hour, leak_terms, github_token, updated_at, org_id) VALUES (?,?,?,?,?,?,?,?)",
+                        vals + (org_id,))
+        return self.desk_settings(org_id)
+
+    def vulns_upsert(self, org_id: str, rows: list[dict]) -> int:
+        if not self.get_org(org_id):
+            raise TeamError("Workspace not found.", 404)
+        now = _now()
+        n = 0
+        for item in (rows or [])[:500]:
+            if not isinstance(item, dict):
+                continue
+            host = str(item.get("host") or item.get("hostname") or "").strip().lower()[:200]
+            cve = str(item.get("cve") or "").strip().upper()[:60]
+            pkg = str(item.get("package") or "").strip()[:200]
+            ver = str(item.get("version") or "").strip()[:120]
+            if not host or not (cve or pkg):
+                continue
+            sev = str(item.get("severity") or "medium").strip().lower()
+            if sev not in SEVERITIES:
+                sev = "medium"
+            status = str(item.get("status") or "open").strip().lower()[:30]
+            detected = str(item.get("detected_at") or now).strip()[:40]
+            ext = str(item.get("ext_id") or ("%s|%s|%s|%s" % (host, cve, pkg, ver)))[:300]
+            old = self._one("SELECT id FROM org_vulns WHERE org_id=? AND ext_id=?", (org_id, ext))
+            if old:
+                self._write("UPDATE org_vulns SET host=?, cve=?, package=?, version=?, severity=?, status=?, detected_at=?, updated_at=? WHERE id=? AND org_id=?",
+                            (host, cve, pkg, ver, sev, status, detected, now, old["id"], org_id))
+            else:
+                self._write("INSERT INTO org_vulns (org_id, ext_id, host, cve, package, version, severity, status, detected_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                            (org_id, ext, host, cve, pkg, ver, sev, status, detected, now))
+                n += 1
+        return n
+
+    def _vuln_where(self, org_id: str, severity: str = "", q: str = "", status: str = "") -> tuple[str, list]:
+        where = ["org_id=?"]
+        params: list = [org_id]
+        if severity in SEVERITIES:
+            where.append("severity=?")
+            params.append(severity)
+        if status:
+            where.append("status=?")
+            params.append(status)
+        if q:
+            like = "%" + q.strip()[:80] + "%"
+            where.append("(host LIKE ? OR cve LIKE ? OR package LIKE ? OR version LIKE ?)")
+            params.extend([like, like, like, like])
+        return " AND ".join(where), params
+
+    def vulns_list(self, org_id: str, limit: int = 50, offset: int = 0, severity: str = "", q: str = "",
+                   status: str = "") -> list[dict]:
+        where, params = self._vuln_where(org_id, severity, q, status)
+        return self._all(
+            "SELECT * FROM org_vulns WHERE %s ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, updated_at DESC LIMIT ? OFFSET ?" % where,
+            tuple(params) + (int(limit), max(0, int(offset or 0))))
+
+    def vulns_count(self, org_id: str, severity: str = "", q: str = "", status: str = "") -> int:
+        where, params = self._vuln_where(org_id, severity, q, status)
+        row = self._one("SELECT COUNT(*) AS n FROM org_vulns WHERE %s" % where, tuple(params))
+        return int(row["n"]) if row else 0
+
+    def vulns_counts(self, org_id: str) -> dict:
+        row = self._one("SELECT " + ", ".join("SUM(CASE WHEN severity='%s' THEN 1 ELSE 0 END) AS %s_n" % (s, s) for s in SEVERITIES) +
+                        " FROM org_vulns WHERE org_id=?", (org_id,)) or {}
+        out = {s: int(row.get(s + "_n") or 0) for s in SEVERITIES}
+        out["all"] = sum(out.values())
+        return out
+
+    def leaks_upsert(self, org_id: str, hits: list[dict]) -> list[dict]:
+        now = _now()
+        new: list[dict] = []
+        for h in (hits or [])[:100]:
+            term = str(h.get("term") or "").strip().lower()[:200]
+            repo = str(h.get("repo") or "").strip()[:200]
+            path = str(h.get("path") or "").strip()[:300]
+            if not term or not repo:
+                continue
+            old = self._one("SELECT id FROM org_leaks WHERE org_id=? AND term=? AND repo=? AND path=?", (org_id, term, repo, path))
+            if old:
+                continue
+            lid = self._insert("INSERT INTO org_leaks (org_id, term, repo, path, url, excerpt, status, found_at) VALUES (?,?,?,?,?,?,?,?)",
+                               (org_id, term, repo, path, str(h.get("url") or "")[:300], str(h.get("excerpt") or "")[:500], "new", now))
+            new.append({"id": lid, "term": term, "repo": repo, "path": path})
+        return new
+
+    def leaks_list(self, org_id: str, limit: int = 30, offset: int = 0, status: str = "") -> list[dict]:
+        where = "org_id=?" + (" AND status=?" if status in ("new", "confirmed", "dismissed") else "")
+        params: list = [org_id] + ([status] if status in ("new", "confirmed", "dismissed") else [])
+        return self._all("SELECT * FROM org_leaks WHERE %s ORDER BY id DESC LIMIT ? OFFSET ?" % where,
+                         tuple(params) + (int(limit), max(0, int(offset or 0))))
+
+    def leaks_count(self, org_id: str, status: str = "") -> int:
+        where = "org_id=?" + (" AND status=?" if status in ("new", "confirmed", "dismissed") else "")
+        params: list = [org_id] + ([status] if status in ("new", "confirmed", "dismissed") else [])
+        row = self._one("SELECT COUNT(*) AS n FROM org_leaks WHERE %s" % where, tuple(params))
+        return int(row["n"]) if row else 0
+
+    def leaks_counts(self, org_id: str) -> dict:
+        row = self._one("SELECT SUM(CASE WHEN status='new' THEN 1 ELSE 0 END) AS new_n, SUM(CASE WHEN status='confirmed' THEN 1 ELSE 0 END) AS confirmed_n, SUM(CASE WHEN status='dismissed' THEN 1 ELSE 0 END) AS dismissed_n FROM org_leaks WHERE org_id=?", (org_id,)) or {}
+        out = {k: int(row.get(k + "_n") or 0) for k in ("new", "confirmed", "dismissed")}
+        out["all"] = sum(out.values())
+        return out
+
+    def leak_confirm(self, actor: dict, leak_id: int) -> dict:
+        self.require_write(actor)
+        org_id = actor["org_id"]
+        row = self._one("SELECT * FROM org_leaks WHERE id=? AND org_id=?", (int(leak_id), org_id))
+        if not row:
+            raise TeamError("Leak hit not found.", 404)
+        if row.get("status") != "new":
+            raise TeamError("This hit has already been reviewed.")
+        url = row.get("url") or ""
+        term = (row.get("term") or "").strip().lower()
+        dom = term if re.match(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", term) else ""
+        ents = {"domains": [dom] if dom else [], "senders": [term] if "@" in term else []}
+        made = self.seccase_open_or_update(org_id, "Public code leak: %s in %s" % (row["term"], row["repo"]),
+                                           "high", "leak", ents,
+                                           "A public code search found %s in %s %s. Check by hand before you alert staff." % (row["term"], row["repo"], row.get("path") or ""),
+                                           {"leak_id": int(leak_id), "url": url}, actor.get("email", ""), "", 0)
+        self._write("UPDATE org_leaks SET status='confirmed', case_ref=? WHERE id=? AND org_id=?", (made["ref"], int(leak_id), org_id))
+        self._case_event(org_id, made["ref"], "evidence", "leak", "Leak Watch hit confirmed by %s. %s" % (actor.get("email", ""), url),
+                         {"leak_id": int(leak_id)}, actor.get("email", ""))
+        return {"leak_id": int(leak_id), "case_ref": made["ref"], "created": made.get("created")}
+
+    def leak_dismiss(self, actor: dict, leak_id: int) -> dict:
+        self.require_write(actor)
+        org_id = actor["org_id"]
+        row = self._one("SELECT * FROM org_leaks WHERE id=? AND org_id=?", (int(leak_id), org_id))
+        if not row:
+            raise TeamError("Leak hit not found.", 404)
+        if row.get("status") != "new":
+            raise TeamError("This hit has already been reviewed.")
+        self._write("UPDATE org_leaks SET status='dismissed' WHERE id=? AND org_id=?", (int(leak_id), org_id))
+        return {"leak_id": int(leak_id), "status": "dismissed"}
+
+    def seccase_mark_fp(self, actor: dict, ref: str, note: str = "") -> dict:
+        self.require_write(actor)
+        org_id = actor["org_id"]
+        row = self._case_row(org_id, ref)
+        self.seccase_update(actor, ref, status="closed")
+        self._case_event(org_id, row["ref"], "false_positive", "user",
+                         "Marked as false positive. %s" % ((note or "").strip()[:500]), {}, actor.get("email", ""), "fp")
+        return self._case_row(org_id, ref)
+
+    def _parse_ts(self, text: str) -> float:
+        try:
+            import calendar
+            return float(calendar.timegm(time.strptime((text or "")[:19], "%Y-%m-%dT%H:%M:%S")))
+        except Exception:
+            return 0.0
+
+    def metrics(self, org_id: str) -> dict:
+        now_ts = time.time()
+        cases = self._all("SELECT * FROM org_cases WHERE org_id=?", (org_id,))
+        by_status = {s: 0 for s in CASE_STATUSES}
+        by_sev = {s: 0 for s in SEVERITIES}
+        by_source: dict = {}
+        overdue = unassigned = 0
+        close_hours: list[float] = []
+        for c in cases:
+            st = c.get("status") or "new"
+            sv = c.get("severity") or "medium"
+            by_status[st] = by_status.get(st, 0) + 1
+            by_sev[sv] = by_sev.get(sv, 0) + 1
+            by_source[c.get("source") or "manual"] = by_source.get(c.get("source") or "manual", 0) + 1
+            if st != "closed":
+                if not c.get("owner"):
+                    unassigned += 1
+                due = self._parse_ts(c.get("due_at") or "")
+                if due and due < now_ts:
+                    overdue += 1
+            elif c.get("closed_at"):
+                opened = self._parse_ts(c.get("created_at") or "")
+                closed = self._parse_ts(c.get("closed_at") or "")
+                if opened and closed >= opened:
+                    close_hours.append((closed - opened) / 3600.0)
+        fp_row = self._one("SELECT COUNT(DISTINCT ref) AS n FROM org_case_events WHERE org_id=? AND kind='false_positive'", (org_id,))
+        fp_n = int(fp_row["n"]) if fp_row else 0
+        closed_n = by_status.get("closed", 0)
+        alerts_row = self._one("SELECT COUNT(*) AS n, SUM(CASE WHEN delivery!='' THEN 1 ELSE 0 END) AS delivered FROM org_alerts WHERE org_id=?", (org_id,)) or {}
+        actions_row = self._one("SELECT COUNT(*) AS n, SUM(CASE WHEN status='pending_approval' THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status='done' THEN 1 ELSE 0 END) AS done, SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed, SUM(CASE WHEN status='rejected' THEN 1 ELSE 0 END) AS rejected FROM org_actions WHERE org_id=?", (org_id,)) or {}
+        digest = self._one("SELECT * FROM org_digests WHERE org_id=? ORDER BY day DESC LIMIT 1", (org_id,)) or {}
+        try:
+            dsum = json.loads(digest.get("summary") or "{}")
+        except Exception:
+            dsum = {}
+        return {
+            "total": len(cases), "open": by_status.get("new", 0) + by_status.get("triaged", 0) + by_status.get("contained", 0),
+            "closed": closed_n, "by_status": by_status, "by_severity": by_sev, "by_source": by_source,
+            "overdue": overdue, "unassigned": unassigned, "false_positive": fp_n,
+            "false_positive_rate": round(100.0 * fp_n / closed_n, 1) if closed_n else 0.0,
+            "mean_close_hours": round(sum(close_hours) / len(close_hours), 1) if close_hours else None,
+            "alerts_total": int(alerts_row.get("n") or 0), "alerts_delivered": int(alerts_row.get("delivered") or 0),
+            "actions_total": int(actions_row.get("n") or 0), "pending_approval": int(actions_row.get("pending") or 0),
+            "actions_done": int(actions_row.get("done") or 0), "actions_failed": int(actions_row.get("failed") or 0),
+            "actions_rejected": int(actions_row.get("rejected") or 0),
+            "leaks_new": self.leaks_count(org_id, "new"), "vulns": self.vulns_counts(org_id),
+            "last_digest": {"day": digest.get("day", ""), "created_at": digest.get("created_at", ""),
+                            "delivery": digest.get("delivery", ""), **{k: v for k, v in dsum.items() if k not in ("low_medium", "high_critical", "text")}},
+        }
+
+    def digest_make(self, org_id: str, day: str | None = None, force: bool = False) -> dict | None:
+        """Store one daily digest for the org. Returns None when today's digest already exists."""
+        day = day or _period()
+        if not force and self._one("SELECT id FROM org_digests WHERE org_id=? AND day=?", (org_id, day)):
+            return None
+        if force and self._one("SELECT id FROM org_digests WHERE org_id=? AND day=?", (org_id, day)):
+            self._write("DELETE FROM org_digests WHERE org_id=? AND day=?", (org_id, day))
+        cases = self._all("SELECT * FROM org_cases WHERE org_id=? AND status!='closed' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, updated_at DESC LIMIT 200", (org_id,))
+        low_med = [{"ref": c["ref"], "title": c["title"], "severity": c["severity"], "status": c["status"],
+                    "owner": c.get("owner") or ""} for c in cases if c.get("severity") in ("low", "medium")]
+        open_high = [{"ref": c["ref"], "title": c["title"], "severity": c["severity"], "owner": c.get("owner") or ""}
+                     for c in cases if c.get("severity") in ("high", "critical")]
+        counts = self.seccase_counts(org_id)
+        summary = {"open": counts["open_n"], "low_medium_open": len(low_med), "high_critical_open": len(open_high),
+                   "low_medium": low_med[:40], "high_critical": open_high[:20],
+                   "text": "Daily digest %s: %d open cases. %d high or critical. %d low or medium listed." % (day, counts["open_n"], len(open_high), len(low_med))}
+        self._write("INSERT INTO org_digests (org_id, day, summary, created_at) VALUES (?,?,?,?)",
+                    (org_id, day, json.dumps(summary)[:20000], _now()))
+        return summary
+
+    def digest_record_delivery(self, org_id: str, day: str, delivery: str) -> None:
+        self._write("UPDATE org_digests SET delivery=? WHERE org_id=? AND day=?", ((delivery or "")[:300], org_id, day))
+
+    def desk_escalate(self, org_id: str, settings: dict | None = None) -> list[dict]:
+        """Escalate open High and Critical cases with no owner after the delay."""
+        settings = settings or self.desk_settings(org_id)
+        org = self.get_org(org_id) or {}
+        mins = int(settings.get("escalation_minutes") or 15)
+        now_ts = time.time()
+        done: list[dict] = []
+        rows = self._all("SELECT * FROM org_cases WHERE org_id=? AND status!='closed' AND severity IN ('high','critical') AND (owner='' OR owner IS NULL)", (org_id,))
+        for c in rows:
+            opened = self._parse_ts(c.get("created_at") or "")
+            if not opened or now_ts - opened < mins * 60:
+                continue
+            if self._one("SELECT id FROM org_case_events WHERE org_id=? AND ref=? AND kind='escalation' AND ext_id='esc'", (org_id, c["ref"])):
+                continue
+            body = "Case %s (%s) has no owner after %d minutes. Open it and assign someone, or take the first action." % (c["ref"], c["title"], mins)
+            self._case_event(org_id, c["ref"], "escalation", "hold",
+                             "No owner after %d minutes. Escalated to on-call." % mins, {"to": settings.get("on_call_email", "")}, "hold", "esc")
+            self.add_alert(org_id, "", "escalation", c["severity"],
+                           ("Unclaimed %s case: %s" % (c["severity"], c["title"]))[:300], body, deliver=True)
+            to = settings.get("on_call_email", "")
+            if to and to != (org.get("alert_email") or ""):
+                try:
+                    mailer.send_alert_email({**org, "alert_email": to}, "Unclaimed %s case %s" % (c["severity"], c["ref"]), body)
+                except Exception:
+                    pass
+            done.append({"ref": c["ref"], "severity": c["severity"]})
+        return done
+
+    def digest_run(self, org_id: str, day: str | None = None) -> dict:
+        """Build and send today's digest for one workspace now."""
+        day = day or _period()
+        org = self.get_org(org_id) or {}
+        settings = self.desk_settings(org_id)
+        digest = self.digest_make(org_id, day, force=True) or {}
+        delivery = ""
+        to = settings.get("on_call_email") or org.get("alert_email") or ""
+        if to:
+            try:
+                res = mailer.send_alert_email({**org, "alert_email": to}, "Hold daily digest %s" % day, digest.get("text", ""))
+                delivery = "email sent" if res.get("sent") else "email skipped: %s" % res.get("skipped", "")
+            except Exception as exc:
+                delivery = "email failed: %s" % str(exc)[:120]
+        if org.get("webhook_url"):
+            w = self._send_webhook(org["webhook_url"], {"event": "hold.digest", "org_id": org_id, "day": day,
+                                                        **{k: v for k, v in digest.items() if k not in ("text", "low_medium", "high_critical")}})
+            delivery = (delivery + "; " if delivery else "") + w
+        self.digest_record_delivery(org_id, day, delivery)
+        return {"day": day, "delivery": delivery or "saved on the metrics page", "summary": digest}
+
+    def desk_tick(self, now_utc_hour: int | None = None, day: str | None = None) -> list[dict]:
+        """Run one scheduled pass: escalation and the daily digest for every workspace."""
+        if now_utc_hour is None:
+            now_utc_hour = time.gmtime().tm_hour
+        day = day or _period()
+        out: list[dict] = []
+        for org in self.list_orgs():
+            org_id = org["id"]
+            settings = self.desk_settings(org_id)
+            esc = self.desk_escalate(org_id, settings)
+            digest = None
+            if now_utc_hour >= int(settings.get("digest_hour", 8)):
+                digest = self.digest_make(org_id, day)
+                if digest:
+                    delivery = ""
+                    to = settings.get("on_call_email") or org.get("alert_email") or ""
+                    if to:
+                        try:
+                            res = mailer.send_alert_email({**org, "alert_email": to}, "Hold daily digest %s" % day, digest["text"])
+                            delivery = "email sent" if res.get("sent") else "email skipped: %s" % res.get("skipped", "")
+                        except Exception as exc:
+                            delivery = "email failed: %s" % str(exc)[:120]
+                    if org.get("webhook_url"):
+                        w = self._send_webhook(org["webhook_url"], {"event": "hold.digest", "org_id": org_id, "day": day,
+                                                                    **{k: v for k, v in digest.items() if k not in ("text", "low_medium", "high_critical")}})
+                        delivery = (delivery + "; " if delivery else "") + w
+                    self.digest_record_delivery(org_id, day, delivery)
+            if esc or digest:
+                out.append({"org_id": org_id, "escalated": esc, "digest": bool(digest)})
+        return out
 
     # ------------------------------------------------------------------ plans
     def request_upgrade(self, actor: dict, plan: str, note: str = "") -> int:
