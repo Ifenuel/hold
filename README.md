@@ -110,7 +110,7 @@ Server response actions run on the Edge host only. The bridge starts in dry-run 
 
 ## Workspace and API
 
-Open `/team` to create a workspace or sign in. A workspace has members and roles (owner, admin, analyst, viewer), shared suppliers, cases, API keys, watches and alerts. Settings, audit log and encrypted backup are at `/team/settings` and `/team/audit`.
+Open `/team` to create a workspace or sign in. A workspace has members and roles (owner, admin, analyst, viewer), shared suppliers, cases, API keys, watches and alerts. Settings, the audit log and backups are at `/team/settings` and `/team/audit`. You can download a backup as a readable PDF report that lists what is inside it. Passwords and secret keys are never shown in that report. The encrypted restore file stays in Hold. The audit log exports as a PDF report or a CSV file.
 
 The team API uses an `X-API-Key` header. A workspace key starts with `hld_`.
 
