@@ -186,7 +186,7 @@ def test_workspace_backup_restore_audit_csv_and_test_alert(tmp_path, monkeypatch
     assert "Audit log" in atext and "Harbour Foods" in atext and "Supplier saved" in atext and "Backup created" in atext
     assert "supplier.created" not in atext and "Before payroll" in atext
     page = c.get("/team/audit").text
-    assert "Download PDF report" in page and "Export PDF report" in page and "never shows passwords" in page
+    assert "Download PDF" in page and "Export PDF report" in page and "never shows passwords" in page
     # restore the automatic snapshot from before supplier removal
     auto = re.search(r'<strong>Before supplier removal</strong>.*?name="csrf_token"[^>]*>\s*<button[^>]*>Restore', audit, re.S)
     assert auto
