@@ -115,10 +115,13 @@ Open `/team` to create a workspace or sign in. A team gets one workspace with:
 - Members and roles: owner, admin, analyst and viewer.
 - Shared suppliers, a shared case list, API keys, webhook alerts, mailbox watches and domain watches.
 - **Settings, audit log and backup:** `/team/settings` explains the optional webhook add-on (where to get a Slack, Teams or Discord webhook URL, or your own receiver) and has a Send test alert button. Owners and admins get an Audit & backup page at `/team/audit` with filters, CSV export, encrypted workspace snapshots and restore. Hold saves a safety snapshot before a supplier removal, member removal, watch removal or settings change. The audit trail is hash-chained and also feeds the Sigma insider rules.
+- **Cases:** `/team/cases` is the security desk queue for mail, phone, server and sign-in findings. Each case has a reference like `SC-20261221-8F3A`, a severity, a status (new, triaged, contained, closed), an owner, a due time and one timeline. A new finding joins an open case when it shares a host, user, IP, sender, domain or phone number. The page has filters, search, a CSV export, an Edge sensor list and a form to open a case by hand. A case page shows the timeline, linked items, a note box, case settings and a response action form.
 - A workspace ID badge on the settings page for support.
 - A team API at `POST /api/v1/check` with an `X-API-Key` header. A workspace key starts with `hld_`; the deployment owner's master key also works for the public API. Optional fields `expected_account`, `expected_bank` and `expected_domain` compare payment details with what the caller expects. The response includes the verdict, score, findings, case ID, report JSON URL, evidence PDF URL and checks left.
 
 The public API also supports:
+
+- `POST /api/v1/edge/heartbeat`, `POST /api/v1/edge/findings`, `GET /api/v1/edge/actions` and `POST /api/v1/edge/actions/{id}/result` with a workspace `X-API-Key`. The Edge Bridge sends server findings, registers its host and pulls queued response actions. Findings carry an `external_id`; Hold drops a repeat of the same id.
 
 - `GET /api/cron/watch` with the cron secret: run active mailbox and domain watches.
 - `GET /healthz`: health check.
@@ -128,6 +131,23 @@ The public API also supports:
 - `GET /suppliers`, `POST /suppliers/add`, `POST /suppliers/{id}/delete`, `GET /suppliers/{id}/call-sheet.pdf`, `POST /suppliers/{id}/call-log`.
 
 Every form carries a one-time token in a cookie and a hidden field. A post without it gets a 403.
+
+### Hold Edge for server cover
+
+Hold Edge runs on a Linux host your company owns. It sends server findings to the case queue and runs queued response actions on that host. It talks to Hold Cloud over outbound HTTPS only.
+
+What the host needs: at least 4 CPU cores, 8 GB RAM and 50 GB free disk for up to 25 agents and 90 days of alerts (8 vCPU, 8 to 16 GB RAM and 100 GB for 26 to 50 agents; 8 vCPU, 16 GB and 200 GB for 51 to 100). The Wazuh agent uses about 35 MB of RAM on each server.
+
+Steps on the Edge host:
+
+1. Create an API key in the workspace at `/team/keys`.
+2. Copy the `edge/` folder to the host and run `sudo bash setup-edge.sh`. It checks the host size, installs the Wazuh central components with Wazuh's official installation assistant, asks for the workspace key and the Wazuh indexer admin password, then starts the Hold Bridge with Docker Compose. The bridge settings live in `edge/.env`; `edge/.env.example` lists every value.
+3. On each Linux server run `sudo bash install-agent.sh <edge-manager-ip> <agent-name>`. The agent installs, registers with the Edge host and starts.
+4. Open `/team/cases`. The server appears under Edge sensors, and alerts open or join cases.
+
+Response actions run on the Edge host only. The bridge allows `block_ip`, `kill_process` and `disable_user`, builds each command as a fixed argument list and never uses a shell. It starts in dry-run mode (`HOLD_EDGE_DRY_RUN=1`): it reports the command without running it. Set it to `0` after you test the host.
+
+The bridge pulls alerts from the Wazuh indexer, maps the rule level to Hold severity (12 and above critical, 8 to 11 high, 5 to 7 medium, lower low), reads the host name, user and IP, and sends one finding per alert. It keeps the last timestamp and sent ids in `data/state.json`, so a restart does not resend the same alerts.
 
 ### Self-hosted platform and endpoint agents
 
@@ -254,6 +274,7 @@ Hold is one check in a workflow, not a final legal finding. When money is on the
 - The Android Phone Guard reads SMS only after the user grants permission. It does not run on an iPhone, does not record live call audio and cannot listen to a call. On iPhone, use the `/ios` Home Screen app, `/message` page or CLI to check pasted words or an uploaded email. Apple does not let App Store or Home Screen apps read the SMS inbox, record calls or deep-scan the phone.
 - Sender location is an estimate. A VPN, proxy, mobile network, webmail provider or mail host can hide the real location.
 - The platform backend, Docker and Helm files are in active use; run the test commands in [platform/README.md](platform/README.md) and check the dashboard on your own server before blocking live mail. Wazuh, Velociraptor, Suricata, Zeek and OpenSearch parsing and ingest are tested with sample events; OpenSearch pull is mock-tested and no live OpenSearch cluster was used. The Android platform agent logic is unit-tested; check it on your own device before deploying.
+- Hold Edge needs a real Linux host with 8 GB RAM. The case queue, the Edge API, the bridge alert mapping and the action builder are tested in the automated suite with recorded alert shapes. The `setup-edge.sh` and `install-agent.sh` scripts are syntax-checked only; no live Wazuh host was used for this build. Treat the first install as a supervised test, keep dry-run on, and check each sensor and action on your own host. The bridge does not cover a server without the Wazuh agent, has no network sensor or mirror port capture, and does not include automatic mail quarantine or account disable in Microsoft 365 or Google Workspace yet. If the tenant does not have an Entra ID P1 or P2 licence, the Microsoft sign-in log API refuses access; free Entra keeps seven days of sign-ins. Company-wide sender blocks in Microsoft 365 need Exchange admin rights, and Google Workspace mail actions need Workspace admin approval once.
 
 ## Sources
 
