@@ -43,7 +43,7 @@
     <div class="sc-main">
       <div class="sc-top">
         <span class="sc-ref">LEAK #{{ l.id }}</span>
-        <span class="chip sc-st {{ 'new' if l.status == 'new' else 'closed' }}">{{ 'to review' if l.status == 'new' else l.status }}</span>
+        <span class="chip sc-st {{ 'new' if l.status == 'new' else 'closed' }}">{{ 'To review' if l.status == 'new' else l.status|capitalize }}</span>
         {% if l.case_ref %}<a class="chip sc-src" href="/team/cases/{{ l.case_ref }}">{{ l.case_ref }}</a>{% endif %}
       </div>
       <div class="sc-title">{{ l.term }} in {{ l.repo }}</div>

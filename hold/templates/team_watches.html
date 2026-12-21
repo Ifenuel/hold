@@ -133,11 +133,11 @@
     {% for w in watchers %}
     <div class="team-row">
       <div class="tr-main">
-        <div class="tr-title">{{ w.label }} <span class="chip">{{ w.kind }}</span>{% if w.last_status %}<span class="chip {{ 'OK' if w.last_status == 'ok' else ('CHECK' if w.last_status == 'limit' else 'HOLD') }}">{{ w.last_status }}</span>{% endif %}</div>
+        <div class="tr-title">{{ w.label }} <span class="chip">{{ w.kind_label or w.kind }}</span>{% if w.last_status %}<span class="chip {{ 'OK' if w.last_status == 'ok' else ('CHECK' if w.last_status == 'limit' else 'HOLD') }}">{{ w.status_label or w.last_status }}</span>{% endif %}</div>
         <div class="tr-sub">
           {% if w.kind == "domain" %}Domain: {{ w.config.domain }}{% elif w.kind == "microsoft" %}Microsoft 365: {{ w.config.mailbox }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "New unread mail" }}{% elif w.kind == "workspace" %}Google Workspace: {{ w.config.mailbox }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "New unread mail" }}{% else %}{{ w.config.username }} at {{ w.config.host }}:{{ w.config.port }} · {{ "All mail" if w.config.get("scope", "unread") == "all" else "Unread mail" }}{% endif %}
           {% if w.last_run %} · Last run {{ (w.last_run|string)[:16] }} UTC{% else %} · Not run yet{% endif %}
-          {% if w.last_message %} · {{ w.last_message }}{% endif %}
+          {% if w.last_message_display or w.last_message %} · {{ w.last_message_display or w.last_message }}{% endif %}
         </div>
       </div>
       <div class="tr-actions">

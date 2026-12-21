@@ -43,9 +43,9 @@
   <article class="sc-row sev-{{ v.severity }}">
     <div class="sc-main">
       <div class="sc-top">
-        <span class="chip sc-{{ v.severity }}">{{ v.severity }}</span>
+        <span class="chip sc-{{ v.severity }}">{{ v.severity|capitalize }}</span>
         <span class="sc-ref">{{ v.cve or 'No CVE' }}</span>
-        <span class="chip sc-src">{{ v.status }}</span>
+        <span class="chip sc-src">{{ v.status|capitalize }}</span>
       </div>
       <div class="sc-title">{{ v.package or 'Package' }} {{ v.version }}</div>
       <div class="sc-ents">

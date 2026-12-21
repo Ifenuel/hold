@@ -122,9 +122,9 @@
     <div class="sc-main">
       <div class="sc-top">
         <span class="sc-ref">{{ c.ref }}</span>
-        <span class="chip sc-{{ c.severity }}">{{ c.severity }}</span>
-        <span class="chip sc-st {{ c.status }}">{{ c.status }}</span>
-        <span class="chip sc-src">{{ c.source }}</span>
+        <span class="chip sc-{{ c.severity }}">{{ c.severity|capitalize }}</span>
+        <span class="chip sc-st {{ c.status }}">{{ c.status|capitalize }}</span>
+        <span class="chip sc-src">{{ c.source|capitalize }}</span>
       </div>
       <a class="sc-title" href="/team/cases/{{ c.ref }}">{{ c.title }}</a>
       {% if c.summary %}<p class="sc-sum">{{ c.summary }}</p>{% endif %}

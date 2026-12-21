@@ -6,9 +6,9 @@
     <div class="wph-eyebrow">Case {{ case.ref }}</div>
     <h1>{{ case.title }}</h1>
     <div class="sc-case-chips">
-      <span class="chip sc-{{ case.severity }}">{{ case.severity }}</span>
-      <span class="chip sc-st {{ case.status }}">{{ case.status }}</span>
-      <span class="chip sc-src">{{ case.source }}</span>
+      <span class="chip sc-{{ case.severity }}">{{ case.severity|capitalize }}</span>
+      <span class="chip sc-st {{ case.status }}">{{ case.status|capitalize }}</span>
+      <span class="chip sc-src">{{ case.source|capitalize }}</span>
       <span class="chip sc-src">{{ case.owner or 'Unassigned' }}</span>
       {% if case.due_at %}<span class="chip sc-src">Due {{ (case.due_at|string)[:16]|replace('T', ' ') }} UTC</span>{% endif %}
     </div>
@@ -120,7 +120,7 @@
 
     <section class="sc-card" aria-labelledby="act-h">
       <h2 id="act-h">Response action</h2>
-      <p class="sub">Pick one action. Server actions run on the Edge host. Mail and account actions run in Hold Cloud. Actions that change a company or account need owner or admin approval. Every action is logged.</p>
+      <p class="sub">Pick one action. Server actions run on the Edge host. Mail and account actions run in Hold Cloud. Actions that change a company or account need owner or admin approval. Pending actions show the exact effect before you approve. Every action is logged.</p>
       {% if desk.dry_run %}<p class="sc-help sc-dry">Dry run is on. Hold records what it would do and changes nothing until you turn dry run off in <a href="/team/desk">Desk setup</a>.</p>{% endif %}
       {% set pending = case.actions|selectattr('status', 'equalto', 'pending_approval')|list %}
       {% if pending and can_manage %}
@@ -128,7 +128,7 @@
         <div class="sc-block-title">Waiting for your approval</div>
         {% for a in pending %}
         <div class="sc-approve">
-          <div class="sc-approve-txt"><b>{{ a.action }}</b> on {{ a.target or 'company' }}{% if a.params and '"message_id"' in a.params %} · message id in record{% endif %}</div>
+          <div class="sc-approve-txt"><b>{{ a.action_label }}</b> on {{ a.target or 'company' }}{% if a.params and '"message_id"' in a.params %} · message id in record{% endif %}{% if a.effect %}<br><span class="muted">{{ a.effect }}</span>{% endif %}</div>
           <div class="sc-actions-row">
             <form method="post" action="/team/cases/{{ case.ref }}/action/{{ a.id }}/approve">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -185,7 +185,7 @@
         <div class="sc-block-title">Actions on this case</div>
         <div class="sc-kv">
           {% for a in case.actions %}
-          <div class="row"><span>{{ a.action }} · {{ a.target or 'company' }}</span><b>{{ a.status }}{% if a.result %} · {{ a.result[:90] }}{% endif %}</b></div>
+          <div class="row"><span>{{ a.action_label }} · {{ a.target or 'company' }}</span><b>{{ a.status_label }}{% if a.result %} · {{ a.result[:120] }}{% endif %}</b></div>
           {% endfor %}
         </div>
       </div>
