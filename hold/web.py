@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, mailer, domaincheck
 from .domainpdf import build_domain_pdf
+from .desk_pdf import ACTION_LABELS, build_audit_pdf, build_backup_pdf, describe_meta
 from .service import Hold, DailyLimitError
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
@@ -2062,6 +2063,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             for mk, mv in list((e.get("meta_data") or {}).items()):
                 if isinstance(mv, bool):
                     e["meta_data"][mk] = "yes" if mv else "no"
+            e["meta_text"] = describe_meta(e.get("meta_data") or {})
         sigma_alerts = [a for a in team.alerts(actor["org_id"], limit=50) if a.get("kind") == "sigma" and a.get("severity") == "HOLD"]
         return templates.TemplateResponse(request, "team_security.html",
                                           _team_ctx(request, actor, events=events, page=page, pages=pages,
@@ -2129,19 +2131,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return RedirectResponse("/team", status_code=303)
         if actor.get("role") not in ("owner", "admin"):
             return RedirectResponse("/team?err=" + quote_plus("Only owners and admins can open the audit log."), status_code=303)
-        labels = {
-            "org.created": "Workspace created", "auth.login": "Signed in", "auth.logout": "Signed out",
-            "member.added": "Team member added", "member.removed": "Team member removed",
-            "api_key.created": "API key created", "api_key.revoked": "API key revoked",
-            "supplier.created": "Supplier saved", "supplier.removed": "Supplier removed",
-            "supplier.call_logged": "Supplier call logged", "watch.created": "Watch added",
-            "watch.removed": "Watch removed", "watch.run": "Watch run",
-            "alerts.read": "Alert marked read", "alerts.read_all": "All alerts marked read",
-            "settings.updated": "Alert settings changed", "settings.test_alert": "Test alert sent",
-            "sender.trusted": "Sender marked legitimate", "case.feedback": "Case feedback saved",
-            "evidence.exported": "Case file exported",
-            "backup.created": "Backup created", "backup.restored": "Backup restored", "audit.exported": "Audit log exported",
-        }
+        labels = ACTION_LABELS
         action = (action or "").strip()[:40]
         q = (q or "").strip()[:100]
         total = team.events_count(actor["org_id"], action, q)
@@ -2154,10 +2144,12 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             for mk, mv in list((e.get("meta_data") or {}).items()):
                 if isinstance(mv, bool):
                     e["meta_data"][mk] = "yes" if mv else "no"
+            e["meta_text"] = describe_meta(e.get("meta_data") or {})
         backups = team.backup_list(actor["org_id"], 20)
         cats = [("", "All actions"), ("auth.", "Sign in and sign out"), ("member.", "Team members"),
                 ("supplier.", "Suppliers and calls"), ("watch.", "Watches"), ("alerts.", "Alerts"),
                 ("settings.", "Settings and tests"), ("api_key.", "API keys"), ("evidence.", "Case exports"),
+                ("case.", "Cases"), ("cases.", "Case list exports"), ("leak", "Leak Watch"), ("desk.", "Desk setup"),
                 ("backup.", "Backups"), ("sender.", "Trusted senders"), ("audit.", "Audit exports")]
         return templates.TemplateResponse(request, "team_audit.html",
                                           _team_ctx(request, actor, events=events, page=page, pages=pages,
@@ -2183,6 +2175,38 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         _audit(actor, "audit.exported", "audit CSV", {"rows": len(rows)}, request)
         return Response(buf.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="hold-audit-log.csv"', **SECURITY_HEADERS})
+
+    @app.get("/team/audit.pdf")
+    def team_audit_pdf(request: Request, q: str = "", action: str = ""):
+        actor = _team_actor(request)
+        if not actor:
+            return RedirectResponse("/team", status_code=303)
+        if actor.get("role") not in ("owner", "admin"):
+            return RedirectResponse("/team?err=" + quote_plus("Only owners and admins can export the audit log."), status_code=303)
+        action = (action or "").strip()[:40]
+        q = (q or "").strip()[:100]
+        rows = team.events(actor["org_id"], 100000, 0, action, q)
+        for e in rows:
+            for mk, mv in list((e.get("meta_data") or {}).items()):
+                if isinstance(mv, bool):
+                    e["meta_data"][mk] = "yes" if mv else "no"
+        cats = {"auth.": "Sign in and sign out", "member.": "Team members", "supplier.": "Suppliers and calls",
+                "watch.": "Watches", "alerts.": "Alerts", "settings.": "Settings and tests", "api_key.": "API keys",
+                "evidence.": "Case exports", "backup.": "Backups", "sender.": "Trusted senders",
+                "audit.": "Audit exports", "case.": "Cases", "cases.": "Case list", "leak": "Leak Watch",
+                "desk.": "Desk settings", "death": "Workspace"}
+        bits = []
+        if action:
+            bits.append(cats.get(action, action.rstrip(".").replace("_", " ").capitalize() + " actions"))
+        if q:
+            bits.append('search "%s"' % q)
+        org = team.get_org(actor["org_id"]) or {"id": actor["org_id"], "name": "Workspace"}
+        pdf = build_audit_pdf(rows, org, exported_by="%s <%s>" % (actor.get("name") or "User", actor.get("email") or ""),
+                              filter_text="; ".join(bits) or "All actions",
+                              generated_at=time.strftime("%Y-%m-%d %H:%M", time.gmtime()))
+        _audit(actor, "audit.exported", "audit PDF", {"rows": len(rows)}, request)
+        return Response(pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="hold-audit-log.pdf"', **SECURITY_HEADERS})
 
     @app.post("/team/backup/create")
     @app.post("/app/backup/create")
@@ -2212,10 +2236,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             data = team.backup_data(actor["org_id"], backup_id)
         except TeamError as exc:
             return RedirectResponse("/team/audit?err=" + quote_plus(str(exc)), status_code=303)
-        _audit(actor, "backup.downloaded", "backup #%s" % backup_id, {"backup_id": backup_id}, request)
-        body = json.dumps(data, indent=2, ensure_ascii=False)
-        return Response(body, media_type="application/json; charset=utf-8",
-                        headers={"Content-Disposition": 'attachment; filename="hold-workspace-backup-%s.json"' % backup_id, **SECURITY_HEADERS})
+        meta = next((b for b in team.backup_list(actor["org_id"], 200) if int(b.get("id") or 0) == int(backup_id)), {})
+        pdf = build_backup_pdf(data, meta)
+        _audit(actor, "backup.downloaded", "backup #%s" % backup_id, {"backup_id": backup_id, "format": "pdf"}, request)
+        return Response(pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="hold-backup-report-%s.pdf"' % backup_id, **SECURITY_HEADERS})
 
     @app.post("/team/backup/{backup_id}/restore")
     @app.post("/app/backup/{backup_id}/restore")
