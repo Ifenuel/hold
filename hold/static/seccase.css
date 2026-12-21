@@ -69,11 +69,11 @@
 .sc-ev{position:relative;padding:0 0 16px 22px;border-left:1px solid var(--ws-line);margin-left:5px}
 .sc-ev:last-child{padding-bottom:2px}
 .sc-ev::before{content:"";position:absolute;left:-5px;top:4px;width:9px;height:9px;border-radius:50%;background:var(--ws-dim);box-shadow:0 0 0 3px rgba(6,11,21,.9)}
-.sc-ev.finding::before{background:var(--ws-check)}
-.sc-ev.note::before{background:var(--ws-cyan)}
-.sc-ev.status::before{background:var(--ws-blue)}
-.sc-ev.action::before{background:var(--ws-blue)}
-.sc-ev.action_result::before{background:var(--ws-ok)}
+.sc-ev.sc-kind-finding::before{background:var(--ws-check)}
+.sc-ev.sc-kind-note::before{background:var(--ws-cyan)}
+.sc-ev.sc-kind-status::before{background:var(--ws-blue)}
+.sc-ev.sc-kind-action::before{background:var(--ws-blue)}
+.sc-ev.sc-kind-action_result::before{background:var(--ws-ok)}
 .sc-ev-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-family:'JetBrains Mono',monospace;font-size:10.5px;letter-spacing:.05em;color:var(--ws-dim);text-transform:uppercase}
 .sc-ev-head .k{color:var(--ws-muted);border:1px solid var(--ws-line);border-radius:6px;padding:1px 6px;letter-spacing:.08em}
 .sc-ev-body{margin:5px 0 0;font-size:14px;line-height:1.55;color:var(--ws-text);overflow-wrap:anywhere;white-space:pre-wrap}
