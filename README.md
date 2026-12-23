@@ -88,7 +88,7 @@ Dry run is on by default in **Desk setup**. Hold records what it would do and ch
 
 - **Desk setup** (`/team/desk`): dry run, on-call email, escalation delay, daily digest hour, Leak Watch terms and GitHub token, and a lookalike watch for a supplier domain.
 - **Escalation:** an open High or Critical case with no owner after the delay goes to the on-call email as an alert.
-- **Daily digest:** one message a day lists every low and medium open case, so no low alert disappears. You can build and send a digest now from the Metrics page.
+- **Daily digest:** one scheduled message a day lists every open low and medium case, so no low alert disappears. Hold skips the email on days with no open cases. You can build and send a digest now from the Metrics page.
 - **Metrics** (`/team/metrics`): open and closed cases, severity and source counts, overdue and unassigned cases, mean time to close, false-positive rate, alerts raised, action results and the last digest.
 - **Leaks** (`/team/leaks`): Leak Watch searches public code for your company terms, domain and supplier emails. Every hit is listed for you to confirm or dismiss by hand before a case is opened.
 - **Vulnerabilities** (`/team/vulnerabilities`): known software flaws found on your servers by Hold Edge, ranked by severity, with host, package and CVE. Patch the worst first.
