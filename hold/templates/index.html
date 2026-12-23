@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Hold — read the email. Check the file. Hold the money.{% endblock %}
 {% block description %}Hold checks an email for fraud, phishing links, unsafe PDFs and malware attachments before you click, then keeps a court-ready evidence pack.{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/landing.css"><link rel="stylesheet" href="/static/film.css?v=4">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/landing.css"><link rel="stylesheet" href="/static/film.css?v=5">{% endblock %}
 {% block bodyclass %}page-home{% endblock %}
 {% block body %}
 <section class="hero">
@@ -36,151 +36,118 @@
   </div>
 </section>
 
-<section class="desk" id="film" data-film>
-  <div class="wrap">
-    <div class="desk-stage">
-
-      <article class="slip on" data-pane="mail">
-        <header class="slip-top"><span>Inbox</span><b>clinic@hold.example</b></header>
-        <div class="letter">
-          <div class="who"><span>From</span><strong class="bad">billing@zenith-supp1ies.com</strong></div>
-          <div class="who"><span>Subject</span><strong>Pay invoice 4471 today</strong></div>
-          <div class="attach" data-hot="hold">
-            <div><small>The link says</small><b>Invoice.pdf</b></div>
-            <div><small>The file is</small><b class="bad">setup.exe</b></div>
+<section class="board" id="film" data-film>
+  <div class="board-sheet">
+    <div class="board-stack">
+      <div class="frame on" data-pane="mail">
+        <article class="tile receipt">
+          <p class="kicker">Inbox · clinic@hold.example</p>
+          <h3>Do not open this.</h3>
+          <p class="quiet">The mail asks you to pay today.</p>
+          <dl class="meta">
+            <div><dt>From</dt><dd class="bad">billing@zenith-supp1ies.com</dd></div>
+            <div><dt>Subject</dt><dd>Pay invoice 4471 today</dd></div>
+          </dl>
+          <div class="split" data-hot="hold">
+            <div><span>Link says</span><b>Invoice.pdf</b></div>
+            <div><span>File is</span><b class="bad">setup.exe</b></div>
           </div>
-          <div class="stamp hold">HOLD · do not open</div>
-        </div>
-      </article>
+          <div class="barcode" aria-hidden="true"></div>
+        </article>
+        <article class="tile files">
+          <p class="kicker">Files · read as data</p>
+          <h3>Nothing is opened.</h3>
+          <div class="rows">
+            <div><b>PDF</b><span>Hidden script</span></div>
+            <div data-hot="filehold"><b>ZIP</b><span class="bad">setup.exe inside</span></div>
+            <div><b>DOC</b><span>Macros</span></div>
+          </div>
+          <p class="foot">Hold does not run the file.</p>
+        </article>
+      </div>
 
-      <article class="slip" data-pane="files">
-        <header class="slip-top"><span>Files</span><b>Read as data. Never opened.</b></header>
-        <ul class="inspect">
-          <li><i>PDF</i><div><b>Hidden script</b><span>JavaScript inside the document</span></div></li>
-          <li data-hot="filehold"><i>ZIP</i><div><b class="bad">setup.exe</b><span>Buried in the archive</span></div></li>
-          <li><i>DOC</i><div><b>Macros</b><span>Office file that can run code</span></div></li>
-        </ul>
-        <div class="stamp hold">HOLD · nothing is opened</div>
-      </article>
+      <div class="frame" data-pane="money">
+        <article class="tile wallet wide">
+          <p class="kicker">Name enquiry</p>
+          <div class="wallet-no"><b>0123456789</b><span>GTBank</span></div>
+          <div class="bars">
+            <div class="bar typed"><span>They typed</span><b>Zenith Supplies Ltd</b></div>
+            <div class="bar bank" data-hot="mismatch"><span>The bank says</span><b>CHINEDU OKAFOR</b></div>
+          </div>
+        </article>
+        <article class="tile">
+          <p class="kicker">Supplier</p>
+          <h3>Account changed.</h3>
+          <div class="pair">
+            <div><span>On file</span><b>••••••4821</b></div>
+            <div class="badline" data-hot="changed"><span>This email</span><b class="bad">••••••0397</b></div>
+          </div>
+          <p class="foot">Call the number you already saved.</p>
+        </article>
+        <article class="tile release">
+          <p class="kicker">Pay release</p>
+          <div class="match">ADAEZE CLINICS LTD</div>
+          <p class="quiet">Saved name and the bank name match.</p>
+          <div class="token" data-hot="token"><span>Debit token</span><b>ONE USE</b></div>
+          <div class="allow">ALLOW</div>
+        </article>
+      </div>
 
-      <article class="slip" data-pane="bank">
-        <header class="slip-top"><span>GTBank · 0123456789</span><b>Name enquiry</b></header>
-        <div class="plates">
-          <div class="plate"><small>They typed</small><b>Zenith Supplies Ltd</b></div>
-          <div class="plate badplate" data-hot="mismatch"><small>The bank says</small><b>CHINEDU OKAFOR</b></div>
-        </div>
-        <div class="stamp hold">HOLD · names do not match</div>
-      </article>
-
-      <article class="slip" data-pane="supplier">
-        <header class="slip-top"><span>Saved supplier</span><b>Account changed</b></header>
-        <div class="plates">
-          <div class="plate"><small>On file</small><b>••••••4821</b></div>
-          <div class="plate badplate" data-hot="changed"><small>In this email</small><b>••••••0397</b></div>
-        </div>
-        <p class="note">Call the number you already saved. Do not use the one in the mail.</p>
-        <div class="stamp hold">HOLD · call them first</div>
-      </article>
-
-      <article class="slip" data-pane="pay">
-        <header class="slip-top"><span>Pay release</span><b>Bank name matched</b></header>
-        <div class="plates">
-          <div class="plate goodplate"><small>Saved supplier</small><b>ADAEZE CLINICS LTD</b></div>
-          <div class="plate goodplate"><small>The bank says</small><b>ADAEZE CLINICS LTD</b></div>
-        </div>
-        <div class="token" data-hot="token"><span>Debit token</span><b>ONE USE</b></div>
-        <div class="stamp allow">ALLOW · pay only after verify</div>
-      </article>
-
-      <article class="slip ink" data-pane="proof">
-        <header class="slip-top"><span>Evidence</span><b>CASE H-7F3A</b></header>
-        <div class="hash" data-hot="hash">
-          <small>SHA-256</small>
-          <code>9f2c…7ab1</code>
-        </div>
-        <ul class="chain">
-          <li>Original email kept byte for byte</li>
-          <li>Each step locks the one before it</li>
-          <li>PDF pack and a recall letter</li>
-        </ul>
-      </article>
-
-      <article class="slip" data-pane="sms">
-        <header class="slip-top"><span>SMS</span><b>Not the bank</b></header>
-        <div class="bubble badbubble" data-hot="sms-hold">GTBank account limited. Tap this link now.</div>
-        <div class="who"><span>Link</span><strong class="bad">not gtbank.com</strong></div>
-        <div class="stamp hold">HOLD · do not tap</div>
-      </article>
-
-      <article class="slip" data-pane="domain">
-        <header class="slip-top"><span>Domain</span><b>Lookalike</b></header>
-        <div class="domain" data-hot="age">zenith-supp1ies.com</div>
-        <div class="who"><span>Registered</span><strong class="bad">4 days ago</strong></div>
-        <div class="who"><span>Your supplier</span><strong>a different domain</strong></div>
-        <div class="stamp hold">HOLD · not your supplier</div>
-      </article>
-
-      <article class="slip" data-pane="device">
-        <header class="slip-top"><span>Phone</span><b>Finance desk</b></header>
-        <div class="bubble badbubble" data-hot="sideload">Your account is limited. Tap to restore it.</div>
-        <p class="note">The phone flags the text before anyone taps it.</p>
-        <div class="stamp hold">HOLD · same check, on the phone</div>
-      </article>
-
-      <article class="slip" data-pane="clinic">
-        <header class="slip-top"><span>Clinic</span><b>Records and money</b></header>
-        <div class="who"><span>Mail</span><strong class="bad">records leaked, pay now</strong></div>
-        <div class="who" data-hot="chart"><span>Also</span><strong>a new supplier account</strong></div>
-        <p class="note">Do not pay. Keep the email. The evidence pack is for the bank or the police.</p>
-        <div class="stamp hold">HOLD · do not pay</div>
-      </article>
-
-      <article class="slip ink" data-pane="vault">
-        <header class="slip-top"><span>Patient vault</span><b>Locked first</b></header>
-        <div class="lock" data-hot="key">
-          <b>AES-256-GCM</b>
-          <span>The chart is encrypted before it is stored. The key is not in the database.</span>
-        </div>
-      </article>
-
-      <article class="slip" data-pane="team">
-        <header class="slip-top"><span>Team</span><b>Who can release</b></header>
-        <div class="person"><span class="av">EA</span><div><b>Emmanuel</b><small>Owner</small></div></div>
-        <div class="person"><span class="av">FD</span><div><b>Finance desk</b><small>Can release a payment</small></div></div>
-        <div class="codes" data-hot="code"><span>Second code</span><i>4</i><i>8</i><i>2</i><i>1</i><i>9</i><i>0</i></div>
-      </article>
-
-      <article class="slip" data-pane="price" data-price="desk">
-        <header class="slip-top"><span>A month</span><b>One invoice</b></header>
-        <div class="seg" role="group" aria-label="Plan">
-          <button type="button" data-set-price="desk" data-hot="desk">Desk</button>
-          <button type="button" data-set-price="finance" data-hot="finance">Finance</button>
-        </div>
-        <div class="figure"><b data-price-figure>NGN 150,000</b><span data-price-note>1,000 email checks a day</span></div>
-      </article>
-
-      <div class="desk-cursor" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15 8.2 8.6 9.4 6.4 15.6Z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
+      <div class="frame" data-pane="rest">
+        <article class="tile mini" data-hot="sms-hold">
+          <p class="kicker">SMS</p>
+          <h3>Not the bank.</h3>
+          <p>GTBank account limited. Tap now. The link is not gtbank.com.</p>
+          <span class="pill">HOLD</span>
+        </article>
+        <article class="tile mini" data-hot="age">
+          <p class="kicker">Domain</p>
+          <h3>4 days old.</h3>
+          <p>zenith-supp1ies.com is not the supplier you pay.</p>
+        </article>
+        <article class="tile mini" data-hot="sideload">
+          <p class="kicker">Phone</p>
+          <h3>Flagged first.</h3>
+          <p>The phone marks the text before anyone taps it.</p>
+        </article>
+        <article class="tile mini" data-hot="chart">
+          <p class="kicker">Clinic</p>
+          <h3>Do not pay.</h3>
+          <p>Records leaked, or a new supplier account. Keep the mail.</p>
+          <span class="pill">HOLD</span>
+        </article>
+        <article class="tile mini dark" data-hot="key">
+          <p class="kicker">Patient vault</p>
+          <h3>AES-256-GCM</h3>
+          <p>Encrypted before it is stored. The key is not in the database.</p>
+        </article>
+        <article class="tile mini">
+          <p class="kicker">Team</p>
+          <h3>Second code.</h3>
+          <p>Emmanuel can release. Five wrong tries lock the desk.</p>
+          <div class="codes" aria-hidden="true"><i>4</i><i>8</i><i>2</i><i>1</i><i>9</i><i>0</i></div>
+        </article>
+        <article class="tile wide" data-price="desk">
+          <p class="kicker">A month · one invoice</p>
+          <div class="seg" role="group" aria-label="Plan">
+            <button type="button" data-set-price="desk" data-hot="desk">Desk</button>
+            <button type="button" data-set-price="finance" data-hot="finance">Finance</button>
+          </div>
+          <div class="figure"><b data-price-figure>NGN 150,000</b><span data-price-note>1,000 email checks a day</span></div>
+        </article>
+      </div>
+      <div class="board-cursor" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15 8.2 8.6 9.4 6.4 15.6Z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
     </div>
-    <p class="desk-cap" data-caption>The link says PDF. The file is an installer.</p>
-    <div class="desk-controls">
+    <p class="board-cap" data-caption>The link says PDF. The file is an installer.</p>
+    <div class="board-nav">
       <button type="button" data-pause aria-pressed="false">Pause</button>
       <button type="button" data-chapter="mail">Mail</button>
-      <button type="button" data-chapter="files">Files</button>
-      <button type="button" data-chapter="bank">Bank</button>
-      <button type="button" data-chapter="supplier">Supplier</button>
-      <button type="button" data-chapter="pay">Pay</button>
-      <button type="button" data-chapter="proof">Evidence</button>
-      <button type="button" data-chapter="sms">SMS</button>
-      <button type="button" data-chapter="domain">Domain</button>
-      <button type="button" data-chapter="device">Phone</button>
-      <button type="button" data-chapter="clinic">Clinic</button>
-      <button type="button" data-chapter="vault">Vault</button>
-      <button type="button" data-chapter="team">Team</button>
-      <button type="button" data-chapter="price">Price</button>
+      <button type="button" data-chapter="money">Money</button>
+      <button type="button" data-chapter="rest">The desk</button>
     </div>
   </div>
 </section>
-<script src="/static/film.js?v=4" defer></script>
+<script src="/static/film.js?v=5" defer></script>
 
 <section class="sec" id="check">
   <div class="wrap">
