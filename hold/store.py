@@ -72,6 +72,21 @@ CREATE TABLE IF NOT EXISTS ml_models (
     examples INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS pay_enquiries (
+    id TEXT PRIMARY KEY,
+    org_id TEXT DEFAULT '',
+    supplier_id INTEGER,
+    account TEXT NOT NULL,
+    bank_code TEXT DEFAULT '',
+    bank_name TEXT DEFAULT '',
+    resolved_name TEXT DEFAULT '',
+    name_source TEXT DEFAULT '',
+    amount_kobo INTEGER,
+    verdict TEXT NOT NULL,
+    reasons TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    used_at TEXT DEFAULT ''
+);
 """
 
 
@@ -79,7 +94,7 @@ def _pg_url() -> str:
     return (os.environ.get("HOLD_DB_URL", "") or os.environ.get("HOLD_VAULT_DB_URL", "")).strip()
 
 
-_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders|daily_checks|ml_feedback|ml_models"
+_APP_TABLES = "suppliers|supplier_calls|cases|trusted_senders|daily_checks|ml_feedback|ml_models|pay_enquiries"
 _APP_TABLE_RE = re.compile(r"\b(FROM|INTO|UPDATE|JOIN)\s+(" + _APP_TABLES + r")\b", re.I)
 
 
@@ -227,6 +242,14 @@ def _pg_init_schema(con):
                 """CREATE TABLE IF NOT EXISTS ml_models (
                     scope TEXT PRIMARY KEY, model TEXT NOT NULL, examples INTEGER NOT NULL DEFAULT 0,
                     updated_at TIMESTAMPTZ DEFAULT now())"""
+            )
+            cur.execute(
+                """CREATE TABLE IF NOT EXISTS pay_enquiries (
+                    id TEXT PRIMARY KEY, org_id TEXT DEFAULT '', supplier_id INTEGER,
+                    account TEXT NOT NULL, bank_code TEXT DEFAULT '', bank_name TEXT DEFAULT '',
+                    resolved_name TEXT DEFAULT '', name_source TEXT DEFAULT '', amount_kobo BIGINT,
+                    verdict TEXT NOT NULL, reasons TEXT NOT NULL, created_at TEXT NOT NULL,
+                    used_at TEXT DEFAULT '')"""
             )
             con.commit()
         except Exception:
@@ -404,6 +427,80 @@ def list_calls(db_path: Path, supplier_id: int, limit: int = 20) -> list[dict]:
     ).fetchall()
     con.close()
     return [dict(r) for r in rows]
+
+
+
+def save_pay_enquiry(db_path: Path, enquiry_id: str, org_id: str, supplier_id, account: str, bank_code: str,
+                     bank_name: str, resolved_name: str, name_source: str, amount_kobo, verdict: str,
+                     reasons: list, created_at: str) -> None:
+    payload = json.dumps(reasons)
+    supplier_value = int(supplier_id) if supplier_id not in (None, "") else None
+    amount_value = int(amount_kobo) if amount_kobo not in (None, "") else None
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        cur.execute(
+            "INSERT INTO pay_enquiries (id, org_id, supplier_id, account, bank_code, bank_name, resolved_name, "
+            "name_source, amount_kobo, verdict, reasons, created_at, used_at) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (enquiry_id, org_id, supplier_value, account, bank_code, bank_name, resolved_name,
+             name_source, amount_value, verdict, payload, created_at, ""),
+        )
+        con.commit()
+        cur.close()
+        con.close()
+        return
+    con = connect(db_path)
+    con.execute(
+        "INSERT INTO pay_enquiries (id, org_id, supplier_id, account, bank_code, bank_name, resolved_name, "
+        "name_source, amount_kobo, verdict, reasons, created_at, used_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (enquiry_id, org_id, supplier_value, account, bank_code, bank_name, resolved_name,
+         name_source, amount_value, verdict, payload, created_at, ""),
+    )
+    con.commit()
+    con.close()
+
+
+def get_pay_enquiry(db_path: Path, enquiry_id: str) -> dict | None:
+    if _pg_url():
+        import psycopg2.extras
+
+        con = _pg()
+        cur = con.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute("SELECT * FROM pay_enquiries WHERE id=%s", (enquiry_id,))
+        row = cur.fetchone()
+        cur.close()
+        con.close()
+        return dict(row) if row else None
+    con = connect(db_path)
+    row = con.execute("SELECT * FROM pay_enquiries WHERE id=?", (enquiry_id,)).fetchone()
+    con.close()
+    return dict(row) if row else None
+
+
+def mark_pay_enquiry_used(db_path: Path, enquiry_id: str, used_at: str) -> bool:
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        cur.execute(
+            "UPDATE pay_enquiries SET used_at=%s WHERE id=%s AND (used_at IS NULL OR used_at='')",
+            (used_at, enquiry_id),
+        )
+        changed = cur.rowcount > 0
+        con.commit()
+        cur.close()
+        con.close()
+        return changed
+    con = connect(db_path)
+    cur = con.execute(
+        "UPDATE pay_enquiries SET used_at=? WHERE id=? AND used_at=''",
+        (used_at, enquiry_id),
+    )
+    changed = cur.rowcount > 0
+    con.commit()
+    con.close()
+    return changed
 
 
 def save_case(db_path: Path, case_id: str, created_at: str, filename: str, sha256: str, verdict: str, score: int, report: dict,

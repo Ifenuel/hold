@@ -29,6 +29,7 @@ from . import config, mailer, domaincheck
 from .domainpdf import build_domain_pdf
 from .desk_pdf import ACTION_LABELS, build_audit_pdf, build_backup_pdf, describe_meta
 from .service import Hold, DailyLimitError
+from .paycheck import PayError, check_payment, release_payment
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import (Team, TeamError, PLANS, ACTION_NAMES, ACTION_STATUS, ACTION_EFFECT, ACTION_PHRASES)
@@ -714,6 +715,56 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             usage = team.usage(org["id"])
             out["checks_left"] = usage["checks_left"]
             out["org_id"] = org["id"]
+        return JSONResponse(out, headers=SECURITY_HEADERS)
+
+
+    def _pay_org(request: Request):
+        wanted = os.environ.get("HOLD_API_KEY", "")
+        given = request.headers.get("x-api-key", "")
+        if wanted and given and hmac.compare_digest(given, wanted):
+            return None, True
+        org, _keyrow = team.api_key_org(given)
+        if not org:
+            return None, False
+        return org, False
+
+    async def _body_dict(request: Request) -> dict:
+        try:
+            body = await request.json()
+        except Exception:
+            body = None
+        if isinstance(body, dict):
+            return body
+        try:
+            form = await request.form()
+        except Exception:
+            return {}
+        return {key: form.get(key) for key in form.keys()}
+
+    @app.post("/api/v1/pay-check")
+    async def api_pay_check(request: Request):
+        org, is_master = _pay_org(request)
+        if not org and not is_master:
+            return JSONResponse({"detail": "A valid X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        body = await _body_dict(request)
+        org_id = org["id"] if org else str(body.get("org_id") or "")
+        try:
+            out = check_payment(hold.db_path, org_id, body)
+        except PayError as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status, headers=SECURITY_HEADERS)
+        return JSONResponse(out, headers=SECURITY_HEADERS)
+
+    @app.post("/api/v1/pay-release")
+    async def api_pay_release(request: Request):
+        org, is_master = _pay_org(request)
+        if not org and not is_master:
+            return JSONResponse({"detail": "A valid X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        body = await _body_dict(request)
+        org_id = org["id"] if org else str(body.get("org_id") or "")
+        try:
+            out = release_payment(hold.db_path, org_id, body)
+        except PayError as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status, headers=SECURITY_HEADERS)
         return JSONResponse(out, headers=SECURITY_HEADERS)
 
     def _master_ok(request: Request) -> bool:

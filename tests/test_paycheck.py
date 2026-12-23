@@ -1,0 +1,152 @@
+import json
+from datetime import timedelta
+
+import pytest
+
+from hold.nuban import make_nuban, names_match, nuban_status
+from hold.paycheck import PayError, check_payment, release_payment
+from hold.store import add_supplier, log_call
+
+
+ACCOUNT = make_nuban("058", "000000001")
+OTHER = make_nuban("058", "000000002")
+
+
+def _supplier(tmp_path, account=ACCOUNT, name="Acme Supplies Ltd"):
+    return add_supplier(tmp_path / "hold.db", name, bank="GTBank", account=account, phone="08030000000", org_id="ORG1")
+
+
+def _body(supplier, account=ACCOUNT, name="ACME SUPPLIES LIMITED", amount="1500.00"):
+    return {
+        "account": account,
+        "bank_code": "058",
+        "supplier_id": supplier["id"],
+        "amount": amount,
+        "enquiry_name": name,
+    }
+
+
+def test_nuban_check_digit():
+    assert ACCOUNT.endswith("8")
+    assert nuban_status("058", ACCOUNT) == "ok"
+    assert nuban_status("058", ACCOUNT[:-1] + "9") == "bad"
+    assert names_match("Acme Supplies Ltd", "ACME SUPPLIES LIMITED")
+    assert not names_match("Acme Supplies Ltd", "CHINEDU OKONKWO")
+
+
+def test_saved_account_allows_and_release_is_once(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    monkeypatch.delenv("HOLD_NAME_ENQUIRY_URL", raising=False)
+    supplier = _supplier(tmp_path)
+    out = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier))
+    assert out["verdict"] == "ALLOW"
+    assert out["name_source"] == "caller"
+    assert "already saved" in " ".join(out["reasons"])
+    released = release_payment(tmp_path / "hold.db", "ORG1", {
+        "enquiry_id": out["enquiry_id"],
+        "account": ACCOUNT,
+        "bank": "GTBank",
+        "amount": "1500",
+    })
+    assert released["verdict"] == "ALLOW"
+    assert released["resolved_name"] == "ACME SUPPLIES LIMITED"
+    with pytest.raises(PayError) as caught:
+        release_payment(tmp_path / "hold.db", "ORG1", {
+            "enquiry_id": out["enquiry_id"],
+            "account": ACCOUNT,
+            "bank_code": "058",
+            "amount": "1500",
+        })
+    assert caught.value.status == 409
+
+
+def test_wrong_name_and_wrong_account_hold(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    supplier = _supplier(tmp_path)
+    bad_name = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier, name="CHINEDU OKONKWO"))
+    assert bad_name["verdict"] == "HOLD"
+    assert "CHINEDU OKONKWO" in " ".join(bad_name["reasons"])
+    changed = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier, account=OTHER))
+    assert changed["verdict"] == "HOLD"
+    with pytest.raises(PayError) as caught:
+        release_payment(tmp_path / "hold.db", "ORG1", {
+            "enquiry_id": changed["enquiry_id"],
+            "account": OTHER,
+            "bank_code": "058",
+            "amount": "1500",
+        })
+    assert "HOLD" in str(caught.value)
+
+
+def test_confirmed_call_allows_a_new_account(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    supplier = _supplier(tmp_path)
+    log_call(tmp_path / "hold.db", supplier["id"], "confirmed", "Called the saved number")
+    out = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier, account=OTHER))
+    assert out["verdict"] == "ALLOW"
+    with pytest.raises(PayError) as caught:
+        release_payment(tmp_path / "hold.db", "ORG1", {
+            "enquiry_id": out["enquiry_id"],
+            "account": ACCOUNT,
+            "bank_code": "058",
+            "amount": "1500",
+        })
+    assert caught.value.status == 409
+
+
+def test_other_workspace_cannot_release(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    supplier = _supplier(tmp_path)
+    out = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier))
+    with pytest.raises(PayError) as caught:
+        release_payment(tmp_path / "hold.db", "ORG2", {
+            "enquiry_id": out["enquiry_id"],
+            "account": ACCOUNT,
+            "bank_code": "058",
+            "amount": "1500",
+        })
+    assert caught.value.status == 404
+
+
+def test_expired_check_cannot_release(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    supplier = _supplier(tmp_path)
+    from datetime import datetime, timezone
+    then = datetime.now(timezone.utc) - timedelta(minutes=11)
+    out = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier), now=then)
+    with pytest.raises(PayError) as caught:
+        release_payment(tmp_path / "hold.db", "ORG1", {
+            "enquiry_id": out["enquiry_id"],
+            "account": ACCOUNT,
+            "bank_code": "058",
+            "amount": "1500",
+        })
+    assert "expired" in str(caught.value).lower()
+
+
+def test_unknown_supplier_holds(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    out = check_payment(tmp_path / "hold.db", "ORG1", {
+        "account": ACCOUNT,
+        "bank_code": "058",
+        "supplier": "Nobody Ltd",
+        "amount": "10",
+        "enquiry_name": "NOBODY LTD",
+    })
+    assert out["verdict"] == "HOLD"
+    assert out["enquiry_id"].startswith("pay_")
+
+
+def test_bank_lookup_beats_a_typed_name(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOLD_DB_URL", raising=False)
+    supplier = _supplier(tmp_path)
+
+    def resolver(account, bank_code):
+        assert account == ACCOUNT
+        assert bank_code == "058"
+        return "CHINEDU OKONKWO", ""
+
+    out = check_payment(tmp_path / "hold.db", "ORG1", _body(supplier, name="ACME SUPPLIES LIMITED"), resolver=resolver)
+    assert out["verdict"] == "HOLD"
+    assert out["name_source"] == "bank"
+    assert "CHINEDU OKONKWO" in " ".join(out["reasons"])

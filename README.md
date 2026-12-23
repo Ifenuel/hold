@@ -2,7 +2,7 @@
 
 I built Hold because small clinics, firms and suppliers lose money to fake emails that look real. The sender name looks right, the bank account is one line off, and the person is in a hurry. Most small teams have no one to read mail headers or check a link before money moves.
 
-Hold checks one email and gives a plain answer: **HOLD**, **CHECK** or **OK**. It explains each reason and offers the next safe step. It also keeps proof in a PDF pack that a bank, a lawyer or the police can read. Beyond email, Hold protects patient records, watches an office server, checks sign-ins and keeps a security desk for small teams.
+Hold checks one email and gives a plain answer: **HOLD**, **CHECK** or **OK**. It explains each reason and offers the next safe step. It also keeps proof in a PDF pack that a bank, a lawyer or the police can read. Before money moves, Hold can check the account the bank would pay: the name on that account has to match the supplier you saved, and a new account stays blocked until a confirmed call is on file. Beyond email, Hold protects patient records, watches an office server, checks sign-ins and keeps a security desk for small teams.
 
 Try the hosted app at [hold-woad.vercel.app](https://hold-woad.vercel.app). You can also run Hold on an office computer or server with Python and optional Docker.
 
@@ -31,6 +31,7 @@ Each finding states what Hold saw and what to do next. Staff do not need to read
 
 - Finds bank account numbers, amounts, change-of-account wording and pressure words.
 - Compares the account in the email with the account saved for that supplier. A different account is a **HOLD**.
+- `POST /api/v1/pay-check` does the same check on the account itself, before a transfer. The name the bank holds for that NUBAN has to match the supplier. A different account is a **HOLD** until someone logs a confirmed call on the number already saved.
 - Catches stolen mailboxes: a signed sender that asks for a new bank account, a fake reply chain, or a QR code payment request.
 - Reads QR codes in email images, extracts the payee, account, bank and amount, and compares the account with the saved supplier.
 - Prints a one-page call sheet with questions to ask the supplier, and keeps the call outcome on the case.
@@ -115,6 +116,8 @@ Open `/team` to create a workspace or sign in. A workspace has members and roles
 The team API uses an `X-API-Key` header. A workspace key starts with `hld_`.
 
 - `POST /api/v1/check` checks an email with optional `expected_account`, `expected_bank` and `expected_domain`, and returns the verdict, score, findings, case ID, report links and checks left.
+- `POST /api/v1/pay-check` checks one Nigerian account before money moves. Send `account`, `bank_code` (or `bank`), `supplier` or `supplier_id`, `amount` in naira, and `enquiry_name` if Hold is not calling the bank itself. The answer is **ALLOW** or **HOLD**, with an `enquiry_id` that lasts ten minutes.
+- `POST /api/v1/pay-release` sends nothing. It says the debit may go only when `account`, `bank_code` and `amount` are the same as that check. A check can be used once. A HOLD cannot be released. A different account from the one you just checked is rejected.
 - `POST /api/v1/edge/heartbeat`, `POST /api/v1/edge/findings`, `POST /api/v1/edge/vulnerabilities`, `GET /api/v1/edge/actions` and `POST /api/v1/edge/actions/{id}/result` let a Hold Edge bridge register its host, send findings and the patch list, and pull and answer queued actions. A repeated `external_id` is dropped.
 - `GET /api/cron/watch` with the cron secret runs active watches, escalation and the daily digest.
 - `GET /healthz` is a health check.
@@ -206,6 +209,9 @@ python -m hold.cli watch --once
 Hold is one check in a workflow, not a final legal finding. When money is on the line, call the person on the number already saved.
 
 - Hold does not dial a supplier; it prints the call sheet and keeps the call log.
+- A pay check does not move money and does not reverse it. The app that calls Hold has to refuse the debit when the answer is HOLD.
+- If `HOLD_NAME_ENQUIRY_URL` is empty, Hold uses the account name your server sends. A caller who lies about that name can still be told ALLOW. Set the URL when Hold itself should ask for the name.
+- A confirmed call means someone logged `confirmed` on that supplier in the last 7 days. Hold does not place the call, and it does not change the saved account.
 - A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass.
 - Hold does not block mail inside a personal free Gmail inbox without mail routing. The IMAP watcher records alerts after delivery; only the mail gateway blocks before delivery.
 - Hold reads up to three external links, up to 2 MB from each, with up to four redirects. A link that times out, asks for a login or is larger is not fully inspected. It cannot see a login page built only after a click or a script.
