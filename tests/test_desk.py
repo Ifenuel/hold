@@ -5,7 +5,7 @@ import time
 import pytest
 
 from hold.team import Team, TeamError
-from hold import response, leakwatch, identity
+from hold import response, leakwatch, identity, mailer
 from edge.bridge.hold_bridge import map_wazuh_vuln
 
 
@@ -95,6 +95,28 @@ def test_desk_settings_validation_and_digest_escalation(tmp_path):
     assert ran["day"] == "2026-12-21"
     m = team.metrics(org["id"])
     assert m["open"] == 1 and m["last_digest"]["day"] == "2026-12-21"
+
+
+def test_scheduled_digest_skips_empty_workspace(tmp_path, monkeypatch):
+    team, org, owner = _org(tmp_path)
+    team.desk_update(owner, on_call_email="oncall@lagoon.ng", digest_hour=0)
+    calls = []
+    monkeypatch.setattr(mailer, "send_alert_email",
+                        lambda org, title, body, case_id="": calls.append((title, body)) or {"sent": True})
+
+    assert team.desk_tick(now_utc_hour=0, day="2026-12-22") == []
+    assert calls == []
+    assert team.metrics(org["id"])["last_digest"]["day"] == ""
+
+    team.seccase_open_or_update(org["id"], "Failed logins", "critical", "server", {"hosts": ["web1"]}, "x", {}, "edge", "e1", 1)
+    out = team.desk_tick(now_utc_hour=0, day="2026-12-23")
+    assert len(out) == 1 and out[0]["digest"] is True
+    assert len(calls) == 1 and calls[0][0] == "Hold daily digest 2026-12-23"
+    assert "1 open cases" in calls[0][1]
+
+
+    manual = team.digest_run(org["id"], day="2026-12-24")
+    assert manual["day"] == "2026-12-24"
 
 
 def test_cloud_actions_approval_dry_run_and_execute(tmp_path):
