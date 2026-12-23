@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Hold — read the email. Check the file. Hold the money.{% endblock %}
 {% block description %}Hold checks an email for fraud, phishing links, unsafe PDFs and malware attachments before you click, then keeps a court-ready evidence pack.{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/landing.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/landing.css"><link rel="stylesheet" href="/static/film.css">{% endblock %}
 {% block bodyclass %}page-home{% endblock %}
 {% block body %}
 <section class="hero">
@@ -19,7 +19,8 @@
       <button class="copy-btn" type="button" data-copy-prompt="hold check &quot;offer letter&quot; — read the PDF, trace every link, stop anything that runs code" aria-label="Copy example command">Copy</button>
     </div>
     <div class="hero-ctas">
-      <a class="btn btn-blue" href="#check">Check an email free <span class="arrow" aria-hidden="true">→</span></a>
+      <a class="btn btn-blue" href="#film">Watch what Hold does <span class="arrow" aria-hidden="true">→</span></a>
+      <a class="btn btn-ghost" href="#check">Check an email free</a>
     </div>
     <div class="verdict-row" aria-label="Hold verdicts">
       <span class="v-pill hold"><i></i><b>HOLD</b> stop. do not open</span>
@@ -34,6 +35,111 @@
     </div>
   </div>
 </section>
+
+<section class="film" id="film" data-film>
+  <div class="wrap">
+    <div class="film-stage">
+      <div class="film-card">
+        <div class="film-top">
+          <b>Hold</b>
+          <span class="film-pill">Check</span>
+          <span class="film-mark" aria-hidden="true">H</span>
+        </div>
+        <div class="film-view">
+          <div class="film-pane" data-pane="menu">
+            <div class="film-banner">
+              <strong>Finance desk</strong>
+              <span>clinic@hold.example</span>
+            </div>
+            <div class="film-row" data-hot="mail"><span class="film-ico">@</span> Check a mail <span class="chev">›</span></div>
+            <div class="film-row" data-hot="bank"><span class="film-ico">#</span> Bank name <span class="chev">›</span></div>
+            <div class="film-row" data-hot="pay"><span class="film-ico">₦</span> Pay release <span class="chev">›</span></div>
+            <div class="film-row" data-hot="team"><span class="film-ico">+</span> Team <span class="chev">›</span></div>
+            <div class="film-row" data-hot="proof"><span class="film-ico">=</span> Evidence <span class="chev">›</span></div>
+            <div class="film-row" data-hot="price"><span class="film-ico">•</span> Price <span class="chev">›</span></div>
+          </div>
+
+          <div class="film-pane sub" data-pane="mail">
+            <div class="film-back" data-hot="back-mail"><i>‹</i> The mail</div>
+            <div class="mail-from"><span>From</span><b class="bad">billing@zenith-supp1ies.com</b></div>
+            <div class="mail-from"><span>Subject</span><b>Pay invoice 4471 today</b></div>
+            <div class="mail-from"><span>Link says</span><b>Invoice.pdf</b></div>
+            <div class="mail-from"><span>File is</span><b class="bad">setup.exe</b></div>
+            <div class="film-stamp hold" data-hot="hold">HOLD — do not open</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="bank">
+            <div class="film-back"><i>‹</i> Bank name</div>
+            <div class="bank-line"><span>Account</span><b>0123456789 · GTBank</b></div>
+            <div class="bank-line"><span>They typed</span><b>Zenith Supplies Ltd</b></div>
+            <div class="bank-line" data-hot="mismatch"><span>The bank says</span><b class="bad">CHINEDU OKAFOR</b></div>
+            <div class="film-stamp hold">HOLD — names do not match</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="pay">
+            <div class="film-back"><i>‹</i> Pay release</div>
+            <div class="pay-line"><span>Saved supplier</span><b>ADAEZE CLINICS LTD</b></div>
+            <div class="pay-line"><span>The bank says</span><b class="good">ADAEZE CLINICS LTD</b></div>
+            <div class="film-stamp allow">ALLOW</div>
+            <div class="pay-line" data-hot="token"><span>Debit token</span><b>one use</b></div>
+            <div class="mail-from"><span>Next</span><b>Pay only after verify says ok</b></div>
+          </div>
+
+          <div class="film-pane sub" data-pane="team">
+            <div class="film-back"><i>‹</i> Team</div>
+            <div class="member">
+              <span class="av">EA</span>
+              <div><b>Emmanuel</b><span>Owner</span></div>
+            </div>
+            <div class="member">
+              <span class="av">FD</span>
+              <div><b>Finance desk</b><span>Can release a payment</span></div>
+            </div>
+            <div data-hot="code">
+              <div class="mail-from"><span>Second code</span><b>On</b></div>
+              <div class="code-dots" aria-hidden="true"><i>4</i><i>8</i><i>2</i><i>1</i><i>9</i><i>0</i></div>
+            </div>
+          </div>
+
+          <div class="film-pane sub" data-pane="proof">
+            <div class="film-back"><i>‹</i> Evidence</div>
+            <div class="proof-line"><span>Original email</span><b>Kept byte for byte</b></div>
+            <div class="proof-line" data-hot="hash"><span>Fingerprint</span><b>SHA-256</b></div>
+            <div class="proof-line"><span>Custody log</span><b>Each step locks the last</b></div>
+            <div class="proof-line"><span>Pack</span><b>PDF for the bank</b></div>
+          </div>
+
+          <div class="film-pane sub" data-pane="price" data-price="desk">
+            <div class="film-back"><i>‹</i> Price</div>
+            <div class="seg" role="group" aria-label="Plan">
+              <button type="button" data-set-price="desk" data-hot="desk">Desk</button>
+              <button type="button" data-set-price="finance" data-hot="finance">Finance</button>
+            </div>
+            <div class="price-slab">
+              <b data-price-figure>₦150,000</b>
+              <span data-price-note>1,000 email checks a day</span>
+            </div>
+            <div class="seat-row"><span>A month</span><b>One invoice</b></div>
+          </div>
+        </div>
+        <div class="film-cursor" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15 8.2 8.6 9.4 6.4 15.6Z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        </div>
+      </div>
+      <p class="film-caption" data-caption>One desk. The mail, the account, the payment.</p>
+      <div class="film-controls">
+        <button type="button" data-pause aria-pressed="false">Pause</button>
+        <button type="button" data-chapter="mail">Mail</button>
+        <button type="button" data-chapter="bank">Bank</button>
+        <button type="button" data-chapter="pay">Pay</button>
+        <button type="button" data-chapter="team">Team</button>
+        <button type="button" data-chapter="proof">Evidence</button>
+        <button type="button" data-chapter="price">Price</button>
+      </div>
+    </div>
+  </div>
+</section>
+<script src="/static/film.js" defer></script>
 
 <section class="sec" id="check">
   <div class="wrap">
