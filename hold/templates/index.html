@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Hold — read the email. Check the file. Hold the money.{% endblock %}
 {% block description %}Hold checks an email for fraud, phishing links, unsafe PDFs and malware attachments before you click, then keeps a court-ready evidence pack.{% endblock %}
-{% block head %}<link rel="stylesheet" href="/static/landing.css"><link rel="stylesheet" href="/static/film.css">{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/landing.css"><link rel="stylesheet" href="/static/film.css?v=4">{% endblock %}
 {% block bodyclass %}page-home{% endblock %}
 {% block body %}
 <section class="hero">
@@ -36,180 +36,151 @@
   </div>
 </section>
 
-<section class="film" id="film" data-film>
+<section class="desk" id="film" data-film>
   <div class="wrap">
-    <div class="film-stage">
-      <div class="film-card">
-        <div class="film-top">
-          <b>Hold</b>
-          <span class="film-pill">Check</span>
-          <span class="film-mark" aria-hidden="true">H</span>
+    <div class="desk-stage">
+
+      <article class="slip on" data-pane="mail">
+        <header class="slip-top"><span>Inbox</span><b>clinic@hold.example</b></header>
+        <div class="letter">
+          <div class="who"><span>From</span><strong class="bad">billing@zenith-supp1ies.com</strong></div>
+          <div class="who"><span>Subject</span><strong>Pay invoice 4471 today</strong></div>
+          <div class="attach" data-hot="hold">
+            <div><small>The link says</small><b>Invoice.pdf</b></div>
+            <div><small>The file is</small><b class="bad">setup.exe</b></div>
+          </div>
+          <div class="stamp hold">HOLD · do not open</div>
         </div>
-        <div class="film-view">
-          <div class="film-pane" data-pane="menu">
-            <div class="film-banner">
-              <strong>Finance desk</strong>
-              <span>clinic@hold.example</span>
-            </div>
-            <div class="film-row" data-hot="mail"><span class="film-ico">@</span> Check a mail <span class="chev">›</span></div>
-            <div class="film-row" data-hot="files"><span class="film-ico">F</span> Files <span class="chev">›</span></div>
-            <div class="film-row" data-hot="bank"><span class="film-ico">#</span> Bank name <span class="chev">›</span></div>
-            <div class="film-row" data-hot="supplier"><span class="film-ico">S</span> Supplier <span class="chev">›</span></div>
-            <div class="film-row" data-hot="pay"><span class="film-ico">₦</span> Pay release <span class="chev">›</span></div>
-            <div class="film-row" data-hot="proof"><span class="film-ico">=</span> Evidence <span class="chev">›</span></div>
-            <div class="film-row" data-hot="more"><span class="film-ico">+</span> The rest of Hold <span class="chev">›</span></div>
-          </div>
+      </article>
 
-          <div class="film-pane sub" data-pane="mail">
-            <div class="film-back" data-hot="back-mail"><i>‹</i> The mail</div>
-            <div class="mail-from"><span>From</span><b class="bad">billing@zenith-supp1ies.com</b></div>
-            <div class="mail-from"><span>Subject</span><b>Pay invoice 4471 today</b></div>
-            <div class="mail-from"><span>Link says</span><b>Invoice.pdf</b></div>
-            <div class="mail-from"><span>File is</span><b class="bad">setup.exe</b></div>
-            <div class="film-stamp hold" data-hot="hold">HOLD — do not open</div>
-          </div>
+      <article class="slip" data-pane="files">
+        <header class="slip-top"><span>Files</span><b>Read as data. Never opened.</b></header>
+        <ul class="inspect">
+          <li><i>PDF</i><div><b>Hidden script</b><span>JavaScript inside the document</span></div></li>
+          <li data-hot="filehold"><i>ZIP</i><div><b class="bad">setup.exe</b><span>Buried in the archive</span></div></li>
+          <li><i>DOC</i><div><b>Macros</b><span>Office file that can run code</span></div></li>
+        </ul>
+        <div class="stamp hold">HOLD · nothing is opened</div>
+      </article>
 
-          <div class="film-pane sub" data-pane="files">
-            <div class="film-back"><i>‹</i> Files</div>
-            <div class="mail-from"><span>PDF</span><b class="bad">hidden script inside</b></div>
-            <div class="mail-from"><span>ZIP</span><b class="bad">setup.exe buried in it</b></div>
-            <div class="mail-from"><span>Word</span><b class="bad">macros</b></div>
-            <div class="film-stamp hold" data-hot="filehold">HOLD — nothing is opened</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="supplier">
-            <div class="film-back"><i>‹</i> Supplier</div>
-            <div class="bank-line"><span>Saved account</span><b>••••••4821</b></div>
-            <div class="bank-line" data-hot="changed"><span>This email</span><b class="bad">••••••0397</b></div>
-            <div class="mail-from"><span>Next</span><b>Call sheet, saved number</b></div>
-            <div class="film-stamp hold">HOLD — call them first</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="more">
-            <div class="film-back"><i>‹</i> The rest of Hold</div>
-            <div class="film-row" data-hot="sms"><span class="film-ico">M</span> SMS and calls <span class="chev">›</span></div>
-            <div class="film-row" data-hot="domain"><span class="film-ico">D</span> Domain <span class="chev">›</span></div>
-            <div class="film-row" data-hot="device"><span class="film-ico">P</span> Phones <span class="chev">›</span></div>
-            <div class="film-row" data-hot="clinic"><span class="film-ico">C</span> Clinics <span class="chev">›</span></div>
-            <div class="film-row" data-hot="vault"><span class="film-ico">V</span> Patient vault <span class="chev">›</span></div>
-            <div class="film-row" data-hot="team"><span class="film-ico">T</span> Team <span class="chev">›</span></div>
-            <div class="film-row" data-hot="price"><span class="film-ico">₦</span> Price <span class="chev">›</span></div>
-          </div>
-
-          <div class="film-pane sub" data-pane="sms">
-            <div class="film-back"><i>‹</i> SMS and calls</div>
-            <div class="mail-from"><span>Text</span><b class="bad">GTBank account limited. Tap</b></div>
-            <div class="mail-from"><span>Link</span><b class="bad">not gtbank.com</b></div>
-            <div class="film-stamp hold" data-hot="sms-hold">HOLD — do not tap</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="domain">
-            <div class="film-back"><i>‹</i> Domain</div>
-            <div class="mail-from"><span>Lookalike</span><b class="bad">zenith-supp1ies.com</b></div>
-            <div class="mail-from" data-hot="age"><span>Registered</span><b>4 days ago</b></div>
-            <div class="film-stamp hold">HOLD — not your supplier</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="device">
-            <div class="film-back"><i>‹</i> Phones</div>
-            <div class="mail-from"><span>SMS</span><b class="bad">account limited, tap now</b></div>
-            <div class="mail-from" data-hot="sideload"><span>Phone</span><b>HOLD before you tap</b></div>
-            <div class="film-stamp hold">Same check, on the phone</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="clinic">
-            <div class="film-back"><i>‹</i> Clinics</div>
-            <div class="mail-from"><span>Mail</span><b class="bad">records leaked, pay now</b></div>
-            <div class="mail-from" data-hot="chart"><span>Also</span><b>a new supplier account</b></div>
-            <div class="film-stamp hold">HOLD — do not pay</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="vault">
-            <div class="film-back"><i>‹</i> Patient vault</div>
-            <div class="mail-from"><span>Chart</span><b>AES-256-GCM</b></div>
-            <div class="mail-from" data-hot="key"><span>Key</span><b>not in the database</b></div>
-            <div class="film-stamp allow">Locked before it is stored</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="bank">
-            <div class="film-back"><i>‹</i> Bank name</div>
-            <div class="bank-line"><span>Account</span><b>0123456789 · GTBank</b></div>
-            <div class="bank-line"><span>They typed</span><b>Zenith Supplies Ltd</b></div>
-            <div class="bank-line" data-hot="mismatch"><span>The bank says</span><b class="bad">CHINEDU OKAFOR</b></div>
-            <div class="film-stamp hold">HOLD — names do not match</div>
-          </div>
-
-          <div class="film-pane sub" data-pane="pay">
-            <div class="film-back"><i>‹</i> Pay release</div>
-            <div class="pay-line"><span>Saved supplier</span><b>ADAEZE CLINICS LTD</b></div>
-            <div class="pay-line"><span>The bank says</span><b class="good">ADAEZE CLINICS LTD</b></div>
-            <div class="film-stamp allow">ALLOW</div>
-            <div class="pay-line" data-hot="token"><span>Debit token</span><b>one use</b></div>
-            <div class="mail-from"><span>Next</span><b>Pay only after verify says ok</b></div>
-          </div>
-
-          <div class="film-pane sub" data-pane="team">
-            <div class="film-back"><i>‹</i> Team</div>
-            <div class="member">
-              <span class="av">EA</span>
-              <div><b>Emmanuel</b><span>Owner</span></div>
-            </div>
-            <div class="member">
-              <span class="av">FD</span>
-              <div><b>Finance desk</b><span>Can release a payment</span></div>
-            </div>
-            <div data-hot="code">
-              <div class="mail-from"><span>Second code</span><b>On</b></div>
-              <div class="code-dots" aria-hidden="true"><i>4</i><i>8</i><i>2</i><i>1</i><i>9</i><i>0</i></div>
-            </div>
-          </div>
-
-          <div class="film-pane sub" data-pane="proof">
-            <div class="film-back"><i>‹</i> Evidence</div>
-            <div class="proof-line"><span>Original email</span><b>Kept byte for byte</b></div>
-            <div class="proof-line" data-hot="hash"><span>Fingerprint</span><b>SHA-256</b></div>
-            <div class="proof-line"><span>Custody log</span><b>Each step locks the last</b></div>
-            <div class="proof-line"><span>Pack</span><b>PDF and a recall letter</b></div>
-          </div>
-
-          <div class="film-pane sub" data-pane="price" data-price="desk">
-            <div class="film-back"><i>‹</i> Price</div>
-            <div class="seg" role="group" aria-label="Plan">
-              <button type="button" data-set-price="desk" data-hot="desk">Desk</button>
-              <button type="button" data-set-price="finance" data-hot="finance">Finance</button>
-            </div>
-            <div class="price-slab">
-              <b data-price-figure>NGN 150,000</b>
-              <span data-price-note>1,000 email checks a day</span>
-            </div>
-            <div class="seat-row"><span>A month</span><b>One invoice</b></div>
-          </div>
+      <article class="slip" data-pane="bank">
+        <header class="slip-top"><span>GTBank · 0123456789</span><b>Name enquiry</b></header>
+        <div class="plates">
+          <div class="plate"><small>They typed</small><b>Zenith Supplies Ltd</b></div>
+          <div class="plate badplate" data-hot="mismatch"><small>The bank says</small><b>CHINEDU OKAFOR</b></div>
         </div>
-        <div class="film-cursor" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15 8.2 8.6 9.4 6.4 15.6Z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>
+        <div class="stamp hold">HOLD · names do not match</div>
+      </article>
+
+      <article class="slip" data-pane="supplier">
+        <header class="slip-top"><span>Saved supplier</span><b>Account changed</b></header>
+        <div class="plates">
+          <div class="plate"><small>On file</small><b>••••••4821</b></div>
+          <div class="plate badplate" data-hot="changed"><small>In this email</small><b>••••••0397</b></div>
         </div>
-      </div>
-      <p class="film-caption" data-caption>One desk. The mail, the account, the payment.</p>
-      <div class="film-controls">
-        <button type="button" data-pause aria-pressed="false">Pause</button>
-        <button type="button" data-chapter="mail">Mail</button>
-        <button type="button" data-chapter="files">Files</button>
-        <button type="button" data-chapter="bank">Bank</button>
-        <button type="button" data-chapter="supplier">Supplier</button>
-        <button type="button" data-chapter="pay">Pay</button>
-        <button type="button" data-chapter="proof">Evidence</button>
-        <button type="button" data-chapter="sms">SMS</button>
-        <button type="button" data-chapter="domain">Domain</button>
-        <button type="button" data-chapter="device">Phones</button>
-        <button type="button" data-chapter="clinic">Clinics</button>
-        <button type="button" data-chapter="vault">Vault</button>
-        <button type="button" data-chapter="team">Team</button>
-        <button type="button" data-chapter="price">Price</button>
-      </div>
+        <p class="note">Call the number you already saved. Do not use the one in the mail.</p>
+        <div class="stamp hold">HOLD · call them first</div>
+      </article>
+
+      <article class="slip" data-pane="pay">
+        <header class="slip-top"><span>Pay release</span><b>Bank name matched</b></header>
+        <div class="plates">
+          <div class="plate goodplate"><small>Saved supplier</small><b>ADAEZE CLINICS LTD</b></div>
+          <div class="plate goodplate"><small>The bank says</small><b>ADAEZE CLINICS LTD</b></div>
+        </div>
+        <div class="token" data-hot="token"><span>Debit token</span><b>ONE USE</b></div>
+        <div class="stamp allow">ALLOW · pay only after verify</div>
+      </article>
+
+      <article class="slip ink" data-pane="proof">
+        <header class="slip-top"><span>Evidence</span><b>CASE H-7F3A</b></header>
+        <div class="hash" data-hot="hash">
+          <small>SHA-256</small>
+          <code>9f2c…7ab1</code>
+        </div>
+        <ul class="chain">
+          <li>Original email kept byte for byte</li>
+          <li>Each step locks the one before it</li>
+          <li>PDF pack and a recall letter</li>
+        </ul>
+      </article>
+
+      <article class="slip" data-pane="sms">
+        <header class="slip-top"><span>SMS</span><b>Not the bank</b></header>
+        <div class="bubble badbubble" data-hot="sms-hold">GTBank account limited. Tap this link now.</div>
+        <div class="who"><span>Link</span><strong class="bad">not gtbank.com</strong></div>
+        <div class="stamp hold">HOLD · do not tap</div>
+      </article>
+
+      <article class="slip" data-pane="domain">
+        <header class="slip-top"><span>Domain</span><b>Lookalike</b></header>
+        <div class="domain" data-hot="age">zenith-supp1ies.com</div>
+        <div class="who"><span>Registered</span><strong class="bad">4 days ago</strong></div>
+        <div class="who"><span>Your supplier</span><strong>a different domain</strong></div>
+        <div class="stamp hold">HOLD · not your supplier</div>
+      </article>
+
+      <article class="slip" data-pane="device">
+        <header class="slip-top"><span>Phone</span><b>Finance desk</b></header>
+        <div class="bubble badbubble" data-hot="sideload">Your account is limited. Tap to restore it.</div>
+        <p class="note">The phone flags the text before anyone taps it.</p>
+        <div class="stamp hold">HOLD · same check, on the phone</div>
+      </article>
+
+      <article class="slip" data-pane="clinic">
+        <header class="slip-top"><span>Clinic</span><b>Records and money</b></header>
+        <div class="who"><span>Mail</span><strong class="bad">records leaked, pay now</strong></div>
+        <div class="who" data-hot="chart"><span>Also</span><strong>a new supplier account</strong></div>
+        <p class="note">Do not pay. Keep the email. The evidence pack is for the bank or the police.</p>
+        <div class="stamp hold">HOLD · do not pay</div>
+      </article>
+
+      <article class="slip ink" data-pane="vault">
+        <header class="slip-top"><span>Patient vault</span><b>Locked first</b></header>
+        <div class="lock" data-hot="key">
+          <b>AES-256-GCM</b>
+          <span>The chart is encrypted before it is stored. The key is not in the database.</span>
+        </div>
+      </article>
+
+      <article class="slip" data-pane="team">
+        <header class="slip-top"><span>Team</span><b>Who can release</b></header>
+        <div class="person"><span class="av">EA</span><div><b>Emmanuel</b><small>Owner</small></div></div>
+        <div class="person"><span class="av">FD</span><div><b>Finance desk</b><small>Can release a payment</small></div></div>
+        <div class="codes" data-hot="code"><span>Second code</span><i>4</i><i>8</i><i>2</i><i>1</i><i>9</i><i>0</i></div>
+      </article>
+
+      <article class="slip" data-pane="price" data-price="desk">
+        <header class="slip-top"><span>A month</span><b>One invoice</b></header>
+        <div class="seg" role="group" aria-label="Plan">
+          <button type="button" data-set-price="desk" data-hot="desk">Desk</button>
+          <button type="button" data-set-price="finance" data-hot="finance">Finance</button>
+        </div>
+        <div class="figure"><b data-price-figure>NGN 150,000</b><span data-price-note>1,000 email checks a day</span></div>
+      </article>
+
+      <div class="desk-cursor" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M2 1.5 15 8.2 8.6 9.4 6.4 15.6Z" fill="#111" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg></div>
+    </div>
+    <p class="desk-cap" data-caption>The link says PDF. The file is an installer.</p>
+    <div class="desk-controls">
+      <button type="button" data-pause aria-pressed="false">Pause</button>
+      <button type="button" data-chapter="mail">Mail</button>
+      <button type="button" data-chapter="files">Files</button>
+      <button type="button" data-chapter="bank">Bank</button>
+      <button type="button" data-chapter="supplier">Supplier</button>
+      <button type="button" data-chapter="pay">Pay</button>
+      <button type="button" data-chapter="proof">Evidence</button>
+      <button type="button" data-chapter="sms">SMS</button>
+      <button type="button" data-chapter="domain">Domain</button>
+      <button type="button" data-chapter="device">Phone</button>
+      <button type="button" data-chapter="clinic">Clinic</button>
+      <button type="button" data-chapter="vault">Vault</button>
+      <button type="button" data-chapter="team">Team</button>
+      <button type="button" data-chapter="price">Price</button>
     </div>
   </div>
 </section>
-<script src="/static/film.js" defer></script>
+<script src="/static/film.js?v=4" defer></script>
 
 <section class="sec" id="check">
   <div class="wrap">
