@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Hold — sign-in code{% endblock %}
+{% block bodyclass %}page-team-login{% endblock %}
+{% block body %}
+<div class="wrap">
+  <div class="hero st-24">
+    <div>
+      <div class="kicker">Team workspace</div>
+      <h1 class="st-25">{% if codes %}Save these recovery codes.{% elif setup %}Add an authenticator.{% else %}Enter the code.{% endif %}</h1>
+      <p class="sub st-26">{% if codes %}Each code works once, if you lose the phone. I will not show them again.{% elif setup %}The password was right. Hold still needs a code from an app on your phone before the workspace opens.{% else %}Open the authenticator app and type the 6-digit code for Hold.{% endif %}</p>
+    </div>
+  </div>
+  {% if err %}<div data-flash data-kind="err" data-text="{{ err }}" hidden></div>{% endif %}
+  <div class="auth-grid">
+    <div class="auth-panel">
+      {% if codes %}
+      <ul>
+        {% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
+      </ul>
+      <p class="mt-16"><a class="btn primary" href="/team">Open the workspace</a></p>
+      {% elif setup %}
+      <p class="team-note">In Google Authenticator, Authy or 1Password, add an account and type this key. Or open it on the phone.</p>
+      <p class="mt-14"><code>{{ secret_grouped }}</code></p>
+      <p class="mt-14"><a href="{{ otpauth }}">Open in the authenticator app</a></p>
+      <form class="mt-16" method="post" action="/team/mfa/setup">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="code">Code from the app</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+        <button class="btn primary" type="submit">Confirm and sign in</button>
+      </form>
+      {% else %}
+      <form method="post" action="/team/mfa">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <label for="code">6-digit code, or a recovery code</label>
+        <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required>
+        <button class="btn primary" type="submit">Sign in</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

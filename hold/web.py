@@ -29,7 +29,9 @@ from . import config, mailer, domaincheck
 from .domainpdf import build_domain_pdf
 from .desk_pdf import ACTION_LABELS, build_audit_pdf, build_backup_pdf, describe_meta
 from .service import Hold, DailyLimitError
-from .paycheck import PayError, check_payment, release_payment
+from .mfa import required as mfa_required
+from .offer import OFFERS, QUOTE, invoice_pdf, offer_by_id
+from .paycheck import PayError, check_payment, release_payment, verify_payment
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
 from .team import (Team, TeamError, PLANS, ACTION_NAMES, ACTION_STATUS, ACTION_EFFECT, ACTION_PHRASES)
@@ -279,6 +281,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         base = {"request": request, "demo": DEMO_CASES, "own_domains": config.OWN_DOMAINS,
                 "csrf_token": getattr(request.state, "csrf_token", "")}
         base.update(kw)
+        base.setdefault("mfa", mfa_required())
         return base
 
     @app.get("/robots.txt", include_in_schema=False)
@@ -290,7 +293,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.head("/sitemap.xml", include_in_schema=False)
     def sitemap_xml(request: Request):
         base = str(request.base_url).rstrip("/")
-        paths = ["/", "/cases", "/devices", "/domain", "/limits", "/hospitals", "/message", "/suppliers", "/privacy"]
+        paths = ["/", "/cases", "/devices", "/domain", "/limits", "/agreement", "/hospitals", "/message", "/suppliers", "/privacy"]
         body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         for p in paths:
             body += "  <url><loc>%s%s</loc></url>\n" % (base, p)
@@ -305,7 +308,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.get("/healthz")
     @app.head("/healthz")
     def healthz():
-        return {"ok": True, "service": "hold"}
+        store = "postgres" if (os.environ.get("HOLD_DB_URL") or os.environ.get("HOLD_VAULT_DB_URL")) else "sqlite"
+        enquiry = bool((os.environ.get("HOLD_NAME_ENQUIRY_URL") or "").strip() or (os.environ.get("HOLD_PAYSTACK_SECRET_KEY") or "").strip())
+        return {"ok": True, "service": "hold", "store": store, "name_enquiry": enquiry, "mfa": mfa_required()}
 
     @app.get("/", response_class=HTMLResponse)
     @app.head("/", response_class=HTMLResponse)
@@ -767,6 +772,19 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
             return JSONResponse({"detail": exc.detail}, status_code=exc.status, headers=SECURITY_HEADERS)
         return JSONResponse(out, headers=SECURITY_HEADERS)
 
+    @app.post("/api/v1/pay-verify")
+    async def api_pay_verify(request: Request):
+        org, is_master = _pay_org(request)
+        if not org and not is_master:
+            return JSONResponse({"detail": "A valid X-API-Key header is needed."}, status_code=401, headers=SECURITY_HEADERS)
+        body = await _body_dict(request)
+        org_id = org["id"] if org else str(body.get("org_id") or "")
+        try:
+            out = verify_payment(hold.db_path, org_id, body)
+        except PayError as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status, headers=SECURITY_HEADERS)
+        return JSONResponse(out, headers=SECURITY_HEADERS)
+
     def _master_ok(request: Request) -> bool:
         wanted = os.environ.get("HOLD_API_KEY", "")
         given = request.headers.get("x-api-key", "")
@@ -999,6 +1017,11 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
                         secure=request.url.scheme == "https", max_age=7 * 86400, path="/")
         return resp
 
+    def _set_pending(resp, user, step: str, request: Request):
+        resp.set_cookie("hold_team_mfa", team.pending_token(user, step), httponly=True, samesite="lax",
+                        secure=request.url.scheme == "https", max_age=600, path="/")
+        return resp
+
     @app.get("/team", response_class=HTMLResponse)
     @app.head("/team", response_class=HTMLResponse)
     @app.get("/app", response_class=HTMLResponse)
@@ -1045,6 +1068,9 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         except Exception:
             pass
         team.log_event(org["id"], user, "org.created", org["name"], {"plan": "free"}, _client_ip(request))
+        if mfa_required():
+            resp = RedirectResponse("/team/mfa/setup", status_code=303)
+            return _set_pending(resp, user, "setup", request)
         resp = RedirectResponse("/team?msg=" + quote_plus("Workspace created. Add a watch or check an email." + note), status_code=303)
         return _set_team_cookie(resp, user, request)
 
@@ -1055,24 +1081,101 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
         bad = _csrf_fail(request, csrf_token)
         if bad:
             return bad
-        key = _auth_key(request, email)
-        if _auth_blocked(key):
+        key = (email or "").strip().lower()[:200]
+        if team.login_blocked(key):
             return templates.TemplateResponse(request, "team_login.html",
                                               _ctx(request, msg="", err="Too many tries. Wait 10 minutes and try again.", plan_note=""), status_code=429)
         user = team.auth(email[:200], (password or "")[:300])
         if not user:
-            _auth_note_fail(key)
+            team.note_login_fail(key, _client_ip(request))
             return templates.TemplateResponse(request, "team_login.html",
                                               _ctx(request, msg="", err="Wrong email or password.", plan_note=""), status_code=401)
-        _auth_clear(key)
+        team.clear_login_fails(key)
         lagos_hour = (time.gmtime().tm_hour + 1) % 24
         outside = lagos_hour >= 22 or lagos_hour < 6
         team.log_event(user["org_id"], user, "auth.login", user["email"], {"outside_hours": outside}, _client_ip(request))
+        if mfa_required():
+            step = "code" if user.get("mfa") else "setup"
+            target = "/team/mfa" if step == "code" else "/team/mfa/setup"
+            resp = RedirectResponse(target, status_code=303)
+            return _set_pending(resp, user, step, request)
         target = "/team"
         if next in ("/ios", "/team/watches", "/team/audit"):
             target = next
         resp = RedirectResponse(target + "?msg=" + quote_plus("Signed in successfully."), status_code=303)
         return _set_team_cookie(resp, user, request)
+
+    @app.get("/team/mfa/setup", response_class=HTMLResponse)
+    @app.get("/app/mfa/setup", response_class=HTMLResponse)
+    def mfa_setup_page(request: Request, err: str = ""):
+        user = team.user_from_pending(request.cookies.get("hold_team_mfa", ""), "setup")
+        if not user:
+            return RedirectResponse("/team", status_code=303)
+        if team.mfa_on(user["id"]):
+            return RedirectResponse("/team/mfa", status_code=303)
+        try:
+            setup = team.mfa_setup(user)
+        except TeamError as exc:
+            return templates.TemplateResponse(request, "team_mfa.html",
+                                              _ctx(request, setup=True, codes=None, err=str(exc), secret_grouped="", otpauth=""),
+                                              status_code=exc.status)
+        return templates.TemplateResponse(request, "team_mfa.html",
+                                          _ctx(request, setup=True, codes=None, err=err, **setup))
+
+    @app.post("/team/mfa/setup")
+    @app.post("/app/mfa/setup")
+    def mfa_setup_post(request: Request, code: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        user = team.user_from_pending(request.cookies.get("hold_team_mfa", ""), "setup")
+        if not user:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            codes = team.mfa_enable(user, code)
+        except TeamError as exc:
+            setup = {}
+            try:
+                setup = team.mfa_setup(user)
+            except TeamError:
+                setup = {"secret_grouped": "", "otpauth": ""}
+            return templates.TemplateResponse(request, "team_mfa.html",
+                                              _ctx(request, setup=True, codes=None, err=str(exc), **setup),
+                                              status_code=exc.status)
+        resp = templates.TemplateResponse(request, "team_mfa.html",
+                                          _ctx(request, setup=False, codes=codes, err="", secret_grouped="", otpauth=""))
+        _set_team_cookie(resp, user, request)
+        resp.delete_cookie("hold_team_mfa", path="/")
+        return resp
+
+    @app.get("/team/mfa", response_class=HTMLResponse)
+    @app.get("/app/mfa", response_class=HTMLResponse)
+    def mfa_code_page(request: Request, err: str = ""):
+        user = team.user_from_pending(request.cookies.get("hold_team_mfa", ""), "code")
+        if not user:
+            return RedirectResponse("/team", status_code=303)
+        return templates.TemplateResponse(request, "team_mfa.html",
+                                          _ctx(request, setup=False, codes=None, err=err, secret_grouped="", otpauth=""))
+
+    @app.post("/team/mfa")
+    @app.post("/app/mfa")
+    def mfa_code_post(request: Request, code: str = Form(""), csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        user = team.user_from_pending(request.cookies.get("hold_team_mfa", ""), "code")
+        if not user:
+            return RedirectResponse("/team", status_code=303)
+        try:
+            team.mfa_verify(user, code)
+        except TeamError as exc:
+            return templates.TemplateResponse(request, "team_mfa.html",
+                                              _ctx(request, setup=False, codes=None, err=str(exc), secret_grouped="", otpauth=""),
+                                              status_code=exc.status)
+        resp = RedirectResponse("/team?msg=" + quote_plus("Signed in successfully."), status_code=303)
+        _set_team_cookie(resp, user, request)
+        resp.delete_cookie("hold_team_mfa", path="/")
+        return resp
 
     @app.post("/team/logout")
     @app.post("/app/logout")
@@ -1166,7 +1269,31 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def limits_page(request: Request, err: str = "", msg: str = ""):
         actor = _team_actor(request)
         return templates.TemplateResponse(request, "limits.html",
-                                          _team_ctx(request, actor, tab="", err=err, msg=msg) if actor else _ctx(request, tab="", err=err, msg=msg))
+                                          _team_ctx(request, actor, tab="", err=err, msg=msg, offers=OFFERS, quote=QUOTE) if actor else _ctx(request, tab="", err=err, msg=msg, offers=OFFERS, quote=QUOTE))
+
+    @app.get("/agreement", response_class=HTMLResponse)
+    @app.head("/agreement", response_class=HTMLResponse)
+    def agreement_page(request: Request):
+        return templates.TemplateResponse(request, "agreement.html", _ctx(request))
+
+    @app.post("/invoice")
+    def invoice_download(request: Request, org_name: str = Form(""), email: str = Form(""), plan: str = Form(""),
+                         csrf_token: str = Form("")):
+        bad = _csrf_fail(request, csrf_token)
+        if bad:
+            return bad
+        offer = offer_by_id(plan)
+        org_name = (org_name or "").strip()
+        email = (email or "").strip()
+        if not offer or not org_name or "@" not in email:
+            return RedirectResponse("/limits?err=" + quote_plus("Type the organisation, a real email, and choose Desk or Finance."), status_code=303)
+        issued = time.strftime("%Y-%m-%d", time.gmtime())
+        due = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 14 * 86400))
+        number = "HOLD-" + time.strftime("%Y%m%d", time.gmtime()) + "-" + secrets.token_hex(2).upper()
+        pdf = invoice_pdf(number, issued, due, org_name, email, offer)
+        filename = "hold-invoice-%s.pdf" % number
+        return Response(content=pdf, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="%s"' % filename})
 
     @app.get("/pricing")
     def pricing_moved():

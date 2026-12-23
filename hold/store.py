@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS pay_enquiries (
     verdict TEXT NOT NULL,
     reasons TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    used_at TEXT DEFAULT ''
+    used_at TEXT DEFAULT '',
+    verified_at TEXT DEFAULT ''
 );
 """
 
@@ -249,8 +250,9 @@ def _pg_init_schema(con):
                     account TEXT NOT NULL, bank_code TEXT DEFAULT '', bank_name TEXT DEFAULT '',
                     resolved_name TEXT DEFAULT '', name_source TEXT DEFAULT '', amount_kobo BIGINT,
                     verdict TEXT NOT NULL, reasons TEXT NOT NULL, created_at TEXT NOT NULL,
-                    used_at TEXT DEFAULT '')"""
+                    used_at TEXT DEFAULT '', verified_at TEXT DEFAULT '')"""
             )
+            cur.execute("ALTER TABLE hold_app.pay_enquiries ADD COLUMN IF NOT EXISTS verified_at TEXT DEFAULT ''")
             con.commit()
         except Exception:
             con.rollback()
@@ -295,6 +297,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
         con.execute("ALTER TABLE cases ADD COLUMN chain TEXT DEFAULT ''")
     if "org_id" not in case_cols:
         con.execute("ALTER TABLE cases ADD COLUMN org_id TEXT DEFAULT ''")
+    pay_cols = {r[1] for r in con.execute("PRAGMA table_info(pay_enquiries)")}
+    if "verified_at" not in pay_cols:
+        con.execute("ALTER TABLE pay_enquiries ADD COLUMN verified_at TEXT DEFAULT ''")
     con.commit()
     return con
 
@@ -496,6 +501,31 @@ def mark_pay_enquiry_used(db_path: Path, enquiry_id: str, used_at: str) -> bool:
     cur = con.execute(
         "UPDATE pay_enquiries SET used_at=? WHERE id=? AND used_at=''",
         (used_at, enquiry_id),
+    )
+    changed = cur.rowcount > 0
+    con.commit()
+    con.close()
+    return changed
+
+
+def mark_pay_enquiry_verified(db_path: Path, enquiry_id: str, verified_at: str) -> bool:
+    if _pg_url():
+        con = _pg()
+        cur = con.cursor()
+        cur.execute(
+            "UPDATE pay_enquiries SET verified_at=%s WHERE id=%s AND used_at IS NOT NULL AND used_at<>'' "
+            "AND (verified_at IS NULL OR verified_at='')",
+            (verified_at, enquiry_id),
+        )
+        changed = cur.rowcount > 0
+        con.commit()
+        cur.close()
+        con.close()
+        return changed
+    con = connect(db_path)
+    cur = con.execute(
+        "UPDATE pay_enquiries SET verified_at=? WHERE id=? AND used_at<>'' AND verified_at=''",
+        (verified_at, enquiry_id),
     )
     changed = cur.rowcount > 0
     con.commit()

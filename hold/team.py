@@ -109,6 +109,10 @@ CREATE TABLE IF NOT EXISTS org_digests (
     id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, day TEXT NOT NULL, summary TEXT DEFAULT '{}',
     delivery TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(org_id, day)
 );
+CREATE TABLE IF NOT EXISTS org_login_fails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT NOT NULL, ip TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 PG_SCHEMA = [
@@ -175,6 +179,8 @@ PG_SCHEMA = [
     """CREATE TABLE IF NOT EXISTS hold_app.org_digests (
         id SERIAL PRIMARY KEY, org_id TEXT NOT NULL, day TEXT NOT NULL, summary TEXT DEFAULT '{}',
         delivery TEXT DEFAULT '', created_at TEXT NOT NULL, UNIQUE(org_id, day))""",
+    """CREATE TABLE IF NOT EXISTS hold_app.org_login_fails (
+        id SERIAL PRIMARY KEY, email TEXT NOT NULL, ip TEXT DEFAULT '', created_at TEXT NOT NULL)""",
 ]
 
 
@@ -197,7 +203,7 @@ def _hash_pw(password: str, salt: bytes) -> bytes:
 
 
 _TEAM_TABLE_RE = re.compile(
-    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers|org_cases|org_case_events|org_agents|org_actions|org_desk|org_vulns|org_leaks|org_digests)\b",
+    r"\b(FROM|INTO|UPDATE|JOIN)\s+(orgs|org_users|org_api_keys|org_watches|org_alerts|org_upgrade_requests|org_backups|suppliers|org_cases|org_case_events|org_agents|org_actions|org_desk|org_vulns|org_leaks|org_digests|org_login_fails)\b",
     re.I,
 )
 
@@ -373,6 +379,9 @@ class Team:
             for col, ddl in (("archived", "INTEGER DEFAULT 0"), ("archived_at", "TEXT DEFAULT ''"),
                              ("archived_by", "TEXT DEFAULT ''"), ("deleted", "INTEGER DEFAULT 0")):
                 cur.execute("ALTER TABLE hold_app.org_alerts ADD COLUMN IF NOT EXISTS %s %s" % (col, ddl))
+            for col, ddl in (("totp_secret", "TEXT DEFAULT ''"), ("totp_enabled", "INTEGER DEFAULT 0"),
+                             ("recovery_hashes", "TEXT DEFAULT ''")):
+                cur.execute("ALTER TABLE hold_app.org_users ADD COLUMN IF NOT EXISTS %s %s" % (col, ddl))
             con.commit()
             con.close()
         else:
@@ -383,6 +392,11 @@ class Team:
                              ("archived_by", "TEXT DEFAULT ''"), ("deleted", "INTEGER DEFAULT 0")):
                 if col not in have:
                     con.execute("ALTER TABLE org_alerts ADD COLUMN %s %s" % (col, ddl))
+            users = {r[1] for r in con.execute("PRAGMA table_info(org_users)").fetchall()}
+            for col, ddl in (("totp_secret", "TEXT DEFAULT ''"), ("totp_enabled", "INTEGER DEFAULT 0"),
+                             ("recovery_hashes", "TEXT DEFAULT ''")):
+                if col not in users:
+                    con.execute("ALTER TABLE org_users ADD COLUMN %s %s" % (col, ddl))
             con.commit()
             con.close()
 
@@ -522,7 +536,30 @@ class Team:
         org = self.get_org(u["org_id"])
         if not org:
             return None
-        return {"id": int(u["id"]), "org_id": u["org_id"], "email": u["email"], "name": u["name"], "role": u["role"]}
+        return {"id": int(u["id"]), "org_id": u["org_id"], "email": u["email"], "name": u["name"], "role": u["role"],
+                "mfa": bool(int(u.get("totp_enabled") or 0))}
+
+    def login_blocked(self, email: str) -> bool:
+        email = (email or "").strip().lower()[:200]
+        if not email:
+            return False
+        cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 600))
+        row = self._one("SELECT COUNT(*) AS n FROM org_login_fails WHERE email=? AND created_at>=?", (email, cutoff))
+        return int((row or {}).get("n") or 0) >= 5
+
+    def note_login_fail(self, email: str, ip: str) -> None:
+        email = (email or "").strip().lower()[:200]
+        if not email:
+            return
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
+        self._write("DELETE FROM org_login_fails WHERE created_at<?", (old,))
+        self._insert("INSERT INTO org_login_fails (email, ip, created_at) VALUES (?,?,?)",
+                     (email, (ip or "")[:80], _now()))
+
+    def clear_login_fails(self, email: str) -> None:
+        email = (email or "").strip().lower()[:200]
+        if email:
+            self._write("DELETE FROM org_login_fails WHERE email=?", (email,))
 
     def user_by_id(self, uid: int) -> dict | None:
         return self._one("SELECT id, org_id, email, name, role FROM org_users WHERE id=?", (int(uid),))
@@ -601,6 +638,94 @@ class Team:
             return self.user_by_id(int(uid))
         except Exception:
             return None
+
+    def pending_token(self, user: dict, step: str) -> str:
+        exp = int(time.time()) + 600
+        msg = "%s.%d.%d" % (step, int(user["id"]), exp)
+        sig = hmac.new(self.key, ("mfa:" + msg).encode(), hashlib.sha256).hexdigest()
+        return msg + "." + sig
+
+    def user_from_pending(self, raw: str, step: str) -> dict | None:
+        if not raw or "." not in raw:
+            return None
+        msg, sig = raw.rsplit(".", 1)
+        good = hmac.new(self.key, ("mfa:" + msg).encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good):
+            return None
+        parts = msg.split(".")
+        if len(parts) != 3 or parts[0] != step:
+            return None
+        try:
+            if int(parts[2]) < time.time():
+                return None
+            return self.user_by_id(int(parts[1]))
+        except Exception:
+            return None
+
+    def _seal_mfa(self, plain: bytes) -> str:
+        nonce = secrets.token_bytes(12)
+        blob = nonce + AESGCM(self.key).encrypt(nonce, plain, b"hold-mfa")
+        return base64.b64encode(blob).decode()
+
+    def _open_mfa(self, text: str) -> bytes:
+        raw = base64.b64decode(text)
+        return AESGCM(self.key).decrypt(raw[:12], raw[12:], b"hold-mfa")
+
+    def mfa_on(self, user_id: int) -> bool:
+        row = self._one("SELECT totp_enabled FROM org_users WHERE id=?", (int(user_id),))
+        return bool(row and int(row.get("totp_enabled") or 0))
+
+    def mfa_setup(self, user: dict) -> dict:
+        from . import mfa
+
+        row = self._one("SELECT email, totp_secret, totp_enabled FROM org_users WHERE id=?", (int(user["id"]),))
+        if not row:
+            raise TeamError("Sign in again.", 401)
+        if int(row.get("totp_enabled") or 0):
+            raise TeamError("This account already has a code.", 409)
+        if row.get("totp_secret"):
+            raw = self._open_mfa(row["totp_secret"])
+        else:
+            raw = secrets.token_bytes(20)
+            self._write("UPDATE org_users SET totp_secret=? WHERE id=?", (self._seal_mfa(raw), int(user["id"])))
+        secret = base64.b32encode(raw).decode().rstrip("=")
+        return {"secret": secret, "secret_grouped": mfa.grouped(secret), "email": row["email"],
+                "otpauth": mfa.otpauth(row["email"], secret)}
+
+    def mfa_enable(self, user: dict, code: str) -> list[str]:
+        from . import mfa
+
+        row = self._one("SELECT totp_secret, totp_enabled FROM org_users WHERE id=?", (int(user["id"]),))
+        if not row or not row.get("totp_secret"):
+            raise TeamError("Open the setup page again.", 400)
+        if int(row.get("totp_enabled") or 0):
+            raise TeamError("This account already has a code.", 409)
+        if not mfa.totp_ok(self._open_mfa(row["totp_secret"]), code):
+            raise TeamError("That code is not right. Check the time on your phone and try the new code.", 401)
+        codes = [secrets.token_hex(4) for _ in range(8)]
+        hashes = json.dumps([mfa.recovery_hash(item) for item in codes])
+        self._write("UPDATE org_users SET totp_enabled=1, recovery_hashes=? WHERE id=?", (hashes, int(user["id"])))
+        return codes
+
+    def mfa_verify(self, user: dict, code: str) -> None:
+        from . import mfa
+
+        row = self._one("SELECT totp_secret, totp_enabled, recovery_hashes FROM org_users WHERE id=?", (int(user["id"]),))
+        if not row or not int(row.get("totp_enabled") or 0) or not row.get("totp_secret"):
+            raise TeamError("Set up the authenticator first.", 400)
+        text = mfa.clean_code(code)
+        if mfa.totp_ok(self._open_mfa(row["totp_secret"]), text):
+            return
+        try:
+            hashes = json.loads(row.get("recovery_hashes") or "[]")
+        except json.JSONDecodeError:
+            hashes = []
+        want = mfa.recovery_hash(text)
+        if want in hashes:
+            hashes = [item for item in hashes if item != want]
+            self._write("UPDATE org_users SET recovery_hashes=? WHERE id=?", (json.dumps(hashes), int(user["id"])))
+            return
+        raise TeamError("That code is not right.", 401)
 
     # --------------------------------------------------------------- API keys
     def _key_hash(self, key: str) -> str:

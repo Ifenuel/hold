@@ -1,19 +1,42 @@
 {% extends "base.html" %}
-{% block title %}Hold — free test{% endblock %}
+{% block title %}Hold — what a company pays{% endblock %}
 {% block body %}
 <div class="wrap">
   <div class="hero st-24">
     <div>
-      <div class="kicker">Free test</div>
-      <h1 class="st-25">25 email checks a day, free.</h1>
-      <p class="sub st-26">Use Hold on any email. The count resets the next day. For a business that needs more, send a message and I will set a higher daily limit and send an invoice.</p>
+      <div class="kicker">For a company</div>
+      <h1 class="st-25">25 email checks a day, free. A company pays for the month.</h1>
+      <p class="sub st-26">Use Hold on any email. The count resets the next day. When the work is real, pick a month, download the invoice, and pay by transfer. No card is charged from this page.</p>
     </div>
   </div>
   <div class="panel mt-18">
-    <div class="kicker">How the free test works</div>
-    <p class="team-note mt-8">Each visitor, workspace or installed copy gets 25 email checks a day. When the limit is reached, wait until the next day. The count resets at midnight UTC. To raise the limit for a company or a self-installed copy, use the Email me button and tell me how many checks you need a day. I send an invoice by email. After payment is confirmed, I raise the limit or issue a signed licence key for the installed copy. No card is charged from this page.</p>
+    <div class="kicker">The month</div>
+    {% for offer in offers %}
+    <h2 class="mt-18">{{ offer.name }} — {{ offer.price }} a month</h2>
+    <p class="team-note mt-8">{{ offer.checks }}. {{ offer.fit }} Shared suppliers, pay checks, call sheets and the PDF pack are included.</p>
+    {% endfor %}
+    <h2 class="mt-18">{{ quote.name }}</h2>
+    <p class="team-note mt-8">{{ quote.fit }}</p>
+    <p class="team-note mt-14">A pay check does not move money. Your app must refuse the debit when Hold says HOLD. Hold only says ALLOW after it has asked the bank for the account name itself.</p>
+    <p class="team-note mt-8"><a href="/agreement">Read the agreement</a></p>
+  </div>
+  <div class="panel mt-18">
+    <div class="kicker">Invoice</div>
+    <p class="team-note mt-8">I send the same invoice by email if you would rather write to me. The file is the bill. I raise the limit after the transfer shows.</p>
+    <form class="mt-14" method="post" action="/invoice">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="org_name">Organisation</label>
+      <input id="org_name" name="org_name" type="text" required>
+      <label for="email">Email for the invoice</label>
+      <input id="email" name="email" type="email" required>
+      <label for="plan">Month</label>
+      <select id="plan" name="plan">
+        {% for offer in offers %}<option value="{{ offer.id }}">{{ offer.name }} — {{ offer.price }}</option>{% endfor %}
+      </select>
+      <button class="btn primary mt-14" type="submit">Download invoice</button>
+    </form>
     <div class="flex-row mt-14">
-      <a class="btn primary" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20higher%20daily%20limit&amp;body=Hello%2C%0A%0AI%20need%20more%20than%2025%20email%20checks%20a%20day%20on%20Hold.%0A%0AOrganisation%3A%0ATeam%20size%3A%0ASaved%20suppliers%3A%0AChecks%20needed%20a%20day%3A%0AMembers%20needed%3A%0AAPI%20keys%20needed%3A%0A%0APlease%20send%20me%20the%20invoice%20and%20next%20steps.">Email me</a>
+      <a class="btn" href="mailto:awoyoemmanuel12@gmail.com?subject=Hold%20month&body=Hello%2C%0A%0AI%20want%20a%20Hold%20month.%0A%0AOrganisation%3A%0AMonth%20(Desk%20or%20Finance)%3A%0A">Email me</a>
       <a class="dl-link" href="/team">Open workspace →</a>
     </div>
   </div>

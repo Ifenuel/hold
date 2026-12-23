@@ -1,6 +1,9 @@
 """Stop a transfer until the account name, the saved supplier and the amount agree."""
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -12,7 +15,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
 from .nuban import bank_code_of, digits, names_match, nuban_status
-from .store import get_pay_enquiry, list_calls, list_suppliers, mark_pay_enquiry_used, save_pay_enquiry
+from .store import get_pay_enquiry, list_calls, list_suppliers, mark_pay_enquiry_used, mark_pay_enquiry_verified, save_pay_enquiry
 
 TTL_SECONDS = 10 * 60
 
@@ -63,11 +66,7 @@ def to_kobo(amount=None, amount_kobo=None) -> int | None:
     return int(money * 100)
 
 
-def lookup_account_name(account: str, bank_code: str) -> tuple[str, str]:
-    """Ask HOLD_NAME_ENQUIRY_URL. Empty name and empty error means the URL is not set."""
-    url = os.environ.get("HOLD_NAME_ENQUIRY_URL", "").strip()
-    if not url:
-        return "", ""
+def _lookup_custom(account: str, bank_code: str, url: str) -> tuple[str, str]:
     parts = urlsplit(url)
     if parts.scheme not in ("https", "http"):
         return "", "The name enquiry URL has to start with https."
@@ -79,6 +78,17 @@ def lookup_account_name(account: str, bank_code: str) -> tuple[str, str]:
     key = os.environ.get("HOLD_NAME_ENQUIRY_KEY", "").strip()
     if key:
         headers["Authorization"] = "Bearer " + key
+    return _read_name(full, headers)
+
+
+def _lookup_paystack(account: str, bank_code: str, secret: str) -> tuple[str, str]:
+    query = urlencode({"account_number": account, "bank_code": bank_code})
+    full = "https://api.paystack.co/bank/resolve?" + query
+    headers = {"Accept": "application/json", "User-Agent": "Hold", "Authorization": "Bearer " + secret}
+    return _read_name(full, headers)
+
+
+def _read_name(full: str, headers: dict) -> tuple[str, str]:
     try:
         timeout = float(os.environ.get("HOLD_HTTP_TIMEOUT", "6") or "6")
     except ValueError:
@@ -100,6 +110,17 @@ def lookup_account_name(account: str, bank_code: str) -> tuple[str, str]:
     if not name:
         return "", "The bank did not return an account name. Do not send the money."
     return name, ""
+
+
+def lookup_account_name(account: str, bank_code: str) -> tuple[str, str]:
+    """Ask the bank. An empty name and an empty error means Hold has no enquiry configured."""
+    url = os.environ.get("HOLD_NAME_ENQUIRY_URL", "").strip()
+    if url:
+        return _lookup_custom(account, bank_code, url)
+    secret = os.environ.get("HOLD_PAYSTACK_SECRET_KEY", "").strip()
+    if secret:
+        return _lookup_paystack(account, bank_code, secret)
+    return "", ""
 
 
 def _recent_confirm(calls: list[dict], now: datetime, days: int = 7) -> bool:
@@ -177,7 +198,7 @@ def decide(account: str, bank_code: str, supplier: dict | None, calls: list[dict
         hold("The amount has to be more than zero.")
     name_ok = bool(supplier and resolved_name and names_match(supplier.get("name") or "", resolved_name))
     if not resolved_name:
-        hold("I do not have the name on this account.")
+        hold("Hold did not get this account name from the bank. Do not send the money.")
     elif supplier and not name_ok:
         hold("The account name is %s. The supplier on file is %s." % (resolved_name, supplier.get("name") or ""))
     saved = digits((supplier or {}).get("account") or "")
@@ -219,8 +240,8 @@ def check_payment(db_path: Path, org_id: str, body: dict, resolver=None, now=Non
     rows = list_suppliers(db_path, org_id or "")
     supplier, find_error = _find_supplier(rows, body.get("supplier_id"), str(body.get("supplier") or body.get("supplier_name") or ""))
     calls = list_calls(db_path, int(supplier["id"])) if supplier else []
-    name_source = "caller"
-    resolved = str(body.get("enquiry_name") or body.get("account_name") or "").strip()
+    resolved = ""
+    name_source = ""
     if resolver is not None:
         resolved, err = resolver(account, code)
         name_source = "bank"
@@ -233,6 +254,9 @@ def check_payment(db_path: Path, org_id: str, body: dict, resolver=None, now=Non
         if looked:
             resolved = looked
             name_source = "bank"
+    resolved = str(resolved or "").strip()
+    if name_source != "bank":
+        resolved = ""
     nuban = nuban_status(code, account) if len(account) == 10 else "bad"
     when = _now(now)
     result = decide(account, code, supplier, calls, resolved, amount_kobo, now=when, find_error=find_error, nuban=nuban)
@@ -258,10 +282,6 @@ def check_payment(db_path: Path, org_id: str, body: dict, resolver=None, now=Non
         "name_source": name_source,
         "expires_in": TTL_SECONDS,
     })
-    if name_source == "caller" and result["verdict"] == "ALLOW":
-        result["reasons"] = list(result["reasons"]) + [
-            "The name came from your server, not from a name enquiry Hold made. Set HOLD_NAME_ENQUIRY_URL if Hold should ask the bank itself."
-        ]
     return result
 
 
@@ -285,6 +305,8 @@ def release_payment(db_path: Path, org_id: str, body: dict, now=None) -> dict:
         raise PayError("This pay check has expired. Check the account again.", 409)
     if str(row.get("verdict") or "") != "ALLOW":
         raise PayError("This pay check was a HOLD. Do not send the money.", 409)
+    if str(row.get("name_source") or "") != "bank":
+        raise PayError("This pay check did not use a name from the bank. Do not send the money.", 409)
     account = digits(str(body.get("account") or ""))
     code, _label = bank_code_of(str(body.get("bank_code") or body.get("bank") or ""))
     amount_kobo = to_kobo(body.get("amount"), body.get("amount_kobo"))
@@ -297,6 +319,15 @@ def release_payment(db_path: Path, org_id: str, body: dict, now=None) -> dict:
         raise PayError("The account, bank or amount does not match the pay check.", 409)
     if not mark_pay_enquiry_used(db_path, enquiry_id, _iso(when)):
         raise PayError("This pay check was already used.", 409)
+    exp = int(created.timestamp()) + TTL_SECONDS
+    token = _sign_debit(db_path, {
+        "id": enquiry_id,
+        "account": account,
+        "bank_code": code,
+        "amount_kobo": amount_kobo,
+        "org_id": str(org_id or ""),
+        "exp": exp,
+    })
     return {
         "verdict": "ALLOW",
         "enquiry_id": enquiry_id,
@@ -305,5 +336,88 @@ def release_payment(db_path: Path, org_id: str, body: dict, now=None) -> dict:
         "resolved_name": row.get("resolved_name") or "",
         "amount_kobo": amount_kobo,
         "supplier_id": row.get("supplier_id"),
+        "debit_token": token,
         "reasons": json.loads(row.get("reasons") or "[]"),
+        "next": "POST /api/v1/pay-verify with this debit_token. Send the money only when that call returns ok. A second call is rejected.",
+    }
+
+
+def _debit_secret(db_path: Path) -> bytes:
+    env = (os.environ.get("HOLD_DEBIT_SECRET") or os.environ.get("HOLD_VAULT_KEY") or "").strip()
+    if env:
+        return hashlib.sha256(b"hold-debit-v1:" + env.encode()).digest()
+    path = Path(db_path).parent / "debit.key"
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(secrets.token_bytes(32))
+    return hashlib.sha256(b"hold-debit-v1:" + path.read_bytes()).digest()
+
+
+def _sign_debit(db_path: Path, payload: dict) -> str:
+    body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
+    sig = hmac.new(_debit_secret(db_path), body.encode(), hashlib.sha256).hexdigest()
+    return body + "." + sig
+
+
+def _open_debit(db_path: Path, token: str) -> dict | None:
+    text = (token or "").strip()
+    if "." not in text:
+        return None
+    body, sig = text.rsplit(".", 1)
+    good = hmac.new(_debit_secret(db_path), body.encode(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(sig, good):
+        return None
+    try:
+        padded = body + "=" * (-len(body) % 4)
+        data = json.loads(base64.urlsafe_b64decode(padded.encode()))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def verify_payment(db_path: Path, org_id: str, body: dict, now=None) -> dict:
+    if not isinstance(body, dict):
+        raise PayError("Send a JSON object.")
+    payload = _open_debit(db_path, str(body.get("debit_token") or ""))
+    if not payload:
+        raise PayError("That debit token is not valid. Do not send the money.", 409)
+    when = _now(now)
+    try:
+        exp = int(payload.get("exp") or 0)
+    except (TypeError, ValueError):
+        exp = 0
+    if exp < int(when.timestamp()):
+        raise PayError("This debit token has expired. Check the account again.", 409)
+    enquiry_id = str(payload.get("id") or "")
+    row = get_pay_enquiry(db_path, enquiry_id)
+    if not row or str(row.get("org_id") or "") != str(payload.get("org_id") or "") or str(row.get("org_id") or "") != str(org_id or ""):
+        raise PayError("That pay check is not in this workspace.", 404)
+    if str(row.get("name_source") or "") != "bank" or str(row.get("verdict") or "") != "ALLOW":
+        raise PayError("This pay check cannot be debited.", 409)
+    if not str(row.get("used_at") or "").strip():
+        raise PayError("Release the pay check before you debit.", 409)
+    if str(row.get("verified_at") or "").strip():
+        raise PayError("This debit token was already used.", 409)
+    account = digits(str(body.get("account") or payload.get("account") or ""))
+    code, _label = bank_code_of(str(body.get("bank_code") or body.get("bank") or payload.get("bank_code") or ""))
+    if body.get("amount") not in (None, "") or body.get("amount_kobo") not in (None, ""):
+        amount_kobo = to_kobo(body.get("amount"), body.get("amount_kobo"))
+    else:
+        amount_kobo = to_kobo(None, payload.get("amount_kobo"))
+    saved_amount = row.get("amount_kobo")
+    saved_amount = int(saved_amount) if saved_amount not in (None, "") else None
+    if account != digits(str(row.get("account") or "")) or code != str(row.get("bank_code") or "") or amount_kobo != saved_amount:
+        raise PayError("The account, bank or amount does not match the pay check.", 409)
+    if account != digits(str(payload.get("account") or "")) or code != str(payload.get("bank_code") or "") or amount_kobo != int(payload.get("amount_kobo") or -1):
+        raise PayError("The account, bank or amount does not match the debit token.", 409)
+    if not mark_pay_enquiry_verified(db_path, enquiry_id, _iso(when)):
+        raise PayError("This debit token was already used.", 409)
+    return {
+        "ok": True,
+        "enquiry_id": enquiry_id,
+        "account": account,
+        "bank_code": code,
+        "amount_kobo": amount_kobo,
+        "resolved_name": row.get("resolved_name") or "",
+        "supplier_id": row.get("supplier_id"),
     }

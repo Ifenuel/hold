@@ -78,7 +78,7 @@ The repository includes automated tests for email checks, DMARC and DKIM verific
 
 - Hold is a decision aid, not a legal finding or a guarantee. A stolen mailbox that sends a perfect email with the same bank account and no bad link can still pass. Call the saved number before money moves.
 - Hold is not a full antivirus engine. It does not stop live file encryption, decrypt ransomware files, remove a running program or verify UEFI firmware signatures.
-- Hold does not have built-in multi-factor authentication or a high-volume login lockout. Use a strong reverse proxy and hosting protections for internet-facing deployments.
+- Workspace sign-in asks for a second code from an authenticator app after the password, unless `HOLD_REQUIRE_MFA=0`. Recovery codes are shown once and each code works once. Five wrong passwords on the same email lock that email for ten minutes. The count is stored with the workspace, not only in memory. The patient vault still uses its own lockout.
 - The public website accepts email uploads up to 2 MB because of the host request limit. The local CLI scans large files in a stream.
 - Old `.doc`, `.xls` and `.ppt` locked files may need their own tools. Unknown document passwords are not guessed.
 - Hold cannot guarantee zero false positives or zero misses. It separates sender authentication from content checks, resolves known tracking wrappers to the real target and keeps high-risk checks active for trusted senders, but a careful fraud email can still pass and a harmless email can still need review.

@@ -23,7 +23,8 @@
         <label for="lpassword">Password</label><input id="lpassword" type="password" name="password" autocomplete="current-password" required>
         <button class="btn primary" type="submit">Sign in</button>
       </form>
-      <p class="team-note mt-16">Free test: 25 checks a day, 2 members, 3 suppliers, 1 watch and 1 API key. The count resets the next day. Need more? <a href="/limits" class="accent">See free test limits</a>.</p>
+      <p class="team-note mt-16">Free test: 25 checks a day, 2 members, 3 suppliers, 1 watch and 1 API key. The count resets the next day. Need more? <a href="/limits" class="accent">See what a company pays</a>.</p>
+      {% if mfa %}<p class="team-note">After the password, Hold asks for a code from your authenticator app.</p>{% endif %}
     </div>
     <div class="auth-panel">
       <div class="kicker">New workspace</div>

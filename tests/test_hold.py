@@ -1152,8 +1152,12 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     assert "Request upgrade" not in settings_page.text
     limits = c.get("/limits")
     assert limits.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in limits.text and "Email me" in limits.text and "25 email checks a day" in limits.text
-    assert "$49" not in limits.text and "Pricing" not in limits.text and "Bank plan" not in limits.text and "Team plan" not in limits.text and ">awoyoemmanuel12@gmail.com<" not in limits.text
+    assert "₦150,000" in limits.text and "₦400,000" in limits.text and "Read the agreement" in limits.text
+    assert "$49" not in limits.text and ">awoyoemmanuel12@gmail.com<" not in limits.text
     assert c.get("/pricing", follow_redirects=False).status_code == 303
+    assert c.get("/agreement").status_code == 200 and "Emmanuel Awoyo" in c.get("/agreement").text
+    inv = c.post("/invoice", data={"org_name": "Lagoon Clinic", "email": "ada@lagoon.ng", "plan": "desk", "csrf_token": _csrf(limits.text)})
+    assert inv.status_code == 200 and inv.headers["content-type"].startswith("application/pdf") and inv.content[:4] == b"%PDF"
 
     # mark alerts read
     read = c.post("/app/alerts/read", data={"csrf_token": tok}, follow_redirects=False)

@@ -111,13 +111,14 @@ Server response actions run on the Edge host only. The bridge starts in dry-run 
 
 ## Workspace and API
 
-Open `/team` to create a workspace or sign in. A workspace has members and roles (owner, admin, analyst, viewer), shared suppliers, cases, API keys, watches and alerts. Settings, the audit log and backups are at `/team/settings` and `/team/audit`. You can download a backup as a readable PDF report that lists what is inside it. Passwords and secret keys are never shown in that report. The encrypted restore file stays in Hold. The audit log exports as a PDF report or a CSV file.
+Open `/team` to create a workspace or sign in. After the password, Hold asks for a code from an authenticator app. Save the recovery codes. They are shown once. A workspace has members and roles (owner, admin, analyst, viewer), shared suppliers, cases, API keys, watches and alerts. Settings, the audit log and backups are at `/team/settings` and `/team/audit`. You can download a backup as a readable PDF report that lists what is inside it. Passwords and secret keys are never shown in that report. The encrypted restore file stays in Hold. The audit log exports as a PDF report or a CSV file.
 
 The team API uses an `X-API-Key` header. A workspace key starts with `hld_`.
 
 - `POST /api/v1/check` checks an email with optional `expected_account`, `expected_bank` and `expected_domain`, and returns the verdict, score, findings, case ID, report links and checks left.
-- `POST /api/v1/pay-check` checks one Nigerian account before money moves. Send `account`, `bank_code` (or `bank`), `supplier` or `supplier_id`, `amount` in naira, and `enquiry_name` if Hold is not calling the bank itself. The answer is **ALLOW** or **HOLD**, with an `enquiry_id` that lasts ten minutes.
-- `POST /api/v1/pay-release` sends nothing. It says the debit may go only when `account`, `bank_code` and `amount` are the same as that check. A check can be used once. A HOLD cannot be released. A different account from the one you just checked is rejected.
+- `POST /api/v1/pay-check` checks one Nigerian account before money moves. Send `account`, `bank_code` (or `bank`), `supplier` or `supplier_id`, and `amount` in naira. Hold asks the bank for the account name. A name you type in is ignored. The answer is **ALLOW** or **HOLD**, with an `enquiry_id` that lasts ten minutes. If Hold has no name enquiry configured, the answer is **HOLD**.
+- `POST /api/v1/pay-release` sends nothing. It returns a `debit_token` only when the check was **ALLOW**, the name came from the bank, and `account`, `bank_code` and `amount` are the same as that check. A check can be released once. A HOLD cannot be released.
+- `POST /api/v1/pay-verify` is the call your payment app makes before it debits. Send the `debit_token`. It returns `ok` once. A second call, a mismatch, an expired token or a HOLD is rejected. Do not send the money unless this call returns `ok`.
 - `POST /api/v1/edge/heartbeat`, `POST /api/v1/edge/findings`, `POST /api/v1/edge/vulnerabilities`, `GET /api/v1/edge/actions` and `POST /api/v1/edge/actions/{id}/result` let a Hold Edge bridge register its host, send findings and the patch list, and pull and answer queued actions. A repeated `external_id` is dropped.
 - `GET /api/cron/watch` with the cron secret runs active watches, escalation and the daily digest.
 - `GET /healthz` is a health check.
@@ -209,8 +210,8 @@ python -m hold.cli watch --once
 Hold is one check in a workflow, not a final legal finding. When money is on the line, call the person on the number already saved.
 
 - Hold does not dial a supplier; it prints the call sheet and keeps the call log.
-- A pay check does not move money and does not reverse it. The app that calls Hold has to refuse the debit when the answer is HOLD.
-- If `HOLD_NAME_ENQUIRY_URL` is empty, Hold uses the account name your server sends. A caller who lies about that name can still be told ALLOW. Set the URL when Hold itself should ask for the name.
+- A pay check does not move money and does not reverse it. The app that calls Hold has to call `POST /api/v1/pay-verify` and refuse the debit unless that call returns `ok`.
+- Hold does not trust a name your server types in. Set `HOLD_NAME_ENQUIRY_URL` or `HOLD_PAYSTACK_SECRET_KEY`. If neither is set, every pay check is a **HOLD**.
 - A confirmed call means someone logged `confirmed` on that supplier in the last 7 days. Hold does not place the call, and it does not change the saved account.
 - A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass.
 - Hold does not block mail inside a personal free Gmail inbox without mail routing. The IMAP watcher records alerts after delivery; only the mail gateway blocks before delivery.
