@@ -4,17 +4,10 @@
   var stack = root.querySelector(".board-stack");
   var cursor = root.querySelector(".board-cursor");
   var caption = root.querySelector("[data-caption]");
-  var price = root.querySelector("[data-price]");
-  var figure = root.querySelector("[data-price-figure]");
-  var note = root.querySelector("[data-price-note]");
   var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   var playing = !reduced;
   var timer = 0;
   var step = 0;
-  var prices = {
-    desk: ["NGN 150,000", "1,000 email checks a day"],
-    finance: ["NGN 400,000", "10,000 email checks a day"]
-  };
   var script = [
     { pane: "mail", hot: "hold", caption: "The link says PDF. The file is an installer.", hold: 2800 },
     { pane: "mail", hot: "filehold", caption: "A script, a buried program, or macros. Nothing is opened.", hold: 2600 },
@@ -25,7 +18,7 @@
     { pane: "rest", hot: "age", caption: "Registered this week. That is not your supplier.", hold: 2200 },
     { pane: "rest", hot: "chart", caption: "A ransom or a new account stays HOLD. Do not pay.", hold: 2200 },
     { pane: "rest", hot: "key", caption: "The chart is encrypted. The key is not in the database.", hold: 2400 },
-    { pane: "rest", hot: "finance", caption: "Desk is NGN 150,000. Finance is NGN 400,000.", hold: 2800, plan: "finance" }
+    { pane: "rest", hot: "free", caption: "Free to use. No card. No invoice.", hold: 2400 }
   ];
 
   function fit() {
@@ -39,13 +32,6 @@
       el.classList.toggle("on", el.getAttribute("data-pane") === name);
     });
     fit();
-  }
-
-  function setPlan(id) {
-    if (!price || !prices[id]) return;
-    price.setAttribute("data-price", id);
-    if (figure) figure.textContent = prices[id][0];
-    if (note) note.textContent = prices[id][1];
   }
 
   function moveTo(name) {
@@ -66,8 +52,6 @@
     var beat = script[step];
     show(beat.pane);
     if (caption) caption.textContent = beat.caption;
-    if (beat.plan) setPlan(beat.plan);
-    else if (beat.pane !== "rest") setPlan("desk");
     root.querySelectorAll("[data-chapter]").forEach(function (b) {
       b.setAttribute("aria-current", b.getAttribute("data-chapter") === beat.pane ? "true" : "false");
     });
@@ -110,14 +94,7 @@
     });
   }
 
-  root.querySelectorAll("[data-set-price]").forEach(function (b) {
-    b.addEventListener("click", function () {
-      setPlan(b.getAttribute("data-set-price"));
-    });
-  });
-
   window.addEventListener("resize", fit);
-  setPlan("desk");
   go(0);
   if (playing) arm();
 })();

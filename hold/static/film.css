@@ -97,8 +97,6 @@ section.board{
   -webkit-appearance:none;appearance:none;flex:1;border:0;background:transparent;color:#14161C;
   border-radius:999px;min-height:38px;font-weight:700;
 }
-.tile[data-price="desk"] [data-set-price="desk"],
-.tile[data-price="finance"] [data-set-price="finance"]{background:#2442F5;color:#fff}
 .figure{margin-top:12px;background:#2442F5;color:#fff;border-radius:16px;padding:16px}
 .figure b{display:block;font-family:"Space Grotesk",Inter,sans-serif;font-size:32px;letter-spacing:-.045em;line-height:1;color:#fff}
 .figure span{display:block;margin-top:6px;color:#E7ECFF;font-size:13px}
