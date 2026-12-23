@@ -4,7 +4,7 @@ I built Hold because small clinics, firms and suppliers lose money to fake email
 
 Hold checks one email and gives a plain answer: **HOLD**, **CHECK** or **OK**. It explains each reason and offers the next safe step. It also keeps proof in a PDF pack that a bank, a lawyer or the police can read. Before money moves, Hold can check the account the bank would pay: the name on that account has to match the supplier you saved, and a new account stays blocked until a confirmed call is on file. Beyond email, Hold protects patient records, watches an office server, checks sign-ins and keeps a security desk for small teams.
 
-Try the hosted app at [hold-woad.vercel.app](https://hold-woad.vercel.app). You can also run Hold on an office computer or server with Python and optional Docker.
+Hold is free to use. Try the hosted app at [hold-woad.vercel.app](https://hold-woad.vercel.app), or run it on an office computer or server with Python and optional Docker.
 
 ## What a verdict means
 
@@ -22,8 +22,7 @@ Each finding states what Hold saw and what to do next. Staff do not need to read
 
 - Checks SPF, DKIM and DMARC against live DNS, and checks the sender domain's age and registrar.
 - Checks Reply-To, Return-Path, Message-ID and display names for mismatches.
-- Flags a display name that claims a bank or a major service while the email comes from another domain.
-- Flags sender domains that copy a brand name with extra words, such as `paypal-verify.top`.
+- Flags a display name that claims a bank or a major service while the email comes from another domain, and sender domains that copy a brand name with extra words, such as `paypal-verify.top`.
 - Reads forwarded messages and checks the original sender, not the person who pressed Forward.
 - Checks link text against the real destination.
 
@@ -31,11 +30,21 @@ Each finding states what Hold saw and what to do next. Staff do not need to read
 
 - Finds bank account numbers, amounts, change-of-account wording and pressure words.
 - Compares the account in the email with the account saved for that supplier. A different account is a **HOLD**.
-- `POST /api/v1/pay-check` does the same check on the account itself, before a transfer. The name the bank holds for that NUBAN has to match the supplier. A different account is a **HOLD** until someone logs a confirmed call on the number already saved.
 - Catches stolen mailboxes: a signed sender that asks for a new bank account, a fake reply chain, or a QR code payment request.
 - Reads QR codes in email images, extracts the payee, account, bank and amount, and compares the account with the saved supplier.
 - Prints a one-page call sheet with questions to ask the supplier, and keeps the call outcome on the case.
 - Trusted staff and supplier senders can be saved per workspace. Routine low and medium checks are waived for them. High-risk checks still run, because a real mailbox can be stolen.
+
+### Pay check before a transfer
+
+Hold can check the account a payment app is about to pay, before the money leaves. This is supplier-change protection. The bank app shows the account name; Hold checks that name against the supplier the company saved.
+
+- `POST /api/v1/pay-check` takes one Nigerian account number, the bank, the supplier and the amount. Hold asks the bank for the account name. A name the caller types in is ignored. The answer is **ALLOW** or **HOLD**, with an `enquiry_id` that lasts ten minutes. If Hold has no name enquiry configured, the answer is **HOLD**.
+- A different account from the saved one is a **HOLD** until someone logs a confirmed call to the saved number. Hold never changes the saved account.
+- `POST /api/v1/pay-release` sends nothing. It returns a `debit_token` only when the check was **ALLOW**, the name came from the bank, and the account, bank and amount are the same as that check. A check can be released once.
+- `POST /api/v1/pay-verify` is the call the payment app makes before it debits. It returns `ok` once. A second call, a mismatch, an expired token or a HOLD is rejected.
+- Hold does not move money. The app that calls Hold must call `pay-verify` and refuse the debit unless that call returns `ok`.
+- Hold asks for the account name through `HOLD_NAME_ENQUIRY_URL` or a Paystack secret key. Set `HOLD_NAME_ENQUIRY_URL` or `HOLD_PAYSTACK_SECRET_KEY`. If neither is set, every pay check is a **HOLD**.
 
 ### Links, files and attachments
 
@@ -116,9 +125,6 @@ Open `/team` to create a workspace or sign in. After the password, Hold asks for
 The team API uses an `X-API-Key` header. A workspace key starts with `hld_`.
 
 - `POST /api/v1/check` checks an email with optional `expected_account`, `expected_bank` and `expected_domain`, and returns the verdict, score, findings, case ID, report links and checks left.
-- `POST /api/v1/pay-check` checks one Nigerian account before money moves. Send `account`, `bank_code` (or `bank`), `supplier` or `supplier_id`, and `amount` in naira. Hold asks the bank for the account name. A name you type in is ignored. The answer is **ALLOW** or **HOLD**, with an `enquiry_id` that lasts ten minutes. If Hold has no name enquiry configured, the answer is **HOLD**.
-- `POST /api/v1/pay-release` sends nothing. It returns a `debit_token` only when the check was **ALLOW**, the name came from the bank, and `account`, `bank_code` and `amount` are the same as that check. A check can be released once. A HOLD cannot be released.
-- `POST /api/v1/pay-verify` is the call your payment app makes before it debits. Send the `debit_token`. It returns `ok` once. A second call, a mismatch, an expired token or a HOLD is rejected. Do not send the money unless this call returns `ok`.
 - `POST /api/v1/edge/heartbeat`, `POST /api/v1/edge/findings`, `POST /api/v1/edge/vulnerabilities`, `GET /api/v1/edge/actions` and `POST /api/v1/edge/actions/{id}/result` let a Hold Edge bridge register its host, send findings and the patch list, and pull and answer queued actions. A repeated `external_id` is dropped.
 - `GET /api/cron/watch` with the cron secret runs active watches, escalation and the daily digest.
 - `GET /healthz` is a health check.
@@ -210,8 +216,6 @@ python -m hold.cli watch --once
 Hold is one check in a workflow, not a final legal finding. When money is on the line, call the person on the number already saved.
 
 - Hold does not dial a supplier; it prints the call sheet and keeps the call log.
-- A pay check does not move money and does not reverse it. The app that calls Hold has to call `POST /api/v1/pay-verify` and refuse the debit unless that call returns `ok`.
-- Hold does not trust a name your server types in. Set `HOLD_NAME_ENQUIRY_URL` or `HOLD_PAYSTACK_SECRET_KEY`. If neither is set, every pay check is a **HOLD**.
 - A confirmed call means someone logged `confirmed` on that supplier in the last 7 days. Hold does not place the call, and it does not change the saved account.
 - A perfect email from a stolen mailbox with the same bank account, no bad link and no unusual request can still pass.
 - Hold does not block mail inside a personal free Gmail inbox without mail routing. The IMAP watcher records alerts after delivery; only the mail gateway blocks before delivery.
