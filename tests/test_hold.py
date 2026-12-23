@@ -1152,12 +1152,13 @@ def test_team_web_signup_check_key_and_isolation(tmp_path, monkeypatch):
     assert "Request upgrade" not in settings_page.text
     limits = c.get("/limits")
     assert limits.status_code == 200 and "mailto:awoyoemmanuel12@gmail.com" in limits.text and "Email me" in limits.text and "25 email checks a day" in limits.text
-    assert "₦150,000" in limits.text and "₦400,000" in limits.text and "Read the agreement" in limits.text
+    assert "₦150,000" not in limits.text and "₦400,000" not in limits.text and "Download invoice" not in limits.text and "/invoice" not in limits.text
     assert "$49" not in limits.text and ">awoyoemmanuel12@gmail.com<" not in limits.text
     assert c.get("/pricing", follow_redirects=False).status_code == 303
-    assert c.get("/agreement").status_code == 200 and "Emmanuel Awoyo" in c.get("/agreement").text
-    inv = c.post("/invoice", data={"org_name": "Lagoon Clinic", "email": "ada@lagoon.ng", "plan": "desk", "csrf_token": _csrf(limits.text)})
-    assert inv.status_code == 200 and inv.headers["content-type"].startswith("application/pdf") and inv.content[:4] == b"%PDF"
+    assert c.get("/invoice").status_code in (404, 405)
+    assert c.get("/agreement").status_code == 404
+    home = c.get("/")
+    assert "150,000" not in home.text and "400,000" not in home.text
 
     # mark alerts read
     read = c.post("/app/alerts/read", data={"csrf_token": tok}, follow_redirects=False)
@@ -1818,9 +1819,9 @@ def test_public_web_check_limit_and_clean_site(tmp_path, monkeypatch):
     c = TestClient(app)
     home = c.get("/")
     assert 'href="/pricing"' not in home.text and "Pricing" not in home.text
-    assert "Free test: 25 email checks a day" in home.text and "Email me" in home.text
+    assert "Free to use: 25 email checks a day" in home.text and "Email me" in home.text
     limits = c.get("/limits")
-    assert limits.status_code == 200 and "25 email checks a day, free" in limits.text
+    assert limits.status_code == 200 and "25 email checks a day" in limits.text and "free" in limits.text.lower()
     tok = _csrf(home.text)
     payload = raw("real-payment-lure.eml").decode("utf-8", errors="replace")
     for _ in range(2):
