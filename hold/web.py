@@ -30,7 +30,6 @@ from .domainpdf import build_domain_pdf
 from .desk_pdf import ACTION_LABELS, build_audit_pdf, build_backup_pdf, describe_meta
 from .service import Hold, DailyLimitError
 from .mfa import required as mfa_required
-from .offer import OFFERS, QUOTE, invoice_pdf, offer_by_id
 from .paycheck import PayError, check_payment, release_payment, verify_payment
 from .textguard import analyze_message
 from .callsheet import OUTCOMES, build_call_sheet
@@ -293,7 +292,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     @app.head("/sitemap.xml", include_in_schema=False)
     def sitemap_xml(request: Request):
         base = str(request.base_url).rstrip("/")
-        paths = ["/", "/cases", "/devices", "/domain", "/limits", "/agreement", "/hospitals", "/message", "/suppliers", "/privacy"]
+        paths = ["/", "/cases", "/devices", "/domain", "/limits", "/hospitals", "/message", "/suppliers", "/privacy"]
         body = '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         for p in paths:
             body += "  <url><loc>%s%s</loc></url>\n" % (base, p)
@@ -1269,31 +1268,7 @@ def create_app(data_dir: str | None = None, online: bool | None = None) -> FastA
     def limits_page(request: Request, err: str = "", msg: str = ""):
         actor = _team_actor(request)
         return templates.TemplateResponse(request, "limits.html",
-                                          _team_ctx(request, actor, tab="", err=err, msg=msg, offers=OFFERS, quote=QUOTE) if actor else _ctx(request, tab="", err=err, msg=msg, offers=OFFERS, quote=QUOTE))
-
-    @app.get("/agreement", response_class=HTMLResponse)
-    @app.head("/agreement", response_class=HTMLResponse)
-    def agreement_page(request: Request):
-        return templates.TemplateResponse(request, "agreement.html", _ctx(request))
-
-    @app.post("/invoice")
-    def invoice_download(request: Request, org_name: str = Form(""), email: str = Form(""), plan: str = Form(""),
-                         csrf_token: str = Form("")):
-        bad = _csrf_fail(request, csrf_token)
-        if bad:
-            return bad
-        offer = offer_by_id(plan)
-        org_name = (org_name or "").strip()
-        email = (email or "").strip()
-        if not offer or not org_name or "@" not in email:
-            return RedirectResponse("/limits?err=" + quote_plus("Type the organisation, a real email, and choose Desk or Finance."), status_code=303)
-        issued = time.strftime("%Y-%m-%d", time.gmtime())
-        due = time.strftime("%Y-%m-%d", time.gmtime(time.time() + 14 * 86400))
-        number = "HOLD-" + time.strftime("%Y%m%d", time.gmtime()) + "-" + secrets.token_hex(2).upper()
-        pdf = invoice_pdf(number, issued, due, org_name, email, offer)
-        filename = "hold-invoice-%s.pdf" % number
-        return Response(content=pdf, media_type="application/pdf",
-                        headers={"Content-Disposition": 'attachment; filename="%s"' % filename})
+                                          _team_ctx(request, actor, tab="", err=err, msg=msg) if actor else _ctx(request, tab="", err=err, msg=msg))
 
     @app.get("/pricing")
     def pricing_moved():
