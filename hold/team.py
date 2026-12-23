@@ -1811,19 +1811,21 @@ class Team:
                             "delivery": digest.get("delivery", ""), **{k: v for k, v in dsum.items() if k not in ("low_medium", "high_critical", "text")}},
         }
 
-    def digest_make(self, org_id: str, day: str | None = None, force: bool = False) -> dict | None:
+    def digest_make(self, org_id: str, day: str | None = None, force: bool = False, only_if_open: bool = False) -> dict | None:
         """Store one daily digest for the org. Returns None when today's digest already exists."""
         day = day or _period()
         if not force and self._one("SELECT id FROM org_digests WHERE org_id=? AND day=?", (org_id, day)):
             return None
         if force and self._one("SELECT id FROM org_digests WHERE org_id=? AND day=?", (org_id, day)):
             self._write("DELETE FROM org_digests WHERE org_id=? AND day=?", (org_id, day))
+        counts = self.seccase_counts(org_id)
+        if only_if_open and counts["open_n"] == 0:
+            return None
         cases = self._all("SELECT * FROM org_cases WHERE org_id=? AND status!='closed' ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END, updated_at DESC LIMIT 200", (org_id,))
         low_med = [{"ref": c["ref"], "title": c["title"], "severity": c["severity"], "status": c["status"],
                     "owner": c.get("owner") or ""} for c in cases if c.get("severity") in ("low", "medium")]
         open_high = [{"ref": c["ref"], "title": c["title"], "severity": c["severity"], "owner": c.get("owner") or ""}
                      for c in cases if c.get("severity") in ("high", "critical")]
-        counts = self.seccase_counts(org_id)
         summary = {"open": counts["open_n"], "low_medium_open": len(low_med), "high_critical_open": len(open_high),
                    "low_medium": low_med[:40], "high_critical": open_high[:20],
                    "text": "Daily digest %s: %d open cases. %d high or critical. %d low or medium listed." % (day, counts["open_n"], len(open_high), len(low_med))}
@@ -1895,7 +1897,7 @@ class Team:
             esc = self.desk_escalate(org_id, settings)
             digest = None
             if now_utc_hour >= int(settings.get("digest_hour", 8)):
-                digest = self.digest_make(org_id, day)
+                digest = self.digest_make(org_id, day, only_if_open=True)
                 if digest:
                     delivery = ""
                     to = settings.get("on_call_email") or org.get("alert_email") or ""
