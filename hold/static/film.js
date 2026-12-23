@@ -12,22 +12,37 @@
   var timer = 0;
   var step = 0;
   var prices = {
-    desk: ["₦150,000", "1,000 email checks a day"],
-    finance: ["₦400,000", "10,000 email checks a day"]
+    desk: ["NGN 150,000", "1,000 email checks a day"],
+    finance: ["NGN 400,000", "10,000 email checks a day"]
   };
   var script = [
-    { pane: "menu", hot: "mail", caption: "One desk. The mail, the account, the payment.", hold: 1100 },
-    { pane: "mail", hot: "hold", caption: "The link says PDF. The file is an installer.", hold: 2500 },
-    { pane: "menu", hot: "bank", caption: "Next, the name on the account.", hold: 800 },
-    { pane: "bank", hot: "mismatch", caption: "They typed one name. The bank returned another.", hold: 2700 },
-    { pane: "menu", hot: "pay", caption: "Money does not leave on a typed name.", hold: 800 },
-    { pane: "pay", hot: "token", caption: "The bank name matches. The debit token works once.", hold: 2700 },
-    { pane: "menu", hot: "team", caption: "Who is allowed to release a payment.", hold: 800 },
-    { pane: "team", hot: "code", caption: "A password is not enough. Five wrong tries lock the desk.", hold: 2500 },
-    { pane: "menu", hot: "proof", caption: "What you keep if the bank asks.", hold: 800 },
-    { pane: "proof", hot: "hash", caption: "The original email stays. Each step locks the one before it.", hold: 2500 },
-    { pane: "menu", hot: "price", caption: "What a company pays for the month.", hold: 800 },
-    { pane: "price", hot: "finance", caption: "Desk is ₦150,000. Finance is ₦400,000.", hold: 2800, plan: "finance" }
+    { pane: "menu", hot: "mail", caption: "Start with the mail that asks for money.", hold: 900 },
+    { pane: "mail", hot: "hold", caption: "The link says PDF. The file is an installer.", hold: 2200 },
+    { pane: "menu", hot: "files", caption: "Then what is inside the attachment.", hold: 700 },
+    { pane: "files", hot: "filehold", caption: "A script, a buried program, or macros. Hold does not open it.", hold: 2200 },
+    { pane: "menu", hot: "bank", caption: "The name on the account comes from the bank.", hold: 700 },
+    { pane: "bank", hot: "mismatch", caption: "They typed one name. The bank returned another.", hold: 2300 },
+    { pane: "menu", hot: "supplier", caption: "A saved supplier account that suddenly changes.", hold: 700 },
+    { pane: "supplier", hot: "changed", caption: "Call the number you already saved. Do not use the one in the mail.", hold: 2300 },
+    { pane: "menu", hot: "pay", caption: "Money does not leave on a typed name.", hold: 700 },
+    { pane: "pay", hot: "token", caption: "The bank name matches. The debit token works once.", hold: 2300 },
+    { pane: "menu", hot: "proof", caption: "What you keep if the bank or the police ask.", hold: 700 },
+    { pane: "proof", hot: "hash", caption: "The original email stays. Each step locks the one before it.", hold: 2200 },
+    { pane: "menu", hot: "more", caption: "The rest of the desk.", hold: 700 },
+    { pane: "more", hot: "sms", caption: "Texts and calls get the same stop.", hold: 800 },
+    { pane: "sms", hot: "sms-hold", caption: "A text that is not from the bank stays HOLD.", hold: 2100 },
+    { pane: "more", hot: "domain", caption: "A domain that only looks like the real one.", hold: 700 },
+    { pane: "domain", hot: "age", caption: "Registered this week. That is not your supplier.", hold: 2100 },
+    { pane: "more", hot: "device", caption: "The phone on the finance desk.", hold: 700 },
+    { pane: "device", hot: "sideload", caption: "The phone flags the text before anyone taps it.", hold: 2100 },
+    { pane: "more", hot: "clinic", caption: "A clinic inbox holds records and supplier payments.", hold: 700 },
+    { pane: "clinic", hot: "chart", caption: "A ransom or a new account stays HOLD. Do not pay.", hold: 2100 },
+    { pane: "more", hot: "vault", caption: "The patient vault.", hold: 700 },
+    { pane: "vault", hot: "key", caption: "The chart is encrypted. The key is not in the database.", hold: 2200 },
+    { pane: "more", hot: "team", caption: "Who can release a payment.", hold: 700 },
+    { pane: "team", hot: "code", caption: "A password is not enough. Five wrong tries lock the desk.", hold: 2200 },
+    { pane: "more", hot: "price", caption: "What a company pays for the month.", hold: 700 },
+    { pane: "price", hot: "finance", caption: "Desk is NGN 150,000. Finance is NGN 400,000.", hold: 2400, plan: "finance" }
   ];
 
   function show(name) {

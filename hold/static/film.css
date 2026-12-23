@@ -52,7 +52,7 @@
 }
 .film-view{
   position:relative;
-  height:470px;
+  height:520px;
 }
 .film-pane{
   position:absolute;
@@ -77,11 +77,8 @@
   padding-bottom:12px;
   border-bottom:1px solid #eceae4;
 }
-.film-back i{
-  width:22px;
-  color:#98a;
-  font-style:normal;
-}
+.film-back{color:#12131a}
+.film-back i{width:22px;color:#5c6570;font-style:normal}
 .film-banner{
   background:var(--blue);
   color:#fff;
@@ -193,7 +190,7 @@
 .member .av{
   width:42px;height:42px;border-radius:50%;
   display:grid;place-items:center;
-  background:#ece9ff;color:var(--blue);
+  background:#ece9ff;color:#2442F5;
   font-weight:700;
 }
 .member b{display:block;letter-spacing:-.02em}
@@ -216,12 +213,17 @@
 .film-cursor svg{display:block}
 .film-cursor.tap svg{animation:tap .28s ease}
 @keyframes tap{40%{transform:scale(.82)} 100%{transform:scale(1)}}
+.film-card,
+.film-card button{
+  color:#12131a;
+}
 .film-caption{
   min-height:48px;
   margin:14px 4px 0;
   font-size:15px;
   letter-spacing:-.02em;
-  color:#3a3a36;
+  color:#F4F7FF;
+  font-weight:600;
 }
 .film-controls{
   display:flex;
@@ -231,19 +233,26 @@
   margin-top:8px;
 }
 .film-controls button{
-  border:1px solid #e4e1d8;
-  background:#fff;
+  background:#121722;
+  color:#F4F7FF;
+  border:1px solid #3A547A;
   border-radius:999px;
   min-height:36px;
   padding:0 12px;
   font-size:13px;
-  font-weight:600;
+  font-weight:650;
 }
 .film-controls button[aria-current="true"]{
-  background:var(--ink);
+  background:#2442F5;
   color:#fff;
-  border-color:var(--ink);
+  border-color:#2442F5;
 }
+.seg button{color:#12131a}
+[data-price="desk"] [data-set-price="desk"],
+[data-price="finance"] [data-set-price="finance"]{
+  color:#fff;
+}
+.film-row{min-height:44px;font-size:15px}
 @media (max-width:480px){
   .film-card{min-height:520px;border-radius:22px}
   .film-view{height:440px}

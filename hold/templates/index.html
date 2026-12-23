@@ -52,11 +52,12 @@
               <span>clinic@hold.example</span>
             </div>
             <div class="film-row" data-hot="mail"><span class="film-ico">@</span> Check a mail <span class="chev">›</span></div>
+            <div class="film-row" data-hot="files"><span class="film-ico">F</span> Files <span class="chev">›</span></div>
             <div class="film-row" data-hot="bank"><span class="film-ico">#</span> Bank name <span class="chev">›</span></div>
+            <div class="film-row" data-hot="supplier"><span class="film-ico">S</span> Supplier <span class="chev">›</span></div>
             <div class="film-row" data-hot="pay"><span class="film-ico">₦</span> Pay release <span class="chev">›</span></div>
-            <div class="film-row" data-hot="team"><span class="film-ico">+</span> Team <span class="chev">›</span></div>
             <div class="film-row" data-hot="proof"><span class="film-ico">=</span> Evidence <span class="chev">›</span></div>
-            <div class="film-row" data-hot="price"><span class="film-ico">•</span> Price <span class="chev">›</span></div>
+            <div class="film-row" data-hot="more"><span class="film-ico">+</span> The rest of Hold <span class="chev">›</span></div>
           </div>
 
           <div class="film-pane sub" data-pane="mail">
@@ -66,6 +67,68 @@
             <div class="mail-from"><span>Link says</span><b>Invoice.pdf</b></div>
             <div class="mail-from"><span>File is</span><b class="bad">setup.exe</b></div>
             <div class="film-stamp hold" data-hot="hold">HOLD — do not open</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="files">
+            <div class="film-back"><i>‹</i> Files</div>
+            <div class="mail-from"><span>PDF</span><b class="bad">hidden script inside</b></div>
+            <div class="mail-from"><span>ZIP</span><b class="bad">setup.exe buried in it</b></div>
+            <div class="mail-from"><span>Word</span><b class="bad">macros</b></div>
+            <div class="film-stamp hold" data-hot="filehold">HOLD — nothing is opened</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="supplier">
+            <div class="film-back"><i>‹</i> Supplier</div>
+            <div class="bank-line"><span>Saved account</span><b>••••••4821</b></div>
+            <div class="bank-line" data-hot="changed"><span>This email</span><b class="bad">••••••0397</b></div>
+            <div class="mail-from"><span>Next</span><b>Call sheet, saved number</b></div>
+            <div class="film-stamp hold">HOLD — call them first</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="more">
+            <div class="film-back"><i>‹</i> The rest of Hold</div>
+            <div class="film-row" data-hot="sms"><span class="film-ico">M</span> SMS and calls <span class="chev">›</span></div>
+            <div class="film-row" data-hot="domain"><span class="film-ico">D</span> Domain <span class="chev">›</span></div>
+            <div class="film-row" data-hot="device"><span class="film-ico">P</span> Phones <span class="chev">›</span></div>
+            <div class="film-row" data-hot="clinic"><span class="film-ico">C</span> Clinics <span class="chev">›</span></div>
+            <div class="film-row" data-hot="vault"><span class="film-ico">V</span> Patient vault <span class="chev">›</span></div>
+            <div class="film-row" data-hot="team"><span class="film-ico">T</span> Team <span class="chev">›</span></div>
+            <div class="film-row" data-hot="price"><span class="film-ico">₦</span> Price <span class="chev">›</span></div>
+          </div>
+
+          <div class="film-pane sub" data-pane="sms">
+            <div class="film-back"><i>‹</i> SMS and calls</div>
+            <div class="mail-from"><span>Text</span><b class="bad">GTBank account limited. Tap</b></div>
+            <div class="mail-from"><span>Link</span><b class="bad">not gtbank.com</b></div>
+            <div class="film-stamp hold" data-hot="sms-hold">HOLD — do not tap</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="domain">
+            <div class="film-back"><i>‹</i> Domain</div>
+            <div class="mail-from"><span>Lookalike</span><b class="bad">zenith-supp1ies.com</b></div>
+            <div class="mail-from" data-hot="age"><span>Registered</span><b>4 days ago</b></div>
+            <div class="film-stamp hold">HOLD — not your supplier</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="device">
+            <div class="film-back"><i>‹</i> Phones</div>
+            <div class="mail-from"><span>SMS</span><b class="bad">account limited, tap now</b></div>
+            <div class="mail-from" data-hot="sideload"><span>Phone</span><b>HOLD before you tap</b></div>
+            <div class="film-stamp hold">Same check, on the phone</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="clinic">
+            <div class="film-back"><i>‹</i> Clinics</div>
+            <div class="mail-from"><span>Mail</span><b class="bad">records leaked, pay now</b></div>
+            <div class="mail-from" data-hot="chart"><span>Also</span><b>a new supplier account</b></div>
+            <div class="film-stamp hold">HOLD — do not pay</div>
+          </div>
+
+          <div class="film-pane sub" data-pane="vault">
+            <div class="film-back"><i>‹</i> Patient vault</div>
+            <div class="mail-from"><span>Chart</span><b>AES-256-GCM</b></div>
+            <div class="mail-from" data-hot="key"><span>Key</span><b>not in the database</b></div>
+            <div class="film-stamp allow">Locked before it is stored</div>
           </div>
 
           <div class="film-pane sub" data-pane="bank">
@@ -106,7 +169,7 @@
             <div class="proof-line"><span>Original email</span><b>Kept byte for byte</b></div>
             <div class="proof-line" data-hot="hash"><span>Fingerprint</span><b>SHA-256</b></div>
             <div class="proof-line"><span>Custody log</span><b>Each step locks the last</b></div>
-            <div class="proof-line"><span>Pack</span><b>PDF for the bank</b></div>
+            <div class="proof-line"><span>Pack</span><b>PDF and a recall letter</b></div>
           </div>
 
           <div class="film-pane sub" data-pane="price" data-price="desk">
@@ -116,7 +179,7 @@
               <button type="button" data-set-price="finance" data-hot="finance">Finance</button>
             </div>
             <div class="price-slab">
-              <b data-price-figure>₦150,000</b>
+              <b data-price-figure>NGN 150,000</b>
               <span data-price-note>1,000 email checks a day</span>
             </div>
             <div class="seat-row"><span>A month</span><b>One invoice</b></div>
@@ -130,10 +193,17 @@
       <div class="film-controls">
         <button type="button" data-pause aria-pressed="false">Pause</button>
         <button type="button" data-chapter="mail">Mail</button>
+        <button type="button" data-chapter="files">Files</button>
         <button type="button" data-chapter="bank">Bank</button>
+        <button type="button" data-chapter="supplier">Supplier</button>
         <button type="button" data-chapter="pay">Pay</button>
-        <button type="button" data-chapter="team">Team</button>
         <button type="button" data-chapter="proof">Evidence</button>
+        <button type="button" data-chapter="sms">SMS</button>
+        <button type="button" data-chapter="domain">Domain</button>
+        <button type="button" data-chapter="device">Phones</button>
+        <button type="button" data-chapter="clinic">Clinics</button>
+        <button type="button" data-chapter="vault">Vault</button>
+        <button type="button" data-chapter="team">Team</button>
         <button type="button" data-chapter="price">Price</button>
       </div>
     </div>
